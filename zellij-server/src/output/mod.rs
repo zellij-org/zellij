@@ -161,6 +161,22 @@ fn write_changed_styles(
     Ok(())
 }
 
+fn write_terminal_character(
+    terminal_character: &TerminalCharacter,
+    character_styles: CharacterStyles,
+    vte_output: &mut String,
+) -> Result<()> {
+    if let Some(text_sizing) = character_styles.text_sizing {
+        write!(vte_output, "\u{1b}]66;{};", text_sizing)
+            .context("failed to serialize OSC 66 text")?;
+        terminal_character.push_text_to(vte_output);
+        vte_output.push_str("\u{1b}\\");
+    } else {
+        terminal_character.push_text_to(vte_output);
+    }
+    Ok(())
+}
+
 fn serialize_chunks_with_newlines(
     character_chunks: Vec<CharacterChunk>,
     chunk_starts_a_line: &[bool],
@@ -225,7 +241,8 @@ fn serialize_chunks_with_newlines(
             )
             .with_context(err_context)?;
             chunk_width += t_character.width();
-            t_character.push_text_to(&mut vte_output);
+            write_terminal_character(t_character, current_character_styles, &mut vte_output)
+                .with_context(err_context)?;
         }
     }
     Ok(vte_output)
@@ -993,7 +1010,7 @@ fn serialize_chunks(
                     &mut vte_output,
                 )
                 .with_context(err_context)?;
-                if t_character.has_attached() {
+                if t_character.has_attached() && current_character_styles.text_sizing.is_none() {
                     write_unit_text(
                         &mut vte_output,
                         std::slice::from_ref(t_character),
@@ -1002,7 +1019,12 @@ fn serialize_chunks(
                     )
                     .with_context(err_context)?;
                 } else {
-                    vte_output.push(t_character.character);
+                    write_terminal_character(
+                        t_character,
+                        current_character_styles,
+                        &mut vte_output,
+                    )
+                    .with_context(err_context)?;
                 }
                 chunk_width += t_character.width();
             }
@@ -1032,10 +1054,14 @@ fn serialize_chunks(
         let mut index = 0;
         while index < cells.len() {
             let t_character = &cells[index];
-            let unit_end = grapheme_join::group_end(cells, index, |previous, next| {
-                styles_at(&cells[previous], column_starts[previous])
-                    == styles_at(&cells[next], column_starts[next])
-            });
+            let unit_end = if t_character.styles.text_sizing.is_some() {
+                index + 1
+            } else {
+                grapheme_join::group_end(cells, index, |previous, next| {
+                    styles_at(&cells[previous], column_starts[previous])
+                        == styles_at(&cells[next], column_starts[next])
+                })
+            };
             let unit = &cells[index..unit_end];
             let unit_columns: usize = unit.iter().map(|c| c.width()).sum();
             if let Some(size) = max_size {
@@ -1053,8 +1079,11 @@ fn serialize_chunks(
                 &mut vte_output,
             )
             .with_context(err_context)?;
-            if unit_end == index + 1 && !t_character.has_attached() {
-                vte_output.push(t_character.character);
+            if current_character_styles.text_sizing.is_some()
+                || (unit_end == index + 1 && !t_character.has_attached())
+            {
+                write_terminal_character(t_character, current_character_styles, &mut vte_output)
+                    .with_context(err_context)?;
             } else {
                 write_unit_text(&mut vte_output, unit, unit_columns, chunk_width)
                     .with_context(err_context)?;
