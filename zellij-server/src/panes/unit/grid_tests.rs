@@ -11664,3 +11664,20 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
 }
+
+#[test]
+fn truncate_cuts_at_a_character_boundary_not_a_display_column() {
+    // `x` is a display column, so cutting `columns` at it keeps a wide
+    // character whose leading half sits before the cut.
+    for (content, x, expected) in [
+        ("\u{65e5}\u{672c}", 2, "\u{65e5}"),
+        ("a\u{65e5}\u{672c}", 3, "a\u{65e5}"),
+        ("\u{65e5}\u{672c}", 1, ""),
+        ("\u{65e5}\u{672c}", 0, ""),
+        ("ab", 1, "a"),
+    ] {
+        let mut row = row_from_str(content);
+        row.truncate(x);
+        assert_eq!(row_to_string(&row), expected, "content={content:?}, x={x}");
+    }
+}
