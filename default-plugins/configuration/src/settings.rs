@@ -606,6 +606,17 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "none",
             OnlyYou,
         ),
+        SettingKey::DoubleTapDelay => info(
+            "Double-tap delay",
+            "Maximum interval between double-tap keys, in milliseconds",
+            Number {
+                min: 0,
+                max: 10000,
+                step: 50,
+            },
+            "600",
+            OnlyYou,
+        ),
         SettingKey::MouseMode => info(
             "Mouse mode",
             "Handle mouse events (Shift bypasses it)",
@@ -1944,7 +1955,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         | FrameFloatingBorderLeft
         | FrameFloatingBorderRoundedCorners => (C::Borders, "Floating pane borders"),
         Keybinds => (C::Keys, ""),
-        DefaultMode | SupportKittyKeyboardProtocol => (C::Keyboard, "Input"),
+        DefaultMode | SupportKittyKeyboardProtocol | DoubleTapDelay => (C::Keyboard, "Input"),
         MouseMode | AdvancedMouseActions | MouseScrollResize | ScrollModeSync
         | MouseHoverEffects | MouseHoverTips | FocusFollowsMouse | MouseClickThrough => {
             (C::Mouse, "Mouse")
