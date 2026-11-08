@@ -2858,6 +2858,11 @@ impl WasmBridge {
         status: PermissionStatus,
         cache_path: Option<PathBuf>,
     ) -> Result<()> {
+        // A denial leaves earlier grants in place, and isn't cached, so the plugin can ask again.
+        if status != PermissionStatus::Granted {
+            return Ok(());
+        }
+
         let err_context = || format!("Failed to write plugin permission {plugin_id}");
 
         let shared_running_plugin = self.shared_instance_of(plugin_id).and_then(|instance_id| {
@@ -2879,16 +2884,10 @@ impl WasmBridge {
 
         let mut running_plugin = running_plugin.lock().unwrap();
 
-        let permissions = if status == PermissionStatus::Granted {
-            permissions
-        } else {
-            vec![]
-        };
-
         running_plugin
             .store
             .data_mut()
-            .set_permissions(HashSet::from_iter(permissions.clone()));
+            .grant_permissions(permissions.iter().copied());
         // A trace subscriber counts once it may read the trace, and stops
         // counting if it may not. The recount waits until this plugin's lock
         // is released.
@@ -2913,7 +2912,7 @@ impl WasmBridge {
         }
 
         // A plugin whose permissions are already cached arrives here on every load, so only
-        // write when something changed.
+        // write when the grant grew.
         let mut permission_cache = PermissionCache::from_path_or_default(cache_path);
         let changed = permission_cache.cache(
             running_plugin.store.data().plugin.location.to_string(),
