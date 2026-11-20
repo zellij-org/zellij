@@ -1378,6 +1378,8 @@ pub enum Event {
         source_size: Option<crate::pane_size::Size>,
         release_key: String,
     },
+    /// The answer to `request_diagnostics`, sent only to the plugin that asked.
+    Diagnostics(crate::diagnostics::DiagnosticsReport),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1883,6 +1885,7 @@ pub enum Permission {
     WriteToClipboard,
     ReadSessionEnvironmentVariables,
     ManageRemoteConnections,
+    ReadDiagnostics,
 }
 
 impl PermissionType {
@@ -1919,6 +1922,10 @@ impl PermissionType {
             },
             PermissionType::ManageRemoteConnections => {
                 "Manage remote servers and the machines connected to this one".to_owned()
+            },
+            PermissionType::ReadDiagnostics => {
+                "Read diagnostics about this session: performance, memory, other plugins' activity"
+                    .to_owned()
             },
         }
     }
@@ -5496,6 +5503,7 @@ pub enum PluginCommand {
     RegisterSettingsEntry(String),
     UnregisterSettingsEntry,
     RemoteConnections(crate::remote::RemoteCommand),
+    RequestDiagnostics(crate::diagnostics::DiagnosticsRequest),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

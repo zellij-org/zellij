@@ -3553,6 +3553,7 @@ pub fn check_event_permission(
         Event::LiveViewStateChanged { .. } => PermissionType::ReadPaneContents,
         Event::UserAction(..) => PermissionType::InterceptInput,
         Event::RemoteConnectionsUpdate(..) => PermissionType::ManageRemoteConnections,
+        Event::Diagnostics(..) => PermissionType::ReadDiagnostics,
         _ => return (PermissionStatus::Granted, None),
     };
 
