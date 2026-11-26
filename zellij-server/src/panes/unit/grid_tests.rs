@@ -6747,6 +6747,46 @@ fn osc_4_set_stays_local() {
 }
 
 #[test]
+fn osc_4_sets_every_color_in_one_sequence() {
+    use crate::panes::terminal_character::AnsiCode;
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(
+        &mut grid,
+        b"\x1b]4;1;rgb:ff/00/00;2;#00ff00;3;rgb:00/00/ff\x07",
+    );
+    let changed = grid
+        .changed_colors
+        .expect("OSC 4 set populates changed_colors");
+    assert_eq!(changed[1], Some(AnsiCode::RgbCode((255, 0, 0))));
+    assert_eq!(changed[2], Some(AnsiCode::RgbCode((0, 255, 0))));
+    assert_eq!(changed[3], Some(AnsiCode::RgbCode((0, 0, 255))));
+}
+
+#[test]
+fn osc_4_sets_all_sixteen_ansi_colors_in_one_sequence() {
+    use crate::panes::terminal_character::AnsiCode;
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    let pairs: Vec<String> = (0..16)
+        .map(|index| format!("{};rgb:{:02x}/00/00", index, index))
+        .collect();
+    parser.feed(
+        &mut grid,
+        format!("\x1b]4;{}\x07", pairs.join(";")).as_bytes(),
+    );
+    let changed = grid
+        .changed_colors
+        .expect("OSC 4 set populates changed_colors");
+    for index in 0..16u8 {
+        assert_eq!(
+            changed[index as usize],
+            Some(AnsiCode::RgbCode((index, 0, 0)))
+        );
+    }
+}
+
+#[test]
 fn decset_2031_enables_color_palette_notification() {
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
