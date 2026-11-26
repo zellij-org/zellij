@@ -6787,6 +6787,104 @@ fn osc_4_sets_all_sixteen_ansi_colors_in_one_sequence() {
 }
 
 #[test]
+fn osc_4_query_answers_with_the_color_the_pane_set() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00;3;rgb:00/00/ff\x07");
+    parser.feed(&mut grid, b"\x1b]4;3;?;1;?\x07");
+    assert_eq!(
+        grid.pending_messages_to_pty,
+        vec![
+            b"\x1b]4;3;rgb:0000/0000/ffff\x07".to_vec(),
+            b"\x1b]4;1;rgb:ffff/0000/0000\x07".to_vec(),
+        ],
+        "the pane set both colors, so it answers, in the order asked"
+    );
+    assert!(grid.pending_forwarded_queries.is_empty());
+}
+
+#[test]
+fn osc_4_query_answers_with_the_color_set_at_that_point_in_the_sequence() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    parser.feed(&mut grid, b"\x1b]4;1;?;1;rgb:00/ff/00;1;?\x07");
+    assert_eq!(
+        grid.pending_messages_to_pty,
+        vec![
+            b"\x1b]4;1;rgb:ffff/0000/0000\x07".to_vec(),
+            b"\x1b]4;1;rgb:0000/ffff/0000\x07".to_vec(),
+        ],
+    );
+}
+
+fn palette_query(
+    index: u8,
+    terminator: crate::host_query::OscTerminator,
+    pane_color: Option<(u8, u8, u8)>,
+) -> crate::host_query::HostQuery {
+    crate::host_query::HostQuery::PaletteRegister {
+        index,
+        terminator,
+        pane_color,
+    }
+}
+
+#[test]
+fn osc_4_query_mixing_pane_and_host_colors_goes_to_the_host_with_the_pane_color() {
+    // Answering index 1 locally would send its reply before the host
+    // answers index 2, out of the order the program asked in.
+    use crate::host_query::OscTerminator::{Bel, St};
+    let red = Some((0xff, 0x00, 0x00));
+    for (query, terminator, expected) in [
+        (&b"\x1b]4;2;?;1;?\x1b\\"[..], St, [(2, None), (1, red)]),
+        (&b"\x1b]4;1;?;2;?\x07"[..], Bel, [(1, red), (2, None)]),
+    ] {
+        let mut parser = vt_parser::Parser::new();
+        let mut grid = new_grid_for_forwarding_test();
+        parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+        parser.feed(&mut grid, query);
+        assert!(grid.pending_messages_to_pty.is_empty());
+        assert_eq!(
+            grid.pending_forwarded_queries,
+            expected
+                .map(|(index, pane_color)| palette_query(index, terminator, pane_color))
+                .to_vec(),
+        );
+    }
+}
+
+#[test]
+fn osc_4_query_set_query_forwards_the_color_set_at_each_query() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;?;1;rgb:ff/00/00;1;?\x07");
+    assert!(grid.pending_messages_to_pty.is_empty());
+    assert_eq!(
+        grid.pending_forwarded_queries,
+        vec![
+            palette_query(1, crate::host_query::OscTerminator::Bel, None),
+            palette_query(
+                1,
+                crate::host_query::OscTerminator::Bel,
+                Some((0xff, 0x00, 0x00))
+            ),
+        ],
+    );
+}
+
+#[test]
+fn osc_104_sends_palette_queries_back_to_the_host() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    parser.feed(&mut grid, b"\x1b]104;1\x07");
+    parser.feed(&mut grid, b"\x1b]4;1;?\x07");
+    assert!(grid.pending_messages_to_pty.is_empty());
+    assert_eq!(grid.pending_forwarded_queries.len(), 1);
+}
+
+#[test]
 fn decset_2031_enables_color_palette_notification() {
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
