@@ -6909,6 +6909,15 @@ fn osc_4_and_104_redraw_text_already_on_screen() {
 }
 
 #[test]
+fn osc_104_with_an_empty_parameter_resets_every_color() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    parser.feed(&mut grid, b"\x1b]104;\x07");
+    assert!(grid.changed_colors.is_none());
+}
+
+#[test]
 fn decset_2031_enables_color_palette_notification() {
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();

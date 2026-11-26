@@ -5915,33 +5915,17 @@ impl Handler for Grid {
 
             // Reset color index.
             b"104" => {
-                // Reset all color indexes when no parameters are given.
-                self.output_buffer.update_all_lines();
-                if params.len() == 1 {
+                let palette_before = self.changed_colors;
+                // `104` and `104;` reset every color, like xterm.
+                if params[1..].iter().all(|param| param.is_empty()) {
                     self.changed_colors = None;
-                    return;
-                }
-
-                // Reset color indexes given as parameters.
-                for param in &params[1..] {
-                    if let Some(index) = parse_number(param) {
-                        if self.changed_colors.is_some() {
-                            self.changed_colors.as_mut().unwrap()[index as usize] = None
-                        }
+                } else if let Some(changed_colors) = self.changed_colors.as_mut() {
+                    for index in params[1..].iter().filter_map(|param| parse_number(param)) {
+                        changed_colors[index as usize] = None;
                     }
                 }
-
-                // Reset all color indexes when no parameters are given.
-                if params.len() == 1 {
-                    // TBD - reset all color changes - currently unsupported
-                    return;
-                }
-
-                // Reset color indexes given as parameters.
-                for param in &params[1..] {
-                    if let Some(_index) = parse_number(param) {
-                        // TBD - reset color index - currently unimplemented
-                    }
+                if self.changed_colors != palette_before {
+                    self.output_buffer.update_all_lines();
                 }
             },
 
