@@ -5705,15 +5705,13 @@ impl Handler for Grid {
 
             // Set color index.
             b"4" => {
+                let palette_before = self.changed_colors;
                 let mut queried = vec![];
                 for chunk in params[1..].chunks(2) {
                     let index = chunk.get(0).and_then(|index| parse_number(index));
                     let color = chunk.get(1).and_then(|color| xparse_color(color));
                     if let (Some(i), Some(c)) = (index, color) {
-                        if self.changed_colors.is_none() {
-                            self.changed_colors = Some([None; 256]);
-                        }
-                        self.changed_colors.as_mut().unwrap()[i as usize] = Some(c);
+                        self.changed_colors.get_or_insert([None; 256])[i as usize] = Some(c);
                     } else if let (Some(index), Some(b'?')) =
                         (index, chunk.get(1).and_then(|c| c.first()).copied())
                     {
@@ -5761,6 +5759,9 @@ impl Handler for Grid {
                             },
                         );
                     }
+                }
+                if self.changed_colors != palette_before {
+                    self.output_buffer.update_all_lines();
                 }
             },
 
@@ -5915,6 +5916,7 @@ impl Handler for Grid {
             // Reset color index.
             b"104" => {
                 // Reset all color indexes when no parameters are given.
+                self.output_buffer.update_all_lines();
                 if params.len() == 1 {
                     self.changed_colors = None;
                     return;

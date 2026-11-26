@@ -6885,6 +6885,30 @@ fn osc_104_sends_palette_queries_back_to_the_host() {
 }
 
 #[test]
+fn osc_4_and_104_redraw_text_already_on_screen() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    let redrawn_rows = |grid: &mut Grid| -> Vec<usize> {
+        grid.render(0, 0, &Style::default())
+            .unwrap()
+            .map(|(chunks, ..)| chunks.iter().map(|chunk| chunk.y).collect())
+            .unwrap_or_default()
+    };
+    parser.feed(&mut grid, b"\x1b[31mold\r\n\x1b[0m");
+    redrawn_rows(&mut grid);
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    assert!(redrawn_rows(&mut grid).contains(&0), "OSC 4 set");
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    assert!(redrawn_rows(&mut grid).is_empty(), "same color again");
+    parser.feed(&mut grid, b"\x1b]104;1\x07");
+    assert!(redrawn_rows(&mut grid).contains(&0), "OSC 104 with indexes");
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    redrawn_rows(&mut grid);
+    parser.feed(&mut grid, b"\x1b]104\x07");
+    assert!(redrawn_rows(&mut grid).contains(&0), "OSC 104 reset all");
+}
+
+#[test]
 fn decset_2031_enables_color_palette_notification() {
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
