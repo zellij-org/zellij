@@ -755,8 +755,9 @@ fn new_window_keys_honor_defaults_custom_chords_and_empty_disable() {
 
     let mut custom_options = test_options(true);
     custom_options.new_window_keys = vec![
-        KeyWithModifier::new(BareKey::Char('n')).with_alt_modifier(),
-        KeyWithModifier::new(BareKey::F(2)),
+        zellij_utils::data::KeyWithModifier::new(zellij_utils::data::BareKey::Char('n'))
+            .with_alt_modifier(),
+        zellij_utils::data::KeyWithModifier::new(zellij_utils::data::BareKey::F(2)),
     ];
     let custom_harness = Harness::with(0, custom_options, "");
     assert!(!custom_harness.app.wants_new_window_press(&default_press));

@@ -1223,10 +1223,13 @@ mod tests {
         let defaults = Options::default();
         assert_eq!(defaults.new_window_keys, default_new_window_keys());
 
-        let empty = resolve(&settings(TerminalConfig {
-            new_window_keys: Some(Vec::new()),
-            ..TerminalConfig::default()
-        }));
+        let empty = resolve(
+            &settings(TerminalConfig {
+                new_window_keys: Some(Vec::new()),
+                ..TerminalConfig::default()
+            }),
+            None,
+        );
         assert!(empty.new_window_keys.is_empty());
         let change = Change::between(&defaults, &empty);
         assert!(change.new_window_keys && change.is_anything() && !change.needs_redraw());
@@ -1235,10 +1238,13 @@ mod tests {
             KeyWithModifier::new(BareKey::Char('n')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::F(2)),
         ];
-        let custom = resolve(&settings(TerminalConfig {
-            new_window_keys: Some(custom_chords.clone()),
-            ..TerminalConfig::default()
-        }));
+        let custom = resolve(
+            &settings(TerminalConfig {
+                new_window_keys: Some(custom_chords.clone()),
+                ..TerminalConfig::default()
+            }),
+            None,
+        );
         assert_eq!(custom.new_window_keys, custom_chords);
     }
 
