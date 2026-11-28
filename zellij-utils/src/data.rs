@@ -5685,6 +5685,7 @@ setting_keys! {
     TerminalZoomOutKeys => (Terminal, "zoom_out_keys", false, List),
     TerminalZoomResetKeys => (Terminal, "zoom_reset_keys", false, List),
     TerminalFullscreenKeys => (Terminal, "fullscreen_keys", false, List),
+    TerminalNewWindowKeys => (Terminal, "new_window_keys", false, List),
     TerminalColorForeground => (TerminalTheme, "foreground", false, Colour),
     TerminalColorBackground => (TerminalTheme, "background", false, Colour),
     TerminalColorCursor => (TerminalTheme, "cursor", false, Colour),

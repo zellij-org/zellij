@@ -1708,6 +1708,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "F11",
             OnlyYou,
         ),
+        SettingKey::TerminalNewWindowKeys => info(
+            "New window keys",
+            "Keys that open a new window, separated by commas",
+            Text(TextCheck::KeyList),
+            "Ctrl Shift n",
+            OnlyYou,
+        ),
         SettingKey::TerminalColorForeground => info(
             "Foreground",
             "Text color; not set uses the theme",
@@ -2027,7 +2034,8 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         | TerminalZoomInKeys
         | TerminalZoomOutKeys
         | TerminalZoomResetKeys
-        | TerminalFullscreenKeys => (C::ZellijTerminal, "Shortcuts"),
+        | TerminalFullscreenKeys
+        | TerminalNewWindowKeys => (C::ZellijTerminal, "Shortcuts"),
         TerminalColorForeground | TerminalColorBackground | TerminalColorCursor => {
             (C::ZellijTerminal, "Text and cursor")
         },

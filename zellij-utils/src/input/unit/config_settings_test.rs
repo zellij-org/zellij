@@ -202,6 +202,7 @@ const EVERY_WINDOW_SETTING_SET: &str = "terminal {
     zoom_out_keys \"Ctrl -\"
     zoom_reset_keys \"Ctrl 0\"
     fullscreen_keys \"F11\" \"Alt Enter\"
+    new_window_keys \"Ctrl Shift n\" \"Super n\"
     theme {
         foreground 200 201 202
         background \"#101112\"

@@ -361,13 +361,11 @@ impl App {
         if !event.state.is_pressed() || event.repeat {
             return false;
         }
-        let is_n = matches!(&event.logical_key, Key::Character(c) if c.eq_ignore_ascii_case("n"));
-        let modifiers = self.modifiers;
-        let wanted = match Platform::current() {
-            Platform::MacOs => modifiers.super_key() && !modifiers.control_key(),
-            _ => modifiers.control_key() && modifiers.shift_key() && !modifiers.alt_key(),
-        };
-        is_n && wanted
+        self.wants_new_window_press(&self.press_of(event))
+    }
+
+    pub(crate) fn wants_new_window_press(&self, press: &keyboard::Press) -> bool {
+        keyboard::claims(&self.options.new_window_keys, press)
     }
 
     pub(crate) fn wants_to_close(&self, event: &KeyEvent) -> bool {

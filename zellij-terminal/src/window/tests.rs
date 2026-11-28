@@ -82,6 +82,7 @@ fn test_options(intercept_paste: bool) -> Options {
         initial_cols: None,
         initial_rows: None,
         fullscreen_keys: crate::config::options::default_fullscreen_keys(),
+        new_window_keys: crate::config::options::default_new_window_keys(),
         hide_pointer_while_typing: false,
         cursor_unfocused_hollow: true,
         minimum_contrast: 1.0,
@@ -738,6 +739,45 @@ fn the_fullscreen_key_toggles_and_is_not_sent_to_the_session() {
     harness.press(&f11());
     assert_eq!(harness.app.placement.shown, Shown::Windowed);
     assert!(harness.sent().is_empty());
+}
+
+#[test]
+fn new_window_keys_honor_defaults_custom_chords_and_empty_disable() {
+    let default_mods = if cfg!(target_os = "macos") {
+        ModifiersState::SUPER
+    } else {
+        ModifiersState::CONTROL | ModifiersState::SHIFT
+    };
+    let default_press = keyboard::Press::new(character("n"), default_mods);
+
+    let harness = Harness::new(0, true, "");
+    assert!(harness.app.wants_new_window_press(&default_press));
+
+    let mut custom_options = test_options(true);
+    custom_options.new_window_keys = vec![
+        zellij_utils::data::KeyWithModifier::new(zellij_utils::data::BareKey::Char('n'))
+            .with_alt_modifier(),
+        zellij_utils::data::KeyWithModifier::new(zellij_utils::data::BareKey::F(2)),
+    ];
+    let custom_harness = Harness::with(0, custom_options, "");
+    assert!(!custom_harness.app.wants_new_window_press(&default_press));
+    assert!(custom_harness
+        .app
+        .wants_new_window_press(&keyboard::Press::new(character("n"), ModifiersState::ALT)));
+    assert!(custom_harness
+        .app
+        .wants_new_window_press(&keyboard::Press::new(
+            Key::Named(NamedKey::F2),
+            ModifiersState::empty()
+        )));
+
+    let mut empty_options = test_options(true);
+    empty_options.new_window_keys.clear();
+    let mut empty_harness = Harness::with(1, empty_options, "");
+    assert!(!empty_harness.app.wants_new_window_press(&default_press));
+    empty_harness.app.modifiers = default_mods;
+    empty_harness.press(&character("n"));
+    assert_eq!(empty_harness.sent().len(), 1);
 }
 
 #[test]

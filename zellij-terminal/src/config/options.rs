@@ -42,6 +42,7 @@ pub struct Options {
     pub initial_cols: Option<usize>,
     pub initial_rows: Option<usize>,
     pub fullscreen_keys: Vec<KeyWithModifier>,
+    pub new_window_keys: Vec<KeyWithModifier>,
     pub hide_pointer_while_typing: bool,
     pub cursor_unfocused_hollow: bool,
     pub minimum_contrast: f32,
@@ -164,6 +165,10 @@ pub fn resolve(settings: &Settings, mode: Option<HostTerminalThemeMode>) -> Opti
             .fullscreen_keys
             .clone()
             .unwrap_or_else(default_fullscreen_keys),
+        new_window_keys: section
+            .new_window_keys
+            .clone()
+            .unwrap_or_else(default_new_window_keys),
         hide_pointer_while_typing: section.hide_pointer_while_typing.unwrap_or(false),
         cursor_unfocused_hollow: section.cursor_unfocused_hollow.unwrap_or(true),
         minimum_contrast: section.minimum_contrast.unwrap_or(1.0),
@@ -281,6 +286,19 @@ pub fn default_fullscreen_keys() -> Vec<KeyWithModifier> {
     vec![KeyWithModifier::new(BareKey::F(11))]
 }
 
+pub fn default_new_window_keys() -> Vec<KeyWithModifier> {
+    new_window_keys_for(Platform::current())
+}
+
+fn new_window_keys_for(platform: Platform) -> Vec<KeyWithModifier> {
+    match platform {
+        Platform::MacOs => vec![KeyWithModifier::new(BareKey::Char('n')).with_super_modifier()],
+        _ => vec![KeyWithModifier::new(BareKey::Char('n'))
+            .with_ctrl_modifier()
+            .with_shift_modifier()],
+    }
+}
+
 fn zoom_reset_keys_for(platform: Platform) -> Vec<KeyWithModifier> {
     let mut keys = vec![KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()];
     keys.extend(command(platform, &[BareKey::Char('0')]));
@@ -349,6 +367,7 @@ pub struct Change {
     pub layout: bool,
     pub padding_color: bool,
     pub fullscreen_keys: bool,
+    pub new_window_keys: bool,
     pub hide_pointer_while_typing: bool,
     pub cursor_unfocused_hollow: bool,
     pub minimum_contrast: bool,
@@ -382,6 +401,7 @@ impl Change {
                 || current.padding_balance != next.padding_balance,
             padding_color: current.padding_color != next.padding_color,
             fullscreen_keys: current.fullscreen_keys != next.fullscreen_keys,
+            new_window_keys: current.new_window_keys != next.new_window_keys,
             hide_pointer_while_typing: current.hide_pointer_while_typing
                 != next.hide_pointer_while_typing,
             cursor_unfocused_hollow: current.cursor_unfocused_hollow
@@ -414,6 +434,7 @@ impl Change {
             || self.layout
             || self.padding_color
             || self.fullscreen_keys
+            || self.new_window_keys
             || self.hide_pointer_while_typing
             || self.cursor_unfocused_hollow
             || self.minimum_contrast
@@ -1184,6 +1205,47 @@ mod tests {
         next.fullscreen_keys.clear();
         let change = Change::between(&options, &next);
         assert!(change.fullscreen_keys && change.is_anything() && !change.needs_redraw());
+    }
+
+    #[test]
+    fn new_window_keys_keep_platform_defaults_and_honor_overrides() {
+        assert_eq!(
+            new_window_keys_for(Platform::Linux),
+            vec![KeyWithModifier::new(BareKey::Char('n'))
+                .with_ctrl_modifier()
+                .with_shift_modifier()]
+        );
+        assert_eq!(
+            new_window_keys_for(Platform::MacOs),
+            vec![KeyWithModifier::new(BareKey::Char('n')).with_super_modifier()]
+        );
+
+        let defaults = Options::default();
+        assert_eq!(defaults.new_window_keys, default_new_window_keys());
+
+        let empty = resolve(
+            &settings(TerminalConfig {
+                new_window_keys: Some(Vec::new()),
+                ..TerminalConfig::default()
+            }),
+            None,
+        );
+        assert!(empty.new_window_keys.is_empty());
+        let change = Change::between(&defaults, &empty);
+        assert!(change.new_window_keys && change.is_anything() && !change.needs_redraw());
+
+        let custom_chords = vec![
+            KeyWithModifier::new(BareKey::Char('n')).with_alt_modifier(),
+            KeyWithModifier::new(BareKey::F(2)),
+        ];
+        let custom = resolve(
+            &settings(TerminalConfig {
+                new_window_keys: Some(custom_chords.clone()),
+                ..TerminalConfig::default()
+            }),
+            None,
+        );
+        assert_eq!(custom.new_window_keys, custom_chords);
     }
 
     #[test]
