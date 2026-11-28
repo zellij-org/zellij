@@ -545,6 +545,7 @@ pub struct TerminalConfig {
     pub font_weight: Option<u16>,
     pub font_features: Option<Vec<String>>,
     pub fullscreen_keys: Option<Vec<KeyWithModifier>>,
+    pub new_window_keys: Option<Vec<KeyWithModifier>>,
     pub hide_pointer_while_typing: Option<bool>,
     pub cursor_unfocused_hollow: Option<bool>,
     pub minimum_contrast: Option<f32>,
@@ -602,6 +603,9 @@ impl TerminalConfig {
         }
         if let Some(fullscreen_keys) = kdl_get_child!(kdl, "fullscreen_keys") {
             window.fullscreen_keys = Some(keys_from_kdl(fullscreen_keys)?);
+        }
+        if let Some(new_window_keys) = kdl_get_child!(kdl, "new_window_keys") {
+            window.new_window_keys = Some(keys_from_kdl(new_window_keys)?);
         }
         if let Some(middle_click_paste) = kdl_get_child_entry_bool_value!(kdl, "middle_click_paste")
         {
@@ -777,6 +781,7 @@ impl TerminalConfig {
             ("zoom_out_keys", &self.zoom_out_keys),
             ("zoom_reset_keys", &self.zoom_reset_keys),
             ("fullscreen_keys", &self.fullscreen_keys),
+            ("new_window_keys", &self.new_window_keys),
         ] {
             let Some(keys) = keys else {
                 continue;
@@ -1001,6 +1006,7 @@ impl TerminalConfig {
         merged.font_weight = other.font_weight.or(merged.font_weight);
         merged.font_features = other.font_features.or(merged.font_features);
         merged.fullscreen_keys = other.fullscreen_keys.or(merged.fullscreen_keys);
+        merged.new_window_keys = other.new_window_keys.or(merged.new_window_keys);
         merged.hide_pointer_while_typing = other
             .hide_pointer_while_typing
             .or(merged.hide_pointer_while_typing);
@@ -2341,6 +2347,34 @@ mod tests {
                 .fullscreen_keys,
             Some(Vec::new())
         );
+    }
+
+    #[test]
+    fn new_window_keys_round_trip_and_allow_empty_or_multiple_chords() {
+        let parsed = section(
+            "terminal {\n new_window_keys \"Ctrl Shift n\" \"Alt n\"\n}",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed.new_window_keys,
+            Some(vec![
+                KeyWithModifier::new(BareKey::Char('n'))
+                    .with_ctrl_modifier()
+                    .with_shift_modifier(),
+                KeyWithModifier::new(BareKey::Char('n')).with_alt_modifier(),
+            ])
+        );
+        let emitted = parsed.to_kdl().unwrap().to_string();
+        assert_eq!(section(&emitted).unwrap(), parsed, "{}", emitted);
+
+        assert_eq!(
+            section("terminal {\n new_window_keys\n}")
+                .unwrap()
+                .new_window_keys,
+            Some(Vec::new())
+        );
+        assert_eq!(section("terminal {\n}").unwrap().new_window_keys, None);
+        assert!(section("terminal {\n new_window_keys \"Ctrl nonsense\"\n}").is_err());
     }
 
     #[test]

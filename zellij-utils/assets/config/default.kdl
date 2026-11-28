@@ -822,6 +822,10 @@ web_client {
 //     // had before. List no chords to leave them all to the session.
 //     fullscreen_keys "F11"
 //
+//     // The chords that open a new terminal window. List no chords to leave
+//     // them all to the session.
+//     new_window_keys "Ctrl Shift n"
+//
 //     // The chords that make text larger, make it smaller, and return it to
 //     // the configured font size. List no chords to leave them to the session.
 //     zoom_in_keys "Ctrl =" "Ctrl +"

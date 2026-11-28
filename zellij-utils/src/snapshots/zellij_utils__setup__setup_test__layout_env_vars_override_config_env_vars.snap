@@ -11977,6 +11977,7 @@ Config {
         font_weight: None,
         font_features: None,
         fullscreen_keys: None,
+        new_window_keys: None,
         hide_pointer_while_typing: None,
         cursor_unfocused_hollow: None,
         minimum_contrast: None,
