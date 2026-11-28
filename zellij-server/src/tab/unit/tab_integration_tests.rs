@@ -14822,6 +14822,41 @@ fn two_singleton_stacks_keep_independent_orientations_when_extended() {
 }
 
 #[test]
+fn focus_last_pane_switches_between_stack_list_members() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab_with_stacked_pane_list(size, ModeInfo::default(), true, None);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Stacked {
+            pane_id_to_stack_under: None,
+            borderless: None,
+            border_style: None,
+        },
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+    assert_eq!(stack_member_pane_count(&tab), 2);
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
+
+    tab.focus_last_pane(client_id);
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(1)));
+    assert!(tab.pane_is_hidden_stack_list_member(&PaneId::Terminal(2)));
+
+    tab.focus_last_pane(client_id);
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(2)));
+    assert!(tab.pane_is_hidden_stack_list_member(&PaneId::Terminal(1)));
+}
+
+#[test]
 fn toggle_stack_list_orientation_flips_orientation_and_reserved_rows() {
     let size = Size {
         cols: 121,

@@ -1213,6 +1213,9 @@ impl TiledPanes {
     pub fn get_last_pane_id(&self, client_id: ClientId) -> Option<PaneId> {
         self.active_panes.get_last(&client_id).copied()
     }
+    pub fn set_last_pane_id(&mut self, client_id: ClientId, pane_id: PaneId) {
+        self.active_panes.set_last_pane(client_id, pane_id);
+    }
     pub fn panes_contain(&self, pane_id: &PaneId) -> bool {
         self.panes.contains_key(pane_id)
     }
