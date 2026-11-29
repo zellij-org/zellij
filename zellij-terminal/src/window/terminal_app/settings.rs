@@ -1,7 +1,6 @@
 use crate::config::options::Change;
 use crate::config::settings::Settings;
 use crate::emulation::palette;
-use crate::platform::blur;
 use crate::render::scene::Transparency;
 use crate::render::scroll_animation::ScrollSettings;
 use crate::window::set_option_as_alt;
@@ -100,8 +99,8 @@ impl App {
             }
         }
         if change.blur {
-            if let Some(surfaces) = &self.surfaces {
-                blur::set(&surfaces.window, self.options.blur);
+            if let Some(surfaces) = &mut self.surfaces {
+                surfaces.blur.set(&surfaces.window, self.options.blur);
             }
         }
         if change.titlebar_theme {
