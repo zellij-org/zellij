@@ -1,10 +1,15 @@
 #![cfg(unix)]
 
+use std::path::{Path, PathBuf};
+
 use zellij_client::session_resolution::{self, ResolutionFailure, Stream};
 use zellij_client::ClientInfo;
-use zellij_integration_tests::{keys, LayoutInfo, TestRunner, TestSession, PROMPT, TERMINAL_SIZE};
+use zellij_integration_tests::{
+    keys, FakePtyHandle, LayoutInfo, TestRunner, TestSession, PROMPT, TERMINAL_SIZE,
+};
 use zellij_utils::cli::AttachArgs;
 use zellij_utils::consts::session_layout_cache_file_name;
+use zellij_utils::input::command::TerminalAction;
 use zellij_utils::input::options::Options;
 
 const RESURRECT_LAYOUT: &str = r#"
@@ -151,6 +156,55 @@ fn no_name_at_all_takes_the_only_live_session_and_refuses_when_there_is_none() {
         Ok(ClientInfo::Attach(name, _)) => assert_eq!(name, session_name),
         other => panic!("a lone live session resolved to {:?}", other.map(described)),
     }
+    zellij.quit();
+}
+
+fn attach_options_cwd(name: &str) -> PathBuf {
+    let cwd = zellij_integration_tests::test_env::init().join(name);
+    std::fs::create_dir_all(&cwd).unwrap();
+    cwd
+}
+
+fn with_default_cwd(cwd: &Path) -> Options {
+    Options {
+        default_cwd: Some(cwd.to_path_buf()),
+        ..Options::default()
+    }
+}
+
+fn cwd_of(terminal: &FakePtyHandle) -> Option<PathBuf> {
+    match terminal.terminal_action() {
+        Some(TerminalAction::RunCommand(run_command)) => run_command.cwd,
+        other => panic!("expected the default shell, got {:?}", other),
+    }
+}
+
+#[test]
+fn a_session_created_by_attach_uses_the_options_given_to_attach() {
+    let default_cwd = attach_options_cwd("attach-options-create");
+    let mut zellij = TestRunner::new(TERMINAL_SIZE)
+        .with_attach_options(with_default_cwd(&default_cwd))
+        .start();
+
+    let first_terminal = zellij.expect_pty_spawn();
+    assert_eq!(cwd_of(&first_terminal), Some(default_cwd));
+    zellij.quit();
+}
+
+#[test]
+fn a_session_created_in_the_background_by_attach_uses_the_options_given_to_attach() {
+    let default_cwd = attach_options_cwd("attach-options-create-background");
+    let background_session = TestRunner::new(TERMINAL_SIZE)
+        .with_attach_options(with_default_cwd(&default_cwd))
+        .start_in_background();
+
+    let first_pane_cwd = cwd_of(&background_session.expect_pty_spawn());
+    let mut zellij = background_session.attach(TERMINAL_SIZE);
+    assert_eq!(
+        first_pane_cwd,
+        Some(default_cwd),
+        "the background session starts its first pane in the default_cwd given to attach"
+    );
     zellij.quit();
 }
 

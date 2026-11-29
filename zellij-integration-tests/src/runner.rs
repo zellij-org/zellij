@@ -32,6 +32,7 @@ pub struct TestRunner {
     skip_concurrency_slot: bool,
     host_terminal: Option<HostTerminal>,
     cli_options: Option<Options>,
+    attach_options: Option<Options>,
     without_config_file: bool,
     setup_wizard: bool,
     session_name: Option<String>,
@@ -49,6 +50,7 @@ impl TestRunner {
             skip_concurrency_slot: false,
             host_terminal: None,
             cli_options: None,
+            attach_options: None,
             without_config_file: false,
             setup_wizard: false,
             session_name: None,
@@ -78,6 +80,14 @@ impl TestRunner {
 
     pub fn with_cli_options(mut self, options: Options) -> Self {
         self.cli_options = Some(options);
+        self
+    }
+
+    /// Options given after `zellij attach`, as in `zellij attach --create name options ...`. They
+    /// are merged into the client's options the way `session_resolution::resolve_attach` merges
+    /// them, and unlike `with_cli_options` they are not a top-level `zellij options` command.
+    pub fn with_attach_options(mut self, options: Options) -> Self {
+        self.attach_options = Some(options);
         self
     }
 
@@ -201,6 +211,10 @@ impl TestRunner {
         };
         let (config, default_layout_info, config_options, _, _) =
             Setup::from_cli_args(&cli_args).expect("failed to load harness config");
+        let config_options = match self.attach_options {
+            Some(attach_options) => config_options.merge_from_cli(attach_options),
+            None => config_options,
+        };
 
         let concurrency_slot = if self.skip_concurrency_slot {
             None
