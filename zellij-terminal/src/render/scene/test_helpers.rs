@@ -105,7 +105,6 @@ pub fn ligating_sequences(state: &TerminalState, cache: &mut GlyphCache) -> Vec<
                     occupancy,
                     paint: paint_of(cell, occupancy, &paints, None),
                     explicit_background: false,
-                    on_cursor: false,
                     inverted_by_cursor: false,
                     composing: false,
                     held: false,

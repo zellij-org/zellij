@@ -28,7 +28,7 @@ mod units;
 use decorations::{push_cursor, push_decorations, push_hollow_cursor, push_hover_underline};
 use glyphs::{push_glyphs, spill_room};
 use runs::{next_run, push_run, run_key, ShapedRun};
-use units::{mark_units, push_unit, UnitCols};
+use units::{mark_units, push_unit, unit_extent, UnitCols};
 
 pub use images::{image_area, images_of, resident_images};
 pub use margins::{padding_rects, Margins};
@@ -131,7 +131,6 @@ struct RowCell {
     occupancy: Occupancy,
     paint: CellPaint,
     explicit_background: bool,
-    on_cursor: bool,
     inverted_by_cursor: bool,
     composing: bool,
     held: bool,
@@ -488,6 +487,41 @@ impl<'a> RowContext<'a> {
             .is_some_and(|selection| selection.covers(row, col))
     }
 
+    fn cell_at(&self, row: usize, col: usize) -> (WireCell, Occupancy) {
+        match self
+            .preedit
+            .as_ref()
+            .and_then(|overlay| overlay.at(row, col))
+        {
+            Some((cell, occupancy, _)) => (*cell, *occupancy),
+            None => (
+                self.state.screen().cell(row, col),
+                self.state.occupancy(row, col),
+            ),
+        }
+    }
+
+    fn cursor_span(&self, row: usize) -> Option<std::ops::Range<usize>> {
+        let cols = self.size.cols;
+        let start = self.cursor_col;
+        if !self.cursor_visible || self.cursor_row != row || start >= cols {
+            return None;
+        }
+        if self.cell_at(row, start).1 == Occupancy::WideTail {
+            return Some(start..start + 1);
+        }
+        let (end, _) = unit_extent(
+            start,
+            cols,
+            |col| self.cell_at(row, col).1,
+            |col| {
+                let (cell, occupancy) = self.cell_at(row, col);
+                occupancy != Occupancy::WideTail && cell.is_group_continuation()
+            },
+        );
+        Some(start..end)
+    }
+
     pub fn with_only(mut self, only: &'a HeldOut) -> Self {
         self.only = Some(only);
         self
@@ -602,6 +636,7 @@ pub fn build_row(
     let (state, paints, metrics) = (context.state, context.paints, context.metrics);
     let origin_y = (row as u32 * metrics.height) as i32;
 
+    let cursor_span = context.cursor_span(row);
     row_paints.clear();
     for col in 0..context.size.cols {
         let composed = context
@@ -616,15 +651,14 @@ pub fn build_row(
                 state.screen().cluster_at(row, col).is_some(),
             ),
         };
-        let on_cursor =
-            context.cursor_visible && context.cursor_row == row && context.cursor_col == col;
+        let under_cursor = cursor_span.as_ref().is_some_and(|span| span.contains(&col));
         let inverted_by_cursor =
-            on_cursor && context.cursor_shape == CursorShape::Block && !context.cursor_hollow;
+            under_cursor && context.cursor_shape == CursorShape::Block && !context.cursor_hollow;
 
         let blinked_out = context.phase == BlinkPhase::Off
             && composed.is_none()
             && state.blink_at(row, col).is_set()
-            && !on_cursor;
+            && !under_cursor;
         let mut paint = paint_of(cell, occupancy, paints, context.contrast);
         if blinked_out {
             paint.foreground = paint.background;
@@ -655,7 +689,6 @@ pub fn build_row(
             occupancy,
             paint,
             explicit_background,
-            on_cursor,
             inverted_by_cursor,
             composing: composed.is_some(),
             held: context.holds(row, col),
@@ -708,8 +741,6 @@ pub fn build_row(
             cell,
             paint,
             explicit_background,
-            on_cursor,
-            inverted_by_cursor,
             composing,
             held,
             complex,
@@ -773,25 +804,39 @@ pub fn build_row(
                 context.underline_stroke,
             );
         }
+    }
 
-        if on_cursor && context.cursor_hollow {
-            push_hollow_cursor(
-                out,
-                origin_x,
-                origin_y,
-                metrics,
-                paints.cursor_over(paint.foreground),
-            );
-        } else if on_cursor && !inverted_by_cursor {
-            push_cursor(
-                out,
-                context.cursor_shape,
-                origin_x,
-                origin_y,
-                metrics,
-                paints.beam_cursor(),
-            );
-        }
+    let Some(span) = cursor_span else {
+        return;
+    };
+    let head = &row_paints[span.start];
+    if head.held {
+        return;
+    }
+    let end = (span.start..span.end)
+        .find(|col| row_paints[*col].held)
+        .unwrap_or(span.end);
+    let origin_x = (span.start as u32 * metrics.width) as i32;
+    let columns = (end - span.start) as u32;
+    if context.cursor_hollow {
+        push_hollow_cursor(
+            out,
+            origin_x,
+            origin_y,
+            metrics,
+            columns,
+            paints.cursor_over(head.paint.foreground),
+        );
+    } else if !head.inverted_by_cursor {
+        push_cursor(
+            out,
+            context.cursor_shape,
+            origin_x,
+            origin_y,
+            metrics,
+            columns,
+            paints.beam_cursor(),
+        );
     }
 }
 
