@@ -618,8 +618,16 @@ pub fn build_row(
         };
         let on_cursor =
             context.cursor_visible && context.cursor_row == row && context.cursor_col == col;
-        let inverted_by_cursor =
-            on_cursor && context.cursor_shape == CursorShape::Block && !context.cursor_hollow;
+        let on_wide_tail_of_cursor = !on_cursor
+            && col > 0
+            && context.cursor_visible
+            && context.cursor_row == row
+            && context.cursor_col + 1 == col
+            && occupancy == Occupancy::WideTail
+            && !context.cursor_hollow;
+        let inverted_by_cursor = (on_cursor || on_wide_tail_of_cursor)
+            && context.cursor_shape == CursorShape::Block
+            && !context.cursor_hollow;
 
         let blinked_out = context.phase == BlinkPhase::Off
             && composed.is_none()
