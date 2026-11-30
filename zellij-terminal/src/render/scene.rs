@@ -722,6 +722,7 @@ pub fn build_row(
             held,
             complex,
             unit_end,
+            occupancy,
             ..
         } = row_paints[col];
         if held {
@@ -783,11 +784,18 @@ pub fn build_row(
         }
 
         if on_cursor && context.cursor_hollow {
+            let cursor_metrics = if occupancy == Occupancy::WideHead {
+                let mut wide_metrics = metrics;
+                wide_metrics.width *= 2;
+                wide_metrics
+            } else {
+                metrics
+            };
             push_hollow_cursor(
                 out,
                 origin_x,
                 origin_y,
-                metrics,
+                cursor_metrics,
                 paints.cursor_over(paint.foreground),
             );
         } else if on_cursor && !inverted_by_cursor {
