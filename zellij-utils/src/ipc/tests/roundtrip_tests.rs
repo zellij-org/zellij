@@ -3852,6 +3852,7 @@ fn test_client_messages() {
         pane_id: Some((0, false)),
         anchor: Some(crate::data::PreviewAnchor::Bottom),
     });
+    test_client_roundtrip!(ClientToServerMsg::SetWebSharing { share: true });
     test_client_roundtrip!(ClientToServerMsg::RequestSessionAttention {
         include_command_text: true,
     });
@@ -3892,12 +3893,6 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::HostTerminalFocusChanged { focused: true });
     test_client_roundtrip!(ClientToServerMsg::HostTerminalFocusChanged { focused: false });
-    test_client_roundtrip!(ClientToServerMsg::WebServerStarted {
-        base_url: "http://localhost:8080".to_string(),
-    });
-    test_client_roundtrip!(ClientToServerMsg::FailedToStartWebServer {
-        error: "Port already in use".to_string(),
-    });
     test_client_roundtrip!(ClientToServerMsg::SubscribeToPaneRenders {
         pane_ids: vec![PaneId::Terminal(1), PaneId::Plugin(2)],
         scrollback: Some(100),
@@ -4318,7 +4313,6 @@ fn test_server_messages() {
     test_server_roundtrip!(ServerToClientMsg::UnblockInputThread);
     test_server_roundtrip!(ServerToClientMsg::Connected);
     test_server_roundtrip!(ServerToClientMsg::QueryTerminalSize);
-    test_server_roundtrip!(ServerToClientMsg::StartWebServer);
     test_server_roundtrip!(ServerToClientMsg::ConfigFileUpdated);
     test_server_roundtrip!(ServerToClientMsg::TerminalSettingsChanged {
         settings: Box::new(crate::input::terminal::TerminalSettings::default()),
@@ -4439,6 +4433,7 @@ fn test_server_messages() {
             layout: Some(LayoutInfo::BuiltIn("compact".to_owned())),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
         }
     });
     test_server_roundtrip!(ServerToClientMsg::SwitchSession {
@@ -4456,6 +4451,7 @@ fn test_server_messages() {
             )),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
         }
     });
     test_server_roundtrip!(ServerToClientMsg::SwitchSession {
@@ -4466,6 +4462,7 @@ fn test_server_messages() {
             layout: Some(LayoutInfo::Url("https://example.com/layout.kdl".to_owned())),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
         }
     });
     test_server_roundtrip!(ServerToClientMsg::SwitchSession {
@@ -4478,6 +4475,14 @@ fn test_server_messages() {
             )),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
+        }
+    });
+    test_server_roundtrip!(ServerToClientMsg::SwitchSession {
+        connect_to_session: ConnectToSession {
+            name: Some("api".to_owned()),
+            remote_url: Some("https://box.lan:8082".to_owned()),
+            ..Default::default()
         }
     });
     test_server_roundtrip!(ServerToClientMsg::PaneRenderUpdate {

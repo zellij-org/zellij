@@ -170,6 +170,7 @@ fn close_reason_to_proto(reason: MirrorClosedReason) -> proto::MirrorCloseReason
         MirrorClosedReason::VersionMismatch => proto::MirrorCloseReason::VersionMismatch,
         MirrorClosedReason::PaneNotFound => proto::MirrorCloseReason::PaneNotFound,
         MirrorClosedReason::ContainsViewer => proto::MirrorCloseReason::ContainsViewer,
+        MirrorClosedReason::NotShared => proto::MirrorCloseReason::Rejected,
         MirrorClosedReason::UnsupportedHost
         | MirrorClosedReason::ConnectionFailed
         | MirrorClosedReason::ConnectionLost

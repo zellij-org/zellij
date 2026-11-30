@@ -60,12 +60,20 @@ pub struct TextInput {
     text_area_width: usize,
     show_cursor: bool,
     accent_brackets: bool,
+    masked: bool,
 }
 
 impl fmt::Debug for TextInput {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TextInput")
-            .field("buffer", &self.buffer)
+            .field(
+                "buffer",
+                &if self.masked {
+                    "<masked>"
+                } else {
+                    self.buffer.as_str()
+                },
+            )
             .field("cursor_position", &self.cursor_position)
             .field("label", &self.label)
             .field("placeholder", &self.placeholder)
@@ -106,6 +114,7 @@ impl TextInput {
             text_area_width: 0,
             show_cursor: true,
             accent_brackets: false,
+            masked: false,
         }
     }
 
@@ -116,6 +125,15 @@ impl TextInput {
     pub fn label(mut self, label: impl Into<Text>) -> Self {
         self.label = label.into();
         self
+    }
+
+    pub fn masked(mut self) -> Self {
+        self.masked = true;
+        self
+    }
+
+    pub fn is_masked(&self) -> bool {
+        self.masked
     }
 
     pub fn accent_brackets(mut self) -> Self {
@@ -517,7 +535,11 @@ impl TextInput {
                 break;
             }
             used += width;
-            visible.push_str(cluster);
+            if self.masked {
+                visible.push_str(&"•".repeat(width));
+            } else {
+                visible.push_str(cluster);
+            }
         }
         visible
     }

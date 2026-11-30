@@ -1366,6 +1366,7 @@ pub enum Event {
     SessionHistoryUpdate(crate::session_history::SessionHistoryInfo),
     DesktopIntegration(String),
     PluginSettingsEntries(Vec<PluginSettingsEntry>),
+    RemoteConnectionsUpdate(crate::remote::RemoteConnections),
     LiveViewStateChanged {
         target: Option<PaneAddress>,
         state: MirrorState,
@@ -1881,6 +1882,7 @@ pub enum Permission {
     RunActionsAsUser,
     WriteToClipboard,
     ReadSessionEnvironmentVariables,
+    ManageRemoteConnections,
 }
 
 impl PermissionType {
@@ -1914,6 +1916,9 @@ impl PermissionType {
             PermissionType::WriteToClipboard => "Write to clipboard".to_owned(),
             PermissionType::ReadSessionEnvironmentVariables => {
                 "Read environment variables present upon session creation".to_owned()
+            },
+            PermissionType::ManageRemoteConnections => {
+                "Manage remote servers and the machines connected to this one".to_owned()
             },
         }
     }
@@ -2986,6 +2991,8 @@ pub struct SessionInfo {
     pub creation_time: Duration,
     #[serde(default)]
     pub attention_muted: bool,
+    #[serde(default)]
+    pub web_sharing_disabled: bool,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -4144,6 +4151,7 @@ pub enum MirrorClosedReason {
     ConnectionLost,
     ProtocolError,
     ContainsViewer,
+    NotShared,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -4382,9 +4390,37 @@ pub struct ConnectToSession {
     pub cwd: Option<PathBuf>,
     #[serde(default)]
     pub switch_context: Option<crate::session_history::SwitchContext>,
+    #[serde(default)]
+    pub remote_url: Option<String>,
 }
 
 impl ConnectToSession {
+    pub fn way_back(&self) -> Option<ConnectToSession> {
+        let switch_context = self.switch_context.as_ref()?;
+        let origin = switch_context.from_session.clone()?;
+        let mut history = switch_context.history.clone();
+        let from_session = self.remote_url.as_ref().map(|url| {
+            let entry =
+                crate::session_history::remote_entry(url, self.name.as_deref().unwrap_or_default());
+            history.record_switch(&entry, &origin);
+            entry
+        });
+        Some(ConnectToSession {
+            name: Some(origin),
+            switch_context: Some(crate::session_history::SwitchContext {
+                history,
+                from_session,
+                arrival: Some(crate::session_history::SessionArrival::Back),
+                ..switch_context.clone()
+            }),
+            ..Default::default()
+        })
+    }
+    pub fn remote_session_url(&self) -> Option<String> {
+        self.remote_url.as_ref().map(|server| {
+            crate::remote::session_url(server, self.name.as_deref().unwrap_or_default())
+        })
+    }
     pub fn apply_layout_dir(&mut self, layout_dir: &PathBuf) {
         if let Some(LayoutInfo::File(file_path, _layout_metadata)) = self.layout.as_mut() {
             *file_path = Path::join(layout_dir, &file_path)
@@ -5459,6 +5495,7 @@ pub enum PluginCommand {
     ShowBars,
     RegisterSettingsEntry(String),
     UnregisterSettingsEntry,
+    RemoteConnections(crate::remote::RemoteCommand),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

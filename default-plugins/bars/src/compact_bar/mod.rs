@@ -128,6 +128,7 @@ struct SlotConfig {
 
 #[derive(Default)]
 struct ClientState {
+    home: Option<String>,
     tabs: Vec<TabInfo>,
     active_tab_idx: usize,
     mode_info: ModeInfo,
@@ -216,6 +217,7 @@ impl CompactBar {
                 EventType::ActionComplete,
                 EventType::GlobalAttentionUpdate,
                 EventType::SessionCountsUpdate,
+                EventType::SessionHistoryUpdate,
             ]
         };
         subscribe(&events);
@@ -456,6 +458,15 @@ impl CompactBar {
         keybinds: &mut KeybindStore,
     ) -> bool {
         match event {
+            Event::SessionHistoryUpdate(history) => {
+                let client = self.clients.entry(client_id).or_default();
+                if client.home != history.home {
+                    client.home = history.home.clone();
+                    true
+                } else {
+                    false
+                }
+            },
             Event::InitialKeybinds(_) => {
                 self.clients.entry(client_id).or_default();
                 true
@@ -639,8 +650,13 @@ impl CompactBar {
         match mouse_event {
             Mouse::LeftClick(line, col) => {
                 let col = *col;
-                if matches!(indicator_range, Some((start, end)) if col >= start && col < end) {
-                    self.session_indicator.clicked((*line).max(0) as usize, col);
+                if let Some((start, end)) =
+                    indicator_range.filter(|(start, end)| col >= *start && col < *end)
+                {
+                    let _ = line;
+                    self.session_indicator
+                        .for_client(client.home.clone())
+                        .clicked_at(col, start, end);
                     return should_render;
                 }
                 client.hover_at = Some((slot_id, col));
@@ -1059,7 +1075,7 @@ impl CompactBar {
                     slot.toggle_tooltip_key.clone(),
                     self.tooltip_is_active,
                     hover,
-                    &self.session_indicator,
+                    &self.session_indicator.for_client(client.home.clone()),
                 );
                 let (regions, segments) = compact_regions(
                     &tab_line_output.parts,

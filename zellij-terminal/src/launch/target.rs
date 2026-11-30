@@ -108,7 +108,13 @@ pub(crate) fn connect(
 ) -> Result<session::connection::Connection> {
     let info = match &target.reach {
         Reach::Local(info) => info,
-        Reach::Remote(attach) => return remote::connect(attach, geometry, local_config),
+        Reach::Remote(attach) => {
+            #[cfg(feature = "web_server_capability")]
+            let came_from = zellij_client::remote_attach::came_from_label(switch_context.as_ref());
+            #[cfg(not(feature = "web_server_capability"))]
+            let came_from: Option<String> = None;
+            return remote::connect(attach, geometry, local_config, focus.1, came_from);
+        },
     };
     let handshake = first_message(
         info,
@@ -141,6 +147,19 @@ pub(crate) fn switch_target(
     config_options: &SessionOptions,
     capabilities: Capabilities,
 ) -> Result<(Target, SessionOptions)> {
+    if let Some(session_url) = to.remote_session_url() {
+        let attach = AttachArgs {
+            session_name: Some(session_url),
+            ..AttachArgs::default()
+        };
+        return Ok((
+            Target {
+                reach: Reach::Remote(Box::new(attach)),
+                opening: Opening::Participant(capabilities),
+            },
+            config_options.clone(),
+        ));
+    }
     let name = match to.name.clone() {
         Some(name) => name,
         None => generate_unique_session_name()

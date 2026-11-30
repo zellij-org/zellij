@@ -1,8 +1,8 @@
-use crate::web_client::authentication::{IsReadOnly, SessionTokenHash};
+use crate::web_client::authentication::{ClientAddress, IsReadOnly, SessionTokenHash, TokenName};
 use crate::web_client::control_message::SetConfigPayload;
 use crate::web_client::types::{
-    record_pending_welcome_session, AppState, CreateClientIdResponse, LoginRequest, LoginResponse,
-    SessionListResponse, SessionQuery,
+    record_pending_welcome_session, AppState, ConnectionInfo, CreateClientIdResponse, LoginRequest,
+    LoginResponse, SessionListResponse, SessionQuery,
 };
 use crate::web_client::utils::get_mime_type;
 use axum::{
@@ -99,7 +99,19 @@ pub async fn create_new_client(
         .get::<IsReadOnly>()
         .copied()
         .unwrap_or(IsReadOnly(true))
-        .0;
+        .0
+        || params.read_only.unwrap_or(false);
+    let token_name = request
+        .extensions()
+        .get::<TokenName>()
+        .map(|name| name.0.clone())
+        .unwrap_or_default();
+    let address = request
+        .extensions()
+        .get::<ClientAddress>()
+        .map(|address| address.0.clone())
+        .unwrap_or_default();
+    let kind = client_kind(&request);
     let session_token_hash = request
         .extensions()
         .get::<SessionTokenHash>()
@@ -129,12 +141,25 @@ pub async fn create_new_client(
         .create_client_os_api()
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(e.to_string())))?;
 
-    state.connection_table.lock().unwrap().add_new_client(
-        web_client_id.to_owned(),
-        os_input,
-        is_read_only,
-        session_token_hash.0,
-    );
+    {
+        let mut connection_table = state.connection_table.lock().unwrap();
+        connection_table.add_new_client(
+            web_client_id.to_owned(),
+            os_input,
+            is_read_only,
+            session_token_hash.0,
+        );
+        connection_table.set_client_info(
+            &web_client_id,
+            ConnectionInfo {
+                token_name,
+                address,
+                kind,
+                session: Some(session_name.clone()),
+                connected_at: std::time::Instant::now(),
+            },
+        );
+    }
 
     let config = SetConfigPayload::from(&*state.config.lock().unwrap());
 
@@ -146,10 +171,154 @@ pub async fn create_new_client(
     }))
 }
 
-pub async fn list_sessions_handler(State(state): State<AppState>) -> Json<SessionListResponse> {
-    let mut sessions = state.session_manager.list_sessions();
+pub async fn list_sessions_handler(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+) -> Json<SessionListResponse> {
+    let read_only = request
+        .extensions()
+        .get::<IsReadOnly>()
+        .copied()
+        .unwrap_or(IsReadOnly(true))
+        .0;
+    let mut sessions: Vec<_> = state
+        .session_manager
+        .list_sessions()
+        .into_iter()
+        .filter(|session| session.reachable_by(read_only))
+        .map(|mut session| {
+            session.web_clients_allowed = true;
+            session
+        })
+        .collect();
     sessions.sort_by(|a, b| a.name.cmp(&b.name));
-    Json(SessionListResponse { sessions })
+    Json(SessionListResponse {
+        sessions,
+        read_only,
+    })
+}
+
+fn client_kind(request: &axum::extract::Request) -> String {
+    let kind = request
+        .headers()
+        .get(zellij_utils::remote_http::CLIENT_KIND_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| zellij_utils::remote::clean_remote_text(value))
+        .unwrap_or_default();
+    if kind.is_empty() {
+        "browser".to_owned()
+    } else {
+        kind.chars().take(32).collect()
+    }
+}
+
+const ATTENTION_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(1);
+const ATTENTION_REPLY_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(700);
+
+lazy_static::lazy_static! {
+    static ref ATTENTION_CACHE: std::sync::Mutex<Option<(std::time::Instant, Vec<(String, zellij_utils::attention::SessionAttention)>)>> =
+        std::sync::Mutex::new(None);
+}
+
+fn cached_attention() -> Vec<(String, zellij_utils::attention::SessionAttention)> {
+    if let Ok(cache) = ATTENTION_CACHE.lock() {
+        if let Some((at, sessions)) = cache.as_ref() {
+            if at.elapsed() < ATTENTION_CACHE_TTL {
+                return sessions.clone();
+            }
+        }
+    }
+    let sessions = zellij_utils::session_link::all_session_attention(ATTENTION_REPLY_TIMEOUT);
+    if let Ok(mut cache) = ATTENTION_CACHE.lock() {
+        *cache = Some((std::time::Instant::now(), sessions.clone()));
+    }
+    sessions
+}
+
+fn forget_cached_attention() {
+    if let Ok(mut cache) = ATTENTION_CACHE.lock() {
+        *cache = None;
+    }
+}
+
+fn reachable_sessions(state: &AppState, read_only: bool) -> std::collections::BTreeSet<String> {
+    state
+        .session_manager
+        .list_sessions()
+        .into_iter()
+        .filter(|session| session.reachable_by(read_only))
+        .map(|session| session.name)
+        .collect()
+}
+
+pub async fn attention_handler(
+    State(state): State<AppState>,
+    request: axum::extract::Request,
+) -> Result<Json<zellij_utils::remote::RemoteAttentionResponse>, StatusCode> {
+    let read_only = request
+        .extensions()
+        .get::<IsReadOnly>()
+        .copied()
+        .unwrap_or(IsReadOnly(true))
+        .0;
+    let reachable = reachable_sessions(&state, read_only);
+    let sessions = tokio::task::spawn_blocking(cached_attention)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .into_iter()
+        .filter(|(name, _)| reachable.contains(name))
+        .collect();
+    Ok(Json(zellij_utils::remote::RemoteAttentionResponse {
+        read_only,
+        sessions,
+    }))
+}
+
+pub async fn attention_action_handler(
+    State(state): State<AppState>,
+    axum::Extension(is_read_only): axum::Extension<IsReadOnly>,
+    Json(action): Json<zellij_utils::remote::RemoteAttentionAction>,
+) -> StatusCode {
+    if is_read_only.0 {
+        return StatusCode::FORBIDDEN;
+    }
+    let reachable = reachable_sessions(&state, false);
+    let outcome = tokio::task::spawn_blocking(move || {
+        let running = zellij_utils::session_link::running_session_names();
+        let mut batches = zellij_utils::session_link::remote_attention_actions(&action);
+        if matches!(
+            action,
+            zellij_utils::remote::RemoteAttentionAction::MarkAllSeen { session: None }
+        ) {
+            batches.retain(|(session, _)| reachable.contains(session));
+        }
+        if batches
+            .iter()
+            .any(|(session, _)| !running.contains(session))
+        {
+            return StatusCode::NOT_FOUND;
+        }
+        if batches
+            .iter()
+            .any(|(session, _)| !reachable.contains(session))
+        {
+            return StatusCode::FORBIDDEN;
+        }
+        for (session, actions) in batches {
+            if let Err(e) = zellij_utils::session_link::send_actions_to_session(&session, actions) {
+                log::error!(
+                    "Failed to apply a remote inbox action to {}: {}",
+                    session,
+                    e
+                );
+                return StatusCode::BAD_GATEWAY;
+            }
+        }
+        forget_cached_attention();
+        StatusCode::OK
+    })
+    .await;
+    outcome.unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 pub async fn get_static_asset(AxumPath(path): AxumPath<String>) -> impl IntoResponse {

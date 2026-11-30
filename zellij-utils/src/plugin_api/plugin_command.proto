@@ -273,6 +273,7 @@ enum CommandName {
   ShowBars = 283;
   RegisterSettingsEntry = 284;
   UnregisterSettingsEntry = 285;
+  RemoteConnections = 286;
 }
 
 message PluginCommand {
@@ -484,6 +485,7 @@ message PluginCommand {
     BarNamesPayload toggle_bars_payload = 224;
     BarNamesPayload hide_bars_payload = 225;
     string register_settings_entry_payload = 226;
+    string remote_connections_payload = 227;
   }
 }
 

@@ -3128,6 +3128,8 @@ mod web_client_tests {
                 pane_count: 2,
                 connected_clients: 0,
                 creation_secs_ago: 120,
+                tabs: vec![],
+                web_sharing_disabled: false,
             },
             WebSessionInfo {
                 name: "alpha".to_owned(),
@@ -3136,6 +3138,8 @@ mod web_client_tests {
                 pane_count: 7,
                 connected_clients: 1,
                 creation_secs_ago: 5,
+                tabs: vec![],
+                web_sharing_disabled: false,
             },
         ]));
         let session_manager_for_verification = session_manager.clone();
@@ -3177,7 +3181,10 @@ mod web_client_tests {
         assert_eq!(body.sessions[0].pane_count, 7);
         assert_eq!(body.sessions[0].connected_clients, 1);
         assert_eq!(body.sessions[0].creation_secs_ago, 5);
-        assert!(!body.sessions[1].web_clients_allowed);
+        assert!(
+            body.sessions[1].web_clients_allowed,
+            "a full login reaches a session that is not shared"
+        );
 
         assert!(
             session_manager_for_verification
@@ -3194,6 +3201,71 @@ mod web_client_tests {
                 .unwrap()
                 .is_empty(),
             "listing sessions must not send any message to a zellij server"
+        );
+
+        server_handle.abort();
+        let _ = delete_db();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn the_live_view_endpoint_limits_read_only_logins_to_shared_sessions() {
+        let _ = delete_db();
+        let (full_token, _) = create_token(Some("full".to_string()), false).unwrap();
+        let (watch_token, _) = create_token(Some("watch".to_string()), true).unwrap();
+        let listed =
+            |name: &str, web_clients_allowed: bool, web_sharing_disabled: bool| WebSessionInfo {
+                name: name.to_owned(),
+                web_clients_allowed,
+                tab_count: 1,
+                pane_count: 1,
+                connected_clients: 0,
+                creation_secs_ago: 1,
+                tabs: vec![],
+                web_sharing_disabled,
+            };
+        let session_manager = Arc::new(MockSessionManager::with_listed_sessions(vec![
+            listed("private", false, false),
+            listed("shared", true, false),
+            listed("closed", false, true),
+        ]));
+        let (port, server_handle) = spawn_test_server_with_session_manager(session_manager).await;
+        let full = login_and_get_session_token(port, &full_token).await;
+        let watch = login_and_get_session_token(port, &watch_token).await;
+        let status_of = |result: Result<_, tokio_tungstenite::tungstenite::Error>| match result {
+            Ok(_) => 101,
+            Err(tokio_tungstenite::tungstenite::Error::Http(response)) => {
+                response.status().as_u16()
+            },
+            Err(other) => panic!("expected an HTTP answer, got {:?}", other),
+        };
+        let mirror = |session: &str| format!("ws://127.0.0.1:{}/ws/mirror/{}", port, session);
+
+        assert_eq!(status_of(connect_async(mirror("shared")).await), 401);
+        assert_eq!(
+            status_of(connect_async_with_cookie(&mirror("private"), &full).await),
+            101
+        );
+        assert_eq!(
+            status_of(connect_async_with_cookie(&mirror("shared"), &full).await),
+            101
+        );
+        assert_eq!(
+            status_of(connect_async_with_cookie(&mirror("closed"), &full).await),
+            403
+        );
+        assert_eq!(
+            status_of(connect_async_with_cookie(&mirror("shared"), &watch).await),
+            101
+        );
+        assert_eq!(
+            status_of(connect_async_with_cookie(&mirror("private"), &watch).await),
+            403
+        );
+        assert_eq!(
+            status_of(connect_async_with_cookie(&mirror("nowhere"), &full).await),
+            404
         );
 
         server_handle.abort();
@@ -3389,6 +3461,16 @@ mod web_client_tests {
         factory: &MockClientOsApiFactory,
         structured: bool,
     ) -> AttachedTestClient {
+        let extra_query = if structured { "&structured=true" } else { "" };
+        attach_test_client_with_query(port, session_token, factory, extra_query).await
+    }
+
+    async fn attach_test_client_with_query(
+        port: u16,
+        session_token: &str,
+        factory: &MockClientOsApiFactory,
+        extra_query: &str,
+    ) -> AttachedTestClient {
         let web_client_id = create_client_session(port, session_token).await;
         let os_api = factory
             .mock_apis
@@ -3414,9 +3496,7 @@ mod web_client_tests {
 
         let terminal_ws_url = format!(
             "ws://127.0.0.1:{}/ws/terminal/structured-test-session?web_client_id={}&rows=24&cols=80{}",
-            port,
-            web_client_id,
-            if structured { "&structured=true" } else { "" }
+            port, web_client_id, extra_query
         );
         let (terminal_ws, _) = timeout(
             Duration::from_secs(5),
@@ -3469,6 +3549,105 @@ mod web_client_tests {
             .expect("Server failed to start");
 
         (port, server_handle, factory_for_verification)
+    }
+
+    async fn spawn_recording_test_server(
+        config_file_path: PathBuf,
+    ) -> (
+        u16,
+        tokio::task::JoinHandle<()>,
+        Arc<MockClientOsApiFactory>,
+        Arc<Mutex<Vec<(String, ClientToServerMsg)>>>,
+    ) {
+        let session_manager = MockSessionManager::with_all_sessions_existing();
+        let first_messages = session_manager.first_messages_sent.clone();
+        let client_os_api_factory = Arc::new(MockClientOsApiFactory::new());
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let port = addr.port();
+        let server_handle = tokio::spawn(serve_web_client(
+            Config::default(),
+            Options::default(),
+            Some(config_file_path),
+            listener,
+            None,
+            Some(Arc::new(session_manager)),
+            Some(client_os_api_factory.clone()),
+            addr.ip(),
+            port,
+        ));
+        wait_for_server(port, Duration::from_secs(5))
+            .await
+            .expect("Server failed to start");
+        (port, server_handle, client_os_api_factory, first_messages)
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_client_from_another_machine_attaches_with_the_way_home_and_the_web_servers_config() {
+        let _ = delete_db();
+        let (auth_token, _) =
+            create_token(Some("test_token_came_from".to_string()), false).expect("token");
+        let config_dir = std::env::temp_dir().join("came-from-config-dir");
+        let _ = crate::web_client::CONFIG_DIR.set(config_dir);
+        let config_file_path = std::env::temp_dir().join("came_from_config.kdl");
+        let (port, server_handle, factory, first_messages) =
+            spawn_recording_test_server(config_file_path.clone()).await;
+        let session_token = login_and_get_session_token(port, &auth_token).await;
+        let _client = attach_test_client_with_query(
+            port,
+            &session_token,
+            &factory,
+            "&came_from=A-laptop%20on%20laptop",
+        )
+        .await;
+        wait_until(Duration::from_secs(10), || {
+            !first_messages.lock().unwrap().is_empty()
+        })
+        .await;
+        let first_message = first_messages.lock().unwrap()[0].1.clone();
+        let ClientToServerMsg::AttachClient { cli_assets, .. } = first_message else {
+            panic!("expected an attach, got {:?}", first_message);
+        };
+        let home = zellij_utils::session_history::home_entry("A-laptop on laptop");
+        let switch_context = cli_assets.switch_context.expect("no switch context");
+        assert_eq!(switch_context.from_session, home);
+        assert!(switch_context.history.back.contains(home.as_ref().unwrap()));
+        assert_eq!(cli_assets.config_file_path, Some(config_file_path));
+        assert_eq!(
+            cli_assets.config_dir,
+            crate::web_client::CONFIG_DIR.get().cloned()
+        );
+        assert!(cli_assets.config_dir.is_some());
+        server_handle.abort();
+        let _ = revoke_token("test_token_came_from");
+    }
+
+    #[tokio::test]
+    #[serial]
+    async fn a_remote_sessions_messages_for_an_enclosing_zellij_reach_its_client() {
+        let _ = delete_db();
+        let (auth_token, _) =
+            create_token(Some("test_token_nested_relay".to_string()), false).expect("token");
+        let (port, server_handle, factory) = spawn_structured_test_server().await;
+        let session_token = login_and_get_session_token(port, &auth_token).await;
+        let mut client = attach_test_client(port, &session_token, &factory, false).await;
+        client
+            .os_api
+            .queue_server_message(ServerToClientMsg::EmitNestedSessionFrame {
+                payload_bytes: vec![1, 2, 3],
+            });
+        let mut relayed = None;
+        while let Some(message) = client.next_control().await {
+            if message["type"] == "NestedSessionFrame" {
+                relayed = Some(message);
+                break;
+            }
+        }
+        let relayed = relayed.expect("the nested message did not reach the client");
+        assert_eq!(relayed["payload_bytes"], serde_json::json!([1, 2, 3]));
+        server_handle.abort();
+        let _ = revoke_token("test_token_nested_relay");
     }
 
     #[tokio::test]

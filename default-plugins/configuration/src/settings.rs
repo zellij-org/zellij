@@ -1131,7 +1131,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::WebSharing => info(
             "Web sharing",
-            "Whether new sessions can be shared in a browser",
+            "Whether read-only web logins can watch new sessions (full logins reach every session unless disabled)",
             Choice(&["on", "off", "disabled"]),
             "off",
             Everyone,

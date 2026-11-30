@@ -106,6 +106,7 @@ pub enum BackgroundJob {
         anchor: Option<zellij_utils::data::PreviewAnchor>,
     },
     PeerAttention(crate::attention::peers::PeerAttentionJob),
+    Remote(crate::remote_service::RemoteJob),
     SavedSessionPreview {
         plugin_id: PluginId,
         client_id: ClientId,
@@ -156,6 +157,7 @@ impl From<&BackgroundJob> for BackgroundJobContext {
             BackgroundJob::SessionPreview { .. } => BackgroundJobContext::SessionPreview,
             BackgroundJob::SavedSessionPreview { .. } => BackgroundJobContext::SavedSessionPreview,
             BackgroundJob::PeerAttention(..) => BackgroundJobContext::PeerAttention,
+            BackgroundJob::Remote(..) => BackgroundJobContext::RemoteServers,
             BackgroundJob::AttentionIdleCheck(..) => BackgroundJobContext::AttentionIdleCheck,
             BackgroundJob::ReportHostProgramStatus(..) => {
                 BackgroundJobContext::ReportHostProgramStatus
@@ -383,6 +385,7 @@ pub(crate) fn background_jobs_main(
         live_sessions,
         session_suggestions.clone(),
     );
+    let remote_servers = crate::remote_service::spawn_remote_service(bus.senders.clone());
     let pending_help_text_clear: Arc<Mutex<HashMap<ClientId, Instant>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let pending_command_output_flash_clear: Arc<Mutex<HashMap<PaneId, Instant>>> =
@@ -1096,6 +1099,9 @@ pub(crate) fn background_jobs_main(
             BackgroundJob::PeerAttention(job) => {
                 let _ = peer_attention.send(job);
             },
+            BackgroundJob::Remote(job) => {
+                let _ = remote_servers.send(job);
+            },
             BackgroundJob::SessionPreview {
                 plugin_id,
                 client_id,
@@ -1156,6 +1162,7 @@ pub(crate) fn background_jobs_main(
                     );
                 }
                 let _ = peer_attention.send(crate::attention::peers::PeerAttentionJob::Exit);
+                let _ = remote_servers.send(crate::remote_service::RemoteJob::Exit);
                 {
                     let (lock, wake) = &*render_schedule;
                     lock.lock().unwrap().exiting = true;
@@ -1367,7 +1374,7 @@ fn query_webserver_via_ipc(web_server_base_url: &str) -> Result<WebServerStatus>
                     return Ok(WebServerStatus::DifferentVersion(info.version));
                 }
             },
-            Err(_) => continue,
+            Ok(_) | Err(_) => continue,
         }
     }
 
