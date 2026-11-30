@@ -795,6 +795,18 @@ impl TestSession {
         self.main_client.wait_until(what, predicate)
     }
 
+    pub fn wait_until_quiet_for_up_to(
+        &self,
+        what: &str,
+        quiet: Duration,
+        predicate: impl Fn(&GridSnapshot) -> bool,
+    ) -> GridSnapshot {
+        self.main_client
+            .fake_client_handle
+            .client_screen
+            .wait_until_quiet_for_up_to(what, quiet, predicate)
+    }
+
     pub fn wait_until_raw_output(&self, what: &str, predicate: impl Fn(&[u8]) -> bool) -> Vec<u8> {
         self.main_client.wait_until_raw_output(what, predicate)
     }
@@ -1213,6 +1225,57 @@ impl TestSession {
         self.config_options = config_options;
         self.fake_server_os_api = fake_server_os_api;
         self.server_thread = server_thread;
+        self.main_client = TestClient {
+            fake_client_handle,
+            thread: Some(client_thread),
+        };
+        connect_to_session
+    }
+
+    pub fn follow_switch_with(
+        &mut self,
+        run_client: impl FnOnce(FakeClientOsApi, ConnectToSession) -> Option<ConnectToSession>
+            + Send
+            + 'static,
+    ) -> ConnectToSession {
+        let connect_to_session = self
+            .main_client
+            .join()
+            .expect("the client exited without switching sessions");
+        let (fake_client_os_api, fake_client_handle) = FakeClientOsApi::new(self.size, None);
+        let target = connect_to_session.clone();
+        let client_thread = std::thread::Builder::new()
+            .name("in_process_switched_client".to_string())
+            .spawn(move || run_client(fake_client_os_api, target))
+            .unwrap();
+        self.main_client = TestClient {
+            fake_client_handle,
+            thread: Some(client_thread),
+        };
+        connect_to_session
+    }
+
+    pub fn follow_switch_back_here(&mut self) -> ConnectToSession {
+        let connect_to_session = self
+            .main_client
+            .join()
+            .expect("the client exited without a way back");
+        assert_eq!(
+            connect_to_session.name.as_deref(),
+            Some(self.session_name.as_str()),
+            "the client went somewhere else than back to this session"
+        );
+        let (fake_client_os_api, fake_client_handle) = FakeClientOsApi::new(self.size, None);
+        let is_a_reconnect = true;
+        let client_thread = spawn_client_thread_with_reconnect(
+            fake_client_os_api,
+            self.cli_args.clone(),
+            self.config.clone(),
+            self.config_options.clone(),
+            ClientInfo::Attach(self.session_name.clone(), self.config_options.clone()),
+            is_a_reconnect,
+            connect_to_session.switch_context.clone(),
+        );
         self.main_client = TestClient {
             fake_client_handle,
             thread: Some(client_thread),

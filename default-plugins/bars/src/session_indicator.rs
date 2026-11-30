@@ -30,6 +30,7 @@ pub struct SessionIndicator {
     pub panel_size: PanelSize,
     pub manager_plugin_id: Option<u32>,
     pub hovered: bool,
+    pub home: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,7 +149,85 @@ pub fn indicator_variants(
     }
 }
 
+fn problem_variants(
+    problems: &[String],
+    mut variants: Vec<IndicatorText>,
+    simplified_ui: bool,
+) -> Vec<IndicatorText> {
+    let Some(first) = problems.first() else {
+        return variants;
+    };
+    let symbol = if simplified_ui { "!" } else { "⚠" };
+    let words = if problems.len() == 1 {
+        first.clone()
+    } else {
+        format!("{} remote servers need attention", problems.len())
+    };
+    let head = format!("{} {}", symbol, words);
+    let head_len = head.chars().count();
+    let warning = |text: String, end: usize| IndicatorText {
+        text,
+        emphasis: Some((IndicatorColor::Error, 0..end)),
+    };
+    let mut with_problem = vec![];
+    if let Some(widest) = variants.first() {
+        let shift = head_len + 3;
+        with_problem.push(IndicatorText {
+            text: format!("{} · {}", head, widest.text),
+            emphasis: widest
+                .emphasis
+                .clone()
+                .map(|(color, range)| (color, range.start + shift..range.end + shift))
+                .or(Some((IndicatorColor::Error, 0..head_len))),
+        });
+    }
+    with_problem.push(warning(head.clone(), head_len));
+    with_problem.append(&mut variants);
+    with_problem
+}
+
+fn home_variants(
+    home: Option<&str>,
+    mut variants: Vec<IndicatorText>,
+    simplified_ui: bool,
+) -> Vec<IndicatorText> {
+    let Some(home) = home else {
+        return variants;
+    };
+    let arrow = if simplified_ui { "<-" } else { "↩" };
+    let head = format!("{} {}", arrow, home);
+    let head_len = head.chars().count();
+    let short = format!("{} back", arrow);
+    let marked = |text: String, end: usize| IndicatorText {
+        text,
+        emphasis: Some((IndicatorColor::Level(2), 0..end)),
+    };
+    let mut with_home = vec![];
+    if let Some(widest) = variants.first() {
+        let shift = head_len + 3;
+        with_home.push(IndicatorText {
+            text: format!("{} · {}", head, widest.text),
+            emphasis: widest
+                .emphasis
+                .clone()
+                .map(|(color, range)| (color, range.start + shift..range.end + shift))
+                .or(Some((IndicatorColor::Level(2), 0..head_len))),
+        });
+    }
+    with_home.push(marked(head, head_len));
+    with_home.push(marked(short.clone(), short.chars().count()));
+    with_home.append(&mut variants);
+    with_home
+}
+
 impl SessionIndicator {
+    pub fn for_client(&self, home: Option<String>) -> SessionIndicator {
+        SessionIndicator {
+            home,
+            ..self.clone()
+        }
+    }
+
     pub fn update(&mut self, event: &Event) -> bool {
         match event {
             Event::GlobalAttentionUpdate(global) => {
@@ -204,14 +283,29 @@ impl SessionIndicator {
         if !self.enabled {
             return vec![];
         }
+        let home = self.home.as_deref();
         match self.global.as_ref() {
-            Some(global) if global.attention_disabled => {
-                indicator_variants(None, 0, global.running(), simplified_ui)
-            },
-            Some(global) => indicator_variants(
-                global.top(),
-                watch_results(global),
-                global.running(),
+            Some(global) if global.attention_disabled => problem_variants(
+                &global.remote_problems,
+                home_variants(
+                    home,
+                    indicator_variants(None, 0, global.running(), simplified_ui),
+                    simplified_ui,
+                ),
+                simplified_ui,
+            ),
+            Some(global) => problem_variants(
+                &global.remote_problems,
+                home_variants(
+                    home,
+                    indicator_variants(
+                        global.top(),
+                        watch_results(global),
+                        global.running(),
+                        simplified_ui,
+                    ),
+                    simplified_ui,
+                ),
                 simplified_ui,
             ),
             None => vec![],
@@ -271,6 +365,42 @@ impl SessionIndicator {
         }
     }
 
+    fn home_range(&self, start: usize, end: usize) -> Option<std::ops::Range<usize>> {
+        let home = self.home.as_deref()?;
+        let width = end
+            .saturating_sub(start)
+            .saturating_sub(DROPDOWN_CHROME_WIDTH);
+        for simplified_ui in [false, true] {
+            let arrow = if simplified_ui { "<-" } else { "↩" };
+            for variant in self.variants_for(simplified_ui) {
+                if display_width(&variant.text) != width {
+                    continue;
+                }
+                for head in [format!("{} {}", arrow, home), format!("{} back", arrow)] {
+                    if let Some(at) = variant.text.find(&head) {
+                        let from = start + 2 + display_width(&variant.text[..at]);
+                        return Some(from..from + display_width(&head));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub fn goes_home_at(&self, column: usize, start: usize, end: usize) -> bool {
+        self.home_range(start, end)
+            .map(|range| range.contains(&column))
+            .unwrap_or(false)
+    }
+
+    pub fn clicked_at(&self, column: usize, start: usize, end: usize) {
+        if self.goes_home_at(column, start, end) {
+            detach();
+            return;
+        }
+        self.clicked(0, column);
+    }
+
     pub fn clicked(&self, _line: usize, _column: usize) {
         if let Some(ClickAction::Toggle) = self.click_action() {
             run_action(
@@ -318,6 +448,55 @@ mod tests {
             enabled: true,
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_remote_server_problem_comes_first_and_keeps_the_rest_shrinkable() {
+        let mut indicator = indicator(None, 3);
+        if let Some(global) = indicator.global.as_mut() {
+            global.remote_problems = vec!["box offline".to_owned()];
+        }
+        assert_eq!(
+            texts(indicator.variants()),
+            vec![
+                "⚠ box offline · 3 running",
+                "⚠ box offline",
+                "3 running",
+                "3"
+            ]
+        );
+        if let Some(global) = indicator.global.as_mut() {
+            global.remote_problems.push("pi login needed".to_owned());
+        }
+        assert_eq!(
+            indicator.variants()[1].text,
+            "⚠ 2 remote servers need attention"
+        );
+    }
+
+    #[test]
+    fn a_client_that_came_from_another_machine_sees_where_it_returns_to() {
+        let mut indicator = indicator(None, 2).for_client(Some("A-laptop on laptop".to_owned()));
+        assert_eq!(
+            texts(indicator.variants()),
+            vec![
+                "↩ A-laptop on laptop · 2 running",
+                "↩ A-laptop on laptop",
+                "↩ back",
+                "2 running",
+                "2"
+            ]
+        );
+        let full = indicator.variants()[0].text.clone();
+        let end = 10 + display_width(&full) + DROPDOWN_CHROME_WIDTH;
+        assert!(indicator.goes_home_at(12, 10, end));
+        assert!(indicator.goes_home_at(12 + display_width("↩ A-laptop on lapto"), 10, end));
+        assert!(!indicator.goes_home_at(12 + display_width("↩ A-laptop on laptop · "), 10, end));
+        let short_end = 10 + display_width("↩ back") + DROPDOWN_CHROME_WIDTH;
+        assert!(indicator.goes_home_at(13, 10, short_end));
+        indicator.home = None;
+        assert!(!indicator.goes_home_at(12, 10, end));
+        assert_eq!(texts(indicator.variants()), vec!["2 running", "2"]);
     }
 
     #[test]

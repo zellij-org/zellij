@@ -1145,6 +1145,10 @@ pub fn request_desktop_integration(request: &zellij_utils::desktop_integration::
     run_plugin_command(PluginCommand::DesktopIntegration(request.to_json()));
 }
 
+pub fn remote_connections(command: zellij_utils::remote::RemoteCommand) {
+    run_plugin_command(PluginCommand::RemoteConnections(command));
+}
+
 /// List this plugin in the settings screen. Selecting it sends an [`OPEN_PLUGIN_SETTINGS_MESSAGE`]
 /// pipe message, with the selecting client in [`OPEN_PLUGIN_SETTINGS_CLIENT_ID_ARG`].
 ///

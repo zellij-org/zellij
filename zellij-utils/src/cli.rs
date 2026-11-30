@@ -183,6 +183,58 @@ pub enum Command {
     /// Open a session in the Zellij terminal, without another terminal emulator
     #[clap(name = "terminal")]
     Terminal(TerminalArgs),
+
+    #[clap(
+        name = "remote",
+        about = "Manage the remote Zellij servers whose sessions and inbox appear in the session manager"
+    )]
+    #[clap(subcommand)]
+    Remote(RemoteCli),
+}
+
+#[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
+pub enum RemoteCli {
+    #[clap(about = "Add a remote server (started with `zellij web`) and log in to it")]
+    Add {
+        #[clap(help = "Address of the server, e.g. https://box.lan:8082")]
+        url: String,
+        #[clap(long, help = "Name shown in the session manager")]
+        name: Option<String>,
+        #[clap(
+            long,
+            help = "Login token created on the server with `zellij web --create-token`"
+        )]
+        token: Option<String>,
+        #[clap(long, value_parser, help = "Trust certificates signed by this CA file")]
+        ca_cert: Option<PathBuf>,
+        #[clap(
+            long,
+            help = "Accept any certificate, or plain http to another machine (not secure)"
+        )]
+        insecure: bool,
+        #[clap(
+            long,
+            help = "Expected certificate fingerprint, instead of confirming it interactively"
+        )]
+        fingerprint: Option<String>,
+    },
+    #[clap(about = "List the remote servers")]
+    List,
+    #[clap(about = "Forget a remote server and its login")]
+    Remove { url: String },
+    #[clap(about = "Log in to a remote server again, e.g. after its login expired")]
+    Login {
+        url: String,
+        #[clap(long)]
+        token: Option<String>,
+        #[clap(
+            long,
+            help = "Expected certificate fingerprint, instead of confirming it interactively"
+        )]
+        fingerprint: Option<String>,
+    },
+    #[clap(about = "Change the name shown for a remote server")]
+    Rename { url: String, name: String },
 }
 
 #[derive(Debug, Parser, Clone, Serialize, Deserialize)]

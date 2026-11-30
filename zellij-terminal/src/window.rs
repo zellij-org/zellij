@@ -240,6 +240,7 @@ pub(crate) struct App {
     program_title: bool,
     session_name: String,
     remote_session: bool,
+    way_back: Option<zellij_utils::data::ConnectToSession>,
     notice: Option<Notice>,
     retained: RetainedScene,
     timing: Timing,

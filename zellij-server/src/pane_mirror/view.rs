@@ -319,7 +319,7 @@ impl MirrorView {
     fn park_current(&mut self) {
         let parkable = matches!(self.state, MirrorState::Connecting | MirrorState::Live);
         match (self.transport.take(), self.target.clone()) {
-            (Some(transport), Some(target)) if parkable && target.is_local() => {
+            (Some(transport), Some(target)) if parkable => {
                 if !transport.send(ViewerMessage::Park) {
                     let mut transport = transport;
                     transport.close();
@@ -446,10 +446,6 @@ impl MirrorView {
             (None, None) => {
                 self.generation = self.new_generation();
                 MirrorState::NoTarget
-            },
-            (Some(target), None) if !target.is_local() => {
-                self.generation = self.new_generation();
-                MirrorState::Closed(MirrorClosedReason::UnsupportedHost)
             },
             (Some(target), None) => {
                 self.generation = self.new_generation();
@@ -659,6 +655,10 @@ impl MirrorView {
             },
             MirrorState::Closed(MirrorClosedReason::ProtocolError) => {
                 "The session sent data that could not be read".to_owned()
+            },
+            MirrorState::Closed(MirrorClosedReason::NotShared) => {
+                "This login cannot see this session: it is read-only and the session is not shared, or web access is disabled for it"
+                    .to_owned()
             },
             MirrorState::Closed(MirrorClosedReason::ContainsViewer) => {
                 "This pane runs this session".to_owned()

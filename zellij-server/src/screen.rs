@@ -1022,6 +1022,14 @@ pub enum ScreenInstruction {
         response_channel: crossbeam::channel::Sender<zellij_utils::attention::SessionAttention>,
     },
     GlobalAttentionUpdate(zellij_utils::attention::GlobalAttention),
+    RemoteAttentionUpdate(
+        Vec<(
+            zellij_utils::remote::RemoteHost,
+            String,
+            zellij_utils::attention::SessionAttention,
+        )>,
+        Vec<String>,
+    ),
     ClientSessionHistory {
         client_id: ClientId,
         history: zellij_utils::session_history::SessionHistory,
@@ -1636,6 +1644,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::GetSessionPreview { .. } => ScreenContext::GetSessionPreview,
             ScreenInstruction::GetSessionAttention { .. } => ScreenContext::GetSessionAttention,
             ScreenInstruction::GlobalAttentionUpdate(..) => ScreenContext::GlobalAttentionUpdate,
+            ScreenInstruction::RemoteAttentionUpdate(..) => ScreenContext::RemoteAttentionUpdate,
             ScreenInstruction::ClientSessionHistory { .. }
             | ScreenInstruction::UpdateClientSessionHistory { .. } => {
                 ScreenContext::ClientSessionHistory
@@ -2228,6 +2237,12 @@ pub(crate) struct Screen {
     pub attention: crate::attention::AttentionTracker,
     last_session_attention: Option<zellij_utils::attention::SessionAttention>,
     pub(crate) global_attention: Option<zellij_utils::attention::GlobalAttention>,
+    pub(crate) remote_attention: Vec<(
+        zellij_utils::remote::RemoteHost,
+        String,
+        zellij_utils::attention::SessionAttention,
+    )>,
+    pub(crate) remote_problems: Vec<String>,
     pub(crate) client_session_histories: HashMap<ClientId, attention::ClientSessionHistory>,
     last_session_history_infos:
         HashMap<ClientId, zellij_utils::session_history::SessionHistoryInfo>,
@@ -2536,7 +2551,7 @@ impl Screen {
             pane_render_subscribers: HashMap::new(),
             event_subscribers: Default::default(),
             pane_mirrors: Default::default(),
-            mirror_connector: Arc::new(zellij_utils::pane_mirror::LocalSocketConnector),
+            mirror_connector: Arc::new(zellij_utils::remote_mirror::RoutingConnector),
             live_views: Default::default(),
             background_plugin_subscriptions: HashMap::new(),
             last_reported_plugin_tab_indices: HashMap::new(),
@@ -2605,6 +2620,8 @@ impl Screen {
             attention: crate::attention::AttentionTracker::default(),
             last_session_attention: None,
             global_attention: None,
+            remote_attention: vec![],
+            remote_problems: vec![],
             client_session_histories: HashMap::new(),
             last_session_history_infos: HashMap::new(),
             remote_actions: crate::session_link::RemoteActions::default(),
@@ -6977,6 +6994,7 @@ impl Screen {
                         mode,
                     ));
         }
+        self.report_client_count_to_remote_service();
         Ok(())
     }
 
@@ -7061,6 +7079,7 @@ impl Screen {
             self.tab_history.remove(&client_id);
         }
         self.connected_clients.borrow_mut().remove(&client_id);
+        self.report_client_count_to_remote_service();
         self.release_kitty_host_state(client_id);
         self.kitty_local_media.borrow_mut().remove(&client_id);
         let removed_kitty_capability = self
@@ -7546,6 +7565,7 @@ impl Screen {
                 .collect(),
             creation_time,
             attention_muted: self.attention.session_is_muted(),
+            web_sharing_disabled: self.web_sharing.sharing_is_disabled(),
         };
         self.bus
             .senders
@@ -14806,6 +14826,7 @@ pub(crate) fn screen_thread_main(
                         .collect(),
                     creation_time,
                     attention_muted: screen.attention.session_is_muted(),
+                    web_sharing_disabled: screen.web_sharing.sharing_is_disabled(),
                 };
 
                 let session_layout_metadata = if screen.session_serialization {
@@ -15664,6 +15685,10 @@ pub(crate) fn screen_thread_main(
             },
             ScreenInstruction::GlobalAttentionUpdate(global) => {
                 screen.set_global_attention(global);
+            },
+            ScreenInstruction::RemoteAttentionUpdate(remote, problems) => {
+                screen.remote_problems = problems;
+                screen.set_remote_attention(remote);
             },
             ScreenInstruction::ClientSessionHistory {
                 client_id,

@@ -969,6 +969,7 @@ message ConnectToSession {
   optional string cwd = 5;
   reserved 6;
   optional SwitchContext switch_context = 7;
+  optional string remote_url = 8;
 }
 
 message SwitchSessionAction {
