@@ -9277,7 +9277,8 @@ impl Screen {
                     self.close_pane_that_was_not_created(new_pane_id, None, failure_reason);
                 }
             },
-            ClientTabIndexOrPaneId::PaneId(pane_id) => {
+            ClientTabIndexOrPaneId::PaneId(pane_id)
+            | ClientTabIndexOrPaneId::PaneIdFocus(pane_id) => {
                 let tab_index = self
                     .tabs
                     .iter()
@@ -11320,11 +11321,13 @@ pub(crate) fn screen_thread_main(
                             );
                         }
                     },
-                    ClientTabIndexOrPaneId::PaneId(pane_id) => {
+                    ClientTabIndexOrPaneId::PaneId(pane_id)
+                    | ClientTabIndexOrPaneId::PaneIdFocus(pane_id) => {
                         let mut blocking_notification = blocking_notification;
                         let mut found = false;
                         let all_tabs = screen.get_tabs_mut();
-                        let should_focus_pane = false;
+                        let should_focus_pane =
+                            matches!(client_or_tab_index, ClientTabIndexOrPaneId::PaneIdFocus(_));
                         for tab in all_tabs.values_mut() {
                             if tab.has_pane_with_pid(&pane_id) {
                                 match new_pane_placement {
@@ -11433,7 +11436,8 @@ pub(crate) fn screen_thread_main(
                             PaneNotCreatedReason::PaneToReplaceNotFound,
                         );
                     },
-                    ClientTabIndexOrPaneId::PaneId(pane_id_to_replace) => {
+                    ClientTabIndexOrPaneId::PaneId(pane_id_to_replace)
+                    | ClientTabIndexOrPaneId::PaneIdFocus(pane_id_to_replace) => {
                         let mut found = false;
                         let all_tabs = screen.get_tabs_mut();
                         for tab in all_tabs.values_mut() {
