@@ -651,12 +651,9 @@ pub fn build_row(
                 state.screen().cluster_at(row, col).is_some(),
             ),
         };
-        let under_cursor = cursor_span
-            .as_ref()
-            .is_some_and(|span| span.contains(&col));
-        let inverted_by_cursor = under_cursor
-            && context.cursor_shape == CursorShape::Block
-            && !context.cursor_hollow;
+        let under_cursor = cursor_span.as_ref().is_some_and(|span| span.contains(&col));
+        let inverted_by_cursor =
+            under_cursor && context.cursor_shape == CursorShape::Block && !context.cursor_hollow;
 
         let blinked_out = context.phase == BlinkPhase::Off
             && composed.is_none()
