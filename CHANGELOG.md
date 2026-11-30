@@ -11,6 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: new pane cwd in resurrected sessions (https://github.com/zellij-org/zellij/pull/6007)
 * fix: let programs in the macOS app ask for microphone access (https://github.com/zellij-org/zellij/pull/6001)
 * feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
+* fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
