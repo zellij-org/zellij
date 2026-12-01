@@ -638,6 +638,14 @@ context_menu {
 //
 // show_startup_tips false
 
+// Whether diagnostics (DevTools, zellij action dump-diagnostics) leave out
+// what plugins pass to their commands: arguments, paths and URLs, and error
+// details, which stay in Zellij's log. Turn it off to investigate locally;
+// keep it on for anything you share.
+// Default: true
+//
+// redact_diagnostics false
+
 // Whether to flash pane and tab frames (and add a [!] suffix) when a terminal bell rings
 // Default: true
 //

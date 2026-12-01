@@ -2367,11 +2367,11 @@ fn route_action_with_origin(
             output_json,
         } => {
             match request_diagnostics_from_screen(&senders, &sections).with_context(err_context)? {
-                Some(report) => {
+                Some((report, redacted)) => {
                     let output_lines = if output_json {
-                        crate::diagnostics::format::as_json(&report)
+                        crate::diagnostics::format::as_json(&report, redacted)
                     } else {
-                        crate::diagnostics::format::as_text(&report)
+                        crate::diagnostics::format::as_text(&report, redacted)
                     };
                     send_output_to_client(cli_client_id, os_input.as_ref(), output_lines);
                 },
@@ -3984,7 +3984,7 @@ const DIAGNOSTICS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 fn request_diagnostics_from_screen(
     senders: &ThreadSenders,
     sections: &[zellij_utils::diagnostics::DiagnosticsSection],
-) -> Result<Option<zellij_utils::diagnostics::DiagnosticsReport>> {
+) -> Result<Option<(zellij_utils::diagnostics::DiagnosticsReport, bool)>> {
     use crossbeam::channel::{bounded, RecvTimeoutError};
 
     let (response_sender, response_receiver) = bounded(1);
@@ -3993,7 +3993,7 @@ fn request_diagnostics_from_screen(
         crate::diagnostics::DiagnosticsReplyTo::Channel(response_sender),
     ))?;
     match response_receiver.recv_timeout(DIAGNOSTICS_TIMEOUT) {
-        Ok(report) => Ok(Some(report)),
+        Ok(reply) => Ok(Some(reply)),
         Err(RecvTimeoutError::Timeout) => {
             log::error!("Timed out waiting for a diagnostics report");
             Ok(None)

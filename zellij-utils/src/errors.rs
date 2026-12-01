@@ -149,7 +149,7 @@ fn discard_result<T>(_arg: anyhow::Result<T>) {}
 thread_local! {
     /// While a [`SwallowedErrors`] guard is alive on this thread, `non_fatal`
     /// also keeps the errors it swallows here.
-    static SWALLOWED: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    static SWALLOWED: RefCell<Option<Vec<SwallowedError>>> = const { RefCell::new(None) };
 }
 
 /// The most errors one collection keeps.
@@ -163,7 +163,34 @@ const SWALLOWED_MAX: usize = 8;
 /// restores the one before.
 #[must_use]
 pub struct SwallowedErrors {
-    previous: Option<Option<Vec<String>>>,
+    previous: Option<Option<Vec<SwallowedError>>>,
+}
+
+/// An error a command swallowed, as diagnostics may show it: `reason` while
+/// they redact, which holds nothing the plugin passed in, and `message`
+/// otherwise.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SwallowedError {
+    pub reason: String,
+    pub message: String,
+}
+
+/// What diagnostics say of an error's details while they redact.
+pub const DETAILS_IN_LOG: &str = "details in Zellij's log (redact_diagnostics is on)";
+
+/// An error's reason without its message, which carries the arguments it
+/// failed on: the I/O error kind and OS code when its chain has one.
+pub fn redacted_reason(error: &anyhow::Error) -> String {
+    for cause in error.chain() {
+        if let Some(io_error) = cause.downcast_ref::<std::io::Error>() {
+            let code = io_error
+                .raw_os_error()
+                .map(|code| format!(" (os error {code})"))
+                .unwrap_or_default();
+            return format!("{:?}{code}; {DETAILS_IN_LOG}", io_error.kind());
+        }
+    }
+    DETAILS_IN_LOG.to_string()
 }
 
 /// Starts collecting the errors `non_fatal` swallows on this thread.
@@ -177,11 +204,11 @@ pub fn collect_swallowed_errors() -> SwallowedErrors {
 impl SwallowedErrors {
     /// The errors swallowed so far, oldest first, each on one line; stops
     /// collecting.
-    pub fn take(mut self) -> Vec<String> {
+    pub fn take(mut self) -> Vec<SwallowedError> {
         self.restore()
     }
 
-    fn restore(&mut self) -> Vec<String> {
+    fn restore(&mut self) -> Vec<SwallowedError> {
         match self.previous.take() {
             Some(previous) => SWALLOWED
                 .with(|cell| cell.replace(previous))
@@ -199,17 +226,22 @@ impl Drop for SwallowedErrors {
 
 /// Keeps an error that was logged and not returned, if this thread is
 /// collecting them (see [`collect_swallowed_errors`]); otherwise does nothing.
-pub fn note_swallowed_error(message: &str) {
-    keep_swallowed(|| message.to_string());
+/// `reason` is what diagnostics show while they redact: it holds nothing the
+/// plugin passed in.
+pub fn note_swallowed_error(reason: &str, message: &str) {
+    keep_swallowed(|| SwallowedError {
+        reason: reason.to_string(),
+        message: message.to_string(),
+    });
 }
 
-/// Only formats the message while a collection wants it.
-fn keep_swallowed(message: impl FnOnce() -> String) {
+/// Only formats the error while a collection wants it.
+fn keep_swallowed(error: impl FnOnce() -> SwallowedError) {
     SWALLOWED.with(|cell| {
         if let Ok(mut swallowed) = cell.try_borrow_mut() {
             if let Some(swallowed) = swallowed.as_mut() {
                 if swallowed.len() < SWALLOWED_MAX {
-                    swallowed.push(message());
+                    swallowed.push(error());
                 }
             }
         }
@@ -219,7 +251,10 @@ fn keep_swallowed(message: impl FnOnce() -> String) {
 impl<T> FatalError<T> for anyhow::Result<T> {
     fn non_fatal(self) {
         if let Err(error) = &self {
-            keep_swallowed(|| format!("{error:#}"));
+            keep_swallowed(|| SwallowedError {
+                reason: redacted_reason(error),
+                message: format!("{error:#}"),
+            });
             discard_result(self.context("a non-fatal error occurred").to_log());
         }
     }
@@ -1208,13 +1243,20 @@ mod not_wasm {
 
 #[cfg(test)]
 mod swallowed_errors_tests {
-    use super::{collect_swallowed_errors, note_swallowed_error, FatalError, SWALLOWED_MAX};
+    use super::{
+        collect_swallowed_errors, note_swallowed_error, redacted_reason, FatalError,
+        SwallowedError, DETAILS_IN_LOG, SWALLOWED_MAX,
+    };
     use anyhow::{anyhow, Context};
 
     fn swallow(message: &str) {
         Err::<(), _>(anyhow!(message.to_string()))
             .context("while testing")
             .non_fatal();
+    }
+
+    fn messages(errors: Vec<SwallowedError>) -> Vec<String> {
+        errors.into_iter().map(|error| error.message).collect()
     }
 
     #[test]
@@ -1225,7 +1267,7 @@ mod swallowed_errors_tests {
         Ok::<(), anyhow::Error>(()).non_fatal();
         swallow("second");
         assert_eq!(
-            collecting.take(),
+            messages(collecting.take()),
             vec!["while testing: first", "while testing: second"]
         );
         swallow("after");
@@ -1246,19 +1288,32 @@ mod swallowed_errors_tests {
         let dropped = collect_swallowed_errors();
         swallow("never taken");
         drop(dropped);
-        assert_eq!(outer.take(), vec!["while testing: outer"]);
+        assert_eq!(messages(outer.take()), vec!["while testing: outer"]);
     }
 
     #[test]
     fn errors_logged_by_hand_are_collected_too() {
-        note_swallowed_error("nobody is collecting");
+        note_swallowed_error("nobody", "nobody is collecting");
         let collecting = collect_swallowed_errors();
         swallow("through non_fatal");
-        note_swallowed_error("logged by hand");
+        note_swallowed_error("logged by …", "logged by hand");
+        let collected = collecting.take();
         assert_eq!(
-            collecting.take(),
+            messages(collected.clone()),
             vec!["while testing: through non_fatal", "logged by hand"]
         );
+        assert_eq!(collected[1].reason, "logged by …");
+    }
+
+    #[test]
+    fn a_redacted_reason_keeps_the_error_kind_not_its_message() {
+        let not_found = anyhow::Error::from(std::io::Error::from_raw_os_error(2))
+            .context("failed to read /home/me/secret");
+        let reason = redacted_reason(&not_found);
+        assert!(reason.starts_with("NotFound (os error 2); "), "{reason}");
+        assert!(!reason.contains("secret"), "{reason}");
+        let plain = anyhow!("worker \"x\" y should not be named").context("post message");
+        assert_eq!(redacted_reason(&plain), DETAILS_IN_LOG);
     }
 
     #[test]

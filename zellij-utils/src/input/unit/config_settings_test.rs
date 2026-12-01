@@ -65,6 +65,7 @@ fn every_option_set() -> Options {
             crate::input::options::StackListOrientation::Horizontal,
         ),
         show_startup_tips: Some(false),
+        redact_diagnostics: Some(false),
         show_release_notes: Some(false),
         show_setup_screen: Some(false),
         advanced_mouse_actions: Some(false),

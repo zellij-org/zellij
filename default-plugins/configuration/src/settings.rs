@@ -1087,6 +1087,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::RedactDiagnostics => info(
+            "Redact diagnostics",
+            "Leave plugins' arguments, paths, URLs and error details out of diagnostics (DevTools, dump-diagnostics); they stay in Zellij's log",
+            Toggle,
+            "true",
+            Everyone,
+        ),
         SettingKey::ShowReleaseNotes => info(
             "Release notes",
             "Show release notes after an upgrade",
@@ -2066,9 +2073,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         Themes => (C::Themes, ""),
         LayoutDir | ThemeDir | KeybindsDir => (C::Advanced, "Folders"),
         SupportKittyGraphicsProtocol => (C::Advanced, "Terminal support"),
-        DangerouslyEnablePasteBufferRead | DangerouslyAllowWebServingWithoutACertificate => {
-            (C::Advanced, "Security")
-        },
+        DangerouslyEnablePasteBufferRead
+        | DangerouslyAllowWebServingWithoutACertificate
+        | RedactDiagnostics => (C::Advanced, "Security"),
     }
 }
 

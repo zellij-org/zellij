@@ -1441,6 +1441,7 @@ impl SessionMetaData {
                     default_mode: new_config.options.default_mode,
                     default_shell: self.default_shell.clone(),
                     layout_dir: new_config.options.layout_dir,
+                    redact_diagnostics: new_config.options.redact_diagnostics.unwrap_or(true),
                     was_written_to_disk: config_was_written_to_disk,
                 })
                 .unwrap();
@@ -5712,6 +5713,7 @@ fn init_session(
                 .or_else(|| default_layout_dir());
             let background_plugins = config.background_plugins.clone();
             let session_env_vars = session_env_vars.clone();
+            let redact_diagnostics = config_options.redact_diagnostics.unwrap_or(true);
             move || {
                 plugin_thread_main(
                     plugin_bus,
@@ -5730,6 +5732,7 @@ fn init_session(
                     default_keybinds,
                     background_plugins,
                     client_id,
+                    redact_diagnostics,
                 )
                 .fatal()
             }

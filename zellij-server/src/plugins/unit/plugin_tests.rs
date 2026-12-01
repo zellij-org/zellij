@@ -419,6 +419,7 @@ pub(super) fn create_plugin_thread(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST")
         })
@@ -507,6 +508,7 @@ fn create_plugin_thread_with_server_receiver(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST");
         })
@@ -603,6 +605,7 @@ fn create_plugin_thread_with_pty_receiver(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST")
         })
@@ -692,6 +695,7 @@ fn create_plugin_thread_with_background_jobs_receiver(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST")
         })
@@ -9989,10 +9993,11 @@ pub fn a_report_for_a_waiting_caller_is_filled_in_and_sent_back() {
         report,
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let delivered = receiver
+    let (delivered, redacted) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers the caller");
     teardown();
+    assert!(redacted, "redacted unless the configuration says otherwise");
     let memory = delivered.memory.expect("the Memory section stays");
     assert!(
         memory.process_rss_bytes.is_some(),
@@ -10048,7 +10053,7 @@ pub fn a_denied_command_lands_in_the_plugins_error_log() {
         },
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let report = receiver
+    let (report, _) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers");
     teardown();
@@ -10069,8 +10074,12 @@ pub fn a_denied_command_lands_in_the_plugins_error_log() {
 
 /// Has the fixture call exec_cmd with a program that doesn't exist, and
 /// returns the record its error log gets for it.
+/// The error log record of a failing `exec_cmd`, from a report made with
+/// `redact_diagnostics` as `redact` says: turned off after the error, if
+/// not.
 fn exec_cmd_error_record(
     allow_exec_host_cmd: bool,
+    redact: bool,
 ) -> zellij_utils::diagnostics::PluginErrorRecord {
     use crate::diagnostics::DiagnosticsReplyTo;
     use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
@@ -10104,6 +10113,17 @@ fn exec_cmd_error_record(
         Event::Key(KeyWithModifier::new(BareKey::Char('w')).with_super_modifier()),
     )]));
     std::thread::sleep(std::time::Duration::from_millis(500));
+    if !redact {
+        let _ = plugin_thread_sender.send(PluginInstruction::Reconfigure {
+            client_id,
+            keybinds: None,
+            default_mode: None,
+            default_shell: None,
+            layout_dir: None,
+            redact_diagnostics: false,
+            was_written_to_disk: false,
+        });
+    }
     let (sender, receiver) = crossbeam::channel::bounded(1);
     let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
         DiagnosticsReport {
@@ -10112,11 +10132,12 @@ fn exec_cmd_error_record(
         },
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let report = receiver
+    let (report, redacted) = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers");
     teardown();
     screen_thread.join().unwrap();
+    assert_eq!(redacted, redact, "the caller learns which form it got");
     let log = report
         .plugin_errors
         .iter()
@@ -10138,10 +10159,12 @@ fn exec_cmd_error_record(
         !record.message.contains("failed to run plugin command"),
         "the chokepoint's own error isn't the handler's: {record:?}"
     );
-    assert!(
-        !record.message.contains("zellij-fixture-no-such-program"),
-        "the message shows the command line: {record:?}"
-    );
+    if redact {
+        assert!(
+            !record.message.contains("zellij-fixture-no-such-program"),
+            "a redacted message names no argument: {record:?}"
+        );
+    }
     record
 }
 
@@ -10149,8 +10172,20 @@ fn exec_cmd_error_record(
 #[ignore]
 pub fn an_error_a_command_swallows_lands_in_the_plugins_error_log() {
     // Allowed to run, the program fails to start: the handler swallows that
-    // with non_fatal() and returns fine.
-    let record = exec_cmd_error_record(true);
+    // with non_fatal() and returns fine. Redacted, the error's message,
+    // which names the command, gives way to its kind.
+    let record = exec_cmd_error_record(true, true);
+    assert!(record.message.starts_with("NotFound"), "{record:?}");
+    assert!(
+        !record.message.contains("failed to execute command on host"),
+        "{record:?}"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn turning_redaction_off_shows_errors_logged_before_in_full() {
+    let record = exec_cmd_error_record(true, false);
     assert!(
         record.message.contains("failed to execute command on host"),
         "{record:?}"
@@ -10162,7 +10197,7 @@ pub fn an_error_a_command_swallows_lands_in_the_plugins_error_log() {
 pub fn a_command_the_host_skips_lands_in_the_plugins_error_log() {
     // Not allowed to run, the command is skipped with a warning in the log
     // and nothing for the plugin.
-    let record = exec_cmd_error_record(false);
+    let record = exec_cmd_error_record(false, true);
     assert!(
         record
             .message
@@ -10252,7 +10287,7 @@ fn load_failure_log(
             },
             DiagnosticsReplyTo::Channel(sender),
         ));
-        let report = receiver
+        let (report, _) = receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the plugin thread answers");
         if !report.plugin_errors.is_empty() || std::time::Instant::now() >= deadline {
@@ -13877,6 +13912,7 @@ pub fn mode_update_payload_is_lightweight_for_opted_in_plugins() {
         default_mode: None,
         default_shell: None,
         layout_dir: None,
+        redact_diagnostics: true,
         was_written_to_disk: false,
     });
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -14031,6 +14067,7 @@ pub fn reconfiguration_resends_keybinds_to_opted_in_plugins() {
         default_mode: None,
         default_shell: None,
         layout_dir: None,
+        redact_diagnostics: true,
         was_written_to_disk: false,
     });
     std::thread::sleep(std::time::Duration::from_millis(500));

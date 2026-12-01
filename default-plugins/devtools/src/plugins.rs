@@ -321,7 +321,8 @@ pub struct TraceRow {
     /// The command's summary, and the permission a denied command needs or
     /// why a command failed.
     pub details: String,
-    /// What the command was about, redacted: `git (+3 args)`.
+    /// What the command was about: `git (+3 args)` while diagnostics are
+    /// redacted, as they are by default.
     pub summary: Option<String>,
     /// The permission a denied command needs.
     pub permission: Option<String>,

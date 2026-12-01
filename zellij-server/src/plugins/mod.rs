@@ -239,6 +239,8 @@ pub enum PluginInstruction {
         default_mode: Option<InputMode>,
         default_shell: Option<TerminalAction>,
         layout_dir: Option<PathBuf>,
+        /// `redact_diagnostics`, on unless the configuration turns it off.
+        redact_diagnostics: bool,
         was_written_to_disk: bool,
     },
     FailedToWriteConfigToDisk {
@@ -250,7 +252,7 @@ pub enum PluginInstruction {
     WatchFilesystem,
     ListClientsToPlugin(SessionLayoutMetadata, PluginId, ClientId),
     DeliverDiagnostics(DiagnosticsReport, DiagnosticsReplyTo),
-    RecordPluginError(PluginId, zellij_utils::diagnostics::PluginErrorRecord),
+    RecordPluginError(PluginId, error_log::ErrorReport),
     /// A plugin instance's commands ran into errors: take all it gathered.
     RecordPluginErrors(PluginId, error_log::ErrorReports),
     /// A plugin subscribed to or unsubscribed from `PluginApiTrace`.
@@ -430,6 +432,7 @@ pub(crate) fn plugin_thread_main(
     // on session start when we need to load the background plugins, and so we must have an
     // explicit client_id that has started the session
     initiating_client_id: ClientId,
+    redact_diagnostics: bool,
 ) -> Result<()> {
     info!("Wasm main thread starts");
     let plugin_dir = data_dir.join("plugins/");
@@ -454,6 +457,7 @@ pub(crate) fn plugin_thread_main(
         default_mode,
         default_keybinds,
     );
+    wasm_bridge.set_redacting_diagnostics(redact_diagnostics);
 
     for run_plugin_or_alias in background_plugins {
         load_background_plugin(
@@ -1145,8 +1149,8 @@ pub(crate) fn plugin_thread_main(
                 )];
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
-            PluginInstruction::RecordPluginError(plugin_id, record) => {
-                wasm_bridge.record_plugin_errors(plugin_id, vec![record], 0);
+            PluginInstruction::RecordPluginError(plugin_id, report) => {
+                wasm_bridge.record_plugin_errors(plugin_id, vec![report], 0);
             },
             PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
                 let (records, lost) = reports.take();
@@ -1171,7 +1175,7 @@ pub(crate) fn plugin_thread_main(
                     },
                     DiagnosticsReplyTo::Channel(sender) => {
                         // The caller may have given up waiting.
-                        let _ = sender.send(report);
+                        let _ = sender.send((report, wasm_bridge.redacts_diagnostics()));
                     },
                 }
             },
@@ -1572,11 +1576,13 @@ pub(crate) fn plugin_thread_main(
                 default_mode,
                 default_shell,
                 layout_dir,
+                redact_diagnostics,
                 was_written_to_disk,
             } => {
                 wasm_bridge
                     .reconfigure(client_id, keybinds, default_mode, default_shell, layout_dir)
                     .non_fatal();
+                wasm_bridge.set_redacting_diagnostics(redact_diagnostics);
                 // TODO: notify plugins that this happened so that they can eg. rebind temporary keys that
                 // were lost
                 if was_written_to_disk {

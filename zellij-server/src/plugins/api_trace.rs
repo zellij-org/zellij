@@ -73,6 +73,10 @@ struct Inner {
     flusher_running: AtomicBool,
     /// The plugin instances that subscribe to the trace and may read it.
     readers: Mutex<BTreeMap<Reader, ReaderState>>,
+    /// Whether diagnostics leave out what plugins pass to their commands
+    /// (`redact_diagnostics`). Here because every plugin environment and the
+    /// plugin thread share the trace.
+    redacting: AtomicBool,
 }
 
 /// A plugin instance that reads the trace: a shared plugin's one instance,
@@ -109,6 +113,7 @@ impl Default for ApiTrace {
                 flush_requested: AtomicBool::new(false),
                 flusher_running: AtomicBool::new(false),
                 readers: Mutex::new(BTreeMap::new()),
+                redacting: AtomicBool::new(true),
             }),
         }
     }
@@ -135,7 +140,8 @@ impl Drop for PendingDelivery {
 pub struct CommandOutcome {
     pub outcome: ApiCommandOutcome,
     pub permission: Option<PermissionType>,
-    pub message: Option<String>,
+    /// The record shows the form `redact_diagnostics` asks for.
+    pub message: Option<super::error_log::Message>,
     /// From `summarize`.
     pub summary: Option<String>,
 }
@@ -158,28 +164,39 @@ pub fn outcome_of(
     }
 }
 
-/// The longest summary kept.
+/// The longest summary kept, redacted and in full.
 const SUMMARY_MAX_CHARS: usize = 100;
+const FULL_SUMMARY_MAX_CHARS: usize = 300;
 
 /// A short description of a command, for the few whose arguments are the
 /// point. Everything else gets none.
 ///
-/// Redaction is the point of this function: it never includes command
-/// arguments (they may hold secrets), URL paths, queries, headers or
-/// bodies, written bytes or keys, or message payloads, and it names files
-/// and programs without their directories. Add a command here only with the
-/// same care.
-pub fn summarize(command: &PluginCommand) -> Option<String> {
+/// Redacted, as diagnostics are by default (`redact_diagnostics`), it never
+/// includes command arguments (they may hold secrets), directories, or URLs
+/// beyond their host: it names programs and files alone, and other plugins
+/// by their name. In full, it has those too. Either way, it never includes
+/// headers or bodies, written bytes or keys, or message payloads: only their
+/// sizes. Add a command here only with the same care.
+pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
     let summary = match command {
-        PluginCommand::RunCommand(argv, ..) | PluginCommand::ExecCmd(argv) => program(argv),
-        PluginCommand::WebRequest(url, verb, ..) => format!("{} {}", verb_name(verb), host(url)),
+        PluginCommand::RunCommand(argv, ..) | PluginCommand::ExecCmd(argv) => {
+            if redact {
+                program(argv)
+            } else {
+                command_line(argv)
+            }
+        },
+        PluginCommand::WebRequest(url, verb, ..) => {
+            let target = if redact { host(url) } else { url.clone() };
+            format!("{} {target}", verb_name(verb))
+        },
         PluginCommand::OpenFile(file, _)
         | PluginCommand::OpenFileFloating(file, ..)
         | PluginCommand::OpenFileInPlace(file, _)
         | PluginCommand::OpenFileNearPlugin(file, _)
         | PluginCommand::OpenFileFloatingNearPlugin(file, ..)
-        | PluginCommand::OpenFileInPlaceOfPlugin(file, ..) => file_name(&file.path),
-        PluginCommand::ScanHostFolder(path) => file_name(path),
+        | PluginCommand::OpenFileInPlaceOfPlugin(file, ..) => path_shown(&file.path, redact),
+        PluginCommand::ScanHostFolder(folder) => path_shown(folder, redact),
         PluginCommand::Write(bytes) | PluginCommand::WriteToPaneId(bytes, _) => {
             byte_count(bytes.len())
         },
@@ -191,7 +208,8 @@ pub fn summarize(command: &PluginCommand) -> Option<String> {
         PluginCommand::MessageToPlugin(message) => {
             let target = match (&message.destination_plugin_id, &message.plugin_url) {
                 (Some(plugin_id), _) => format!("plugin_{plugin_id}"),
-                (None, Some(url)) => plugin_name(url),
+                (None, Some(url)) if redact => plugin_name(url),
+                (None, Some(url)) => url.clone(),
                 (None, None) => "any plugin".to_string(),
             };
             let payload = message.message_payload.as_deref().map_or(0, str::len);
@@ -221,7 +239,12 @@ pub fn summarize(command: &PluginCommand) -> Option<String> {
         },
         _ => return None,
     };
-    Some(cut(&summary, SUMMARY_MAX_CHARS))
+    let max = if redact {
+        SUMMARY_MAX_CHARS
+    } else {
+        FULL_SUMMARY_MAX_CHARS
+    };
+    Some(cut(&super::error_log::printable(&summary), max))
 }
 
 /// `git (+3 args)`: the program without its directory, and how many
@@ -235,6 +258,35 @@ fn program(argv: &[String]) -> String {
         0 => name,
         1 => format!("{name} (+1 arg)"),
         args => format!("{name} (+{args} args)"),
+    }
+}
+
+/// The command line as it would be typed, quoting the words that need it.
+fn command_line(argv: &[String]) -> String {
+    if argv.is_empty() {
+        return "no program".to_string();
+    }
+    let words: Vec<String> = argv
+        .iter()
+        .map(|word| {
+            let needs_quotes = word.is_empty()
+                || word.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'');
+            if needs_quotes {
+                format!("{word:?}")
+            } else {
+                word.clone()
+            }
+        })
+        .collect();
+    words.join(" ")
+}
+
+/// A path: redacted, its last part; in full, as it is.
+fn path_shown(path: &Path, redact: bool) -> String {
+    if redact {
+        file_name(path)
+    } else {
+        path.to_string_lossy().into_owned()
     }
 }
 
@@ -275,8 +327,13 @@ fn file_name(path: &Path) -> String {
 /// A plugin URL by its name and no more: `zellij:tab-bar` and an alias
 /// stay, a file keeps its name, and a remote plugin its host (never its
 /// user, path or query). Read as a URL first, as Zellij reads plugin
-/// locations, so `https:example.org/p.wasm` is the remote plugin it is.
+/// locations, so `https:example.org/p.wasm` is the remote plugin it is; but
+/// a Windows path would read as a URL with a one-letter scheme, so it is
+/// told apart first.
 fn plugin_name(url: &str) -> String {
+    if is_windows_path(url) {
+        return file_name(Path::new(without_query(url)));
+    }
     match url::Url::parse(url) {
         Ok(parsed) => match parsed.scheme() {
             "zellij" => {
@@ -292,13 +349,11 @@ fn plugin_name(url: &str) -> String {
                 .host_str()
                 .map(str::to_string)
                 .unwrap_or_else(|| "(no host)".to_string()),
-            // A Windows path such as C:\plugins\p.wasm.
-            scheme if scheme.len() == 1 => file_name(Path::new(url)),
             _ => "(other URL)".to_string(),
         },
         // An alias, or a path without a scheme.
         Err(_) => {
-            let name = file_name(Path::new(url.split(['?', '#']).next().unwrap_or(url)));
+            let name = file_name(Path::new(without_query(url)));
             if name.contains(['@', ':']) {
                 "(unreadable name)".to_string()
             } else {
@@ -306,6 +361,20 @@ fn plugin_name(url: &str) -> String {
             }
         },
     }
+}
+
+/// `C:\plugins` or `C:/plugins`, but not `c://host`, which is a URL.
+fn is_windows_path(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || (bytes[2] == b'/' && bytes.get(3) != Some(&b'/')))
+}
+
+/// Up to a query or fragment, which can hold credentials.
+fn without_query(text: &str) -> &str {
+    text.split(['?', '#']).next().unwrap_or(text)
 }
 
 fn byte_count(n: usize) -> String {
@@ -344,6 +413,17 @@ impl ApiTrace {
     /// The only cost of the trace while nobody subscribes.
     pub fn is_active(&self) -> bool {
         self.inner.active.load(Ordering::Relaxed)
+    }
+
+    /// Whether diagnostics leave out what plugins pass to their commands:
+    /// arguments, paths and URLs, and error details (`redact_diagnostics`,
+    /// on unless the configuration turns it off).
+    pub fn redacts(&self) -> bool {
+        self.inner.redacting.load(Ordering::Relaxed)
+    }
+
+    pub fn set_redacting(&self, redacting: bool) {
+        self.inner.redacting.store(redacting, Ordering::Relaxed);
     }
 
     /// Turns the trace on or off. Turning it off drops what is waiting.
@@ -476,10 +556,9 @@ impl ApiTrace {
             command: command.map(|command| format!("{command:?}")),
             outcome: outcome.outcome,
             permission: outcome.permission.map(|permission| permission.to_string()),
-            // Handlers write a command's arguments into their messages.
             message: outcome
                 .message
-                .map(|message| super::error_log::redacted_message(&message)),
+                .map(|message| message.into_shown(self.redacts())),
             duration_us,
             summary: outcome.summary,
         };
@@ -592,9 +671,15 @@ mod tests {
         }
     }
 
+    use super::super::error_log::Message;
     use std::collections::BTreeMap;
     use std::path::PathBuf;
     use zellij_utils::data::{FileToOpen, MessageToPlugin, PluginMessage};
+
+    /// As diagnostics summarize by default.
+    fn redacted(command: &PluginCommand) -> Option<String> {
+        summarize(command, true)
+    }
 
     #[test]
     fn a_command_is_summarized_without_its_arguments() {
@@ -609,7 +694,7 @@ mod tests {
             PathBuf::from("/home/me/secret-project"),
             BTreeMap::new(),
         );
-        let summary = summarize(&run).unwrap();
+        let summary = redacted(&run).unwrap();
         assert_eq!(summary, "git (+3 args)");
         for secret in [
             "hunter2",
@@ -625,11 +710,11 @@ mod tests {
             );
         }
         assert_eq!(
-            summarize(&PluginCommand::ExecCmd(vec!["ls".to_string()])).as_deref(),
+            redacted(&PluginCommand::ExecCmd(vec!["ls".to_string()])).as_deref(),
             Some("ls")
         );
         assert_eq!(
-            summarize(&PluginCommand::ExecCmd(vec![])).as_deref(),
+            redacted(&PluginCommand::ExecCmd(vec![])).as_deref(),
             Some("no program")
         );
     }
@@ -643,7 +728,7 @@ mod tests {
             b"secret body".to_vec(),
             BTreeMap::new(),
         );
-        assert_eq!(summarize(&request).as_deref(), Some("POST api.github.com"));
+        assert_eq!(redacted(&request).as_deref(), Some("POST api.github.com"));
         let unreadable = PluginCommand::WebRequest(
             "not a url".to_string(),
             HttpVerb::Get,
@@ -652,7 +737,7 @@ mod tests {
             BTreeMap::new(),
         );
         assert_eq!(
-            summarize(&unreadable).as_deref(),
+            redacted(&unreadable).as_deref(),
             Some("GET (unreadable URL)")
         );
     }
@@ -664,7 +749,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            summarize(&PluginCommand::OpenFile(
+            redacted(&PluginCommand::OpenFile(
                 file("/home/me/notes.md"),
                 BTreeMap::new()
             ))
@@ -672,7 +757,7 @@ mod tests {
             Some("notes.md")
         );
         assert_eq!(
-            summarize(&PluginCommand::OpenFileInPlace(
+            redacted(&PluginCommand::OpenFileInPlace(
                 file(r"C:\Users\me\notes.md"),
                 BTreeMap::new()
             ))
@@ -680,7 +765,7 @@ mod tests {
             Some("notes.md")
         );
         assert_eq!(
-            summarize(&PluginCommand::ScanHostFolder(PathBuf::from(
+            redacted(&PluginCommand::ScanHostFolder(PathBuf::from(
                 "/home/me/src/"
             )))
             .as_deref(),
@@ -691,11 +776,11 @@ mod tests {
     #[test]
     fn writes_and_messages_give_sizes_never_content() {
         assert_eq!(
-            summarize(&PluginCommand::Write(b"rm -rf ~\n".to_vec())).as_deref(),
+            redacted(&PluginCommand::Write(b"rm -rf ~\n".to_vec())).as_deref(),
             Some("9 bytes")
         );
         assert_eq!(
-            summarize(&PluginCommand::WriteChars("a".to_string())).as_deref(),
+            redacted(&PluginCommand::WriteChars("a".to_string())).as_deref(),
             Some("1 byte")
         );
         let message = PluginCommand::MessageToPlugin(MessageToPlugin {
@@ -705,7 +790,7 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            summarize(&message).as_deref(),
+            redacted(&message).as_deref(),
             Some("to notes.wasm · save · 25 bytes")
         );
         for (url, name) in [
@@ -720,6 +805,12 @@ mod tests {
             ("https:example.org/internal/plugin.wasm", "example.org"),
             ("user:secret@example.org", "(other URL)"),
             (r"C:\plugins\notes.wasm", "notes.wasm"),
+            (r"D:\plugins\notes.wasm#frag", "notes.wasm"),
+            ("C:/plugins/notes.wasm?token=1", "notes.wasm"),
+            (
+                "c://me:secret@example.com/notes.wasm?token=1",
+                "(other URL)",
+            ),
         ] {
             assert_eq!(plugin_name(url), name, "{url}");
         }
@@ -729,11 +820,11 @@ mod tests {
             worker_name: Some("search".to_string()),
         });
         assert_eq!(
-            summarize(&to_worker).as_deref(),
+            redacted(&to_worker).as_deref(),
             Some("to worker search · index · 6 bytes")
         );
         assert_eq!(
-            summarize(&PluginCommand::CliPipeOutput(
+            redacted(&PluginCommand::CliPipeOutput(
                 "my-pipe".to_string(),
                 "secret".to_string()
             ))
@@ -747,13 +838,13 @@ mod tests {
         let events = PluginCommand::Subscribe(
             [EventType::TabUpdate, EventType::Key, EventType::Timer].into(),
         );
-        assert_eq!(summarize(&events).as_deref(), Some("Key, TabUpdate, Timer"));
+        assert_eq!(redacted(&events).as_deref(), Some("Key, TabUpdate, Timer"));
         let permissions = PluginCommand::RequestPluginPermissions(vec![
             PermissionType::RunCommands,
             PermissionType::ReadApplicationState,
         ]);
         assert_eq!(
-            summarize(&permissions).as_deref(),
+            redacted(&permissions).as_deref(),
             Some("ReadApplicationState, RunCommands")
         );
         let many = names((0..9).map(|n| format!("E{n}")));
@@ -781,7 +872,7 @@ mod tests {
 
     #[test]
     fn other_commands_have_no_summary() {
-        assert_eq!(summarize(&PluginCommand::HideSelf), None);
+        assert_eq!(redacted(&PluginCommand::HideSelf), None);
         assert_eq!(
             cut(&"x".repeat(150), SUMMARY_MAX_CHARS).chars().count(),
             100
@@ -824,27 +915,101 @@ mod tests {
     }
 
     #[test]
-    fn a_failure_message_loses_the_command_s_arguments() {
+    fn a_failure_message_shows_the_form_redact_diagnostics_asks_for() {
         let trace = ApiTrace::default();
         trace.set_active(true);
+        let failed = || CommandOutcome {
+            outcome: ApiCommandOutcome::Failed,
+            permission: None,
+            message: Some(Message::new(
+                "skip running this command: …",
+                "skip running this command: curl -u me:secret https://x.y/z",
+            )),
+            summary: None,
+        };
+        let senders = ThreadSenders::default();
+        assert!(trace.redacts(), "redacted unless configured otherwise");
         trace.record(
-            &ThreadSenders::default(),
+            &senders,
             1,
-            Some(CommandType::Subscribe),
-            CommandOutcome {
-                outcome: ApiCommandOutcome::Failed,
-                permission: None,
-                message: Some(
-                    "skip running this command: 'curl -u me:secret https://x.y/z'.".to_string(),
-                ),
-                summary: None,
-            },
+            Some(CommandType::RunCommand),
+            failed(),
+            Instant::now(),
+        );
+        trace.set_redacting(false);
+        trace.record(
+            &senders,
+            1,
+            Some(CommandType::RunCommand),
+            failed(),
             Instant::now(),
         );
         let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        let messages: Vec<Option<&str>> = batch
+            .records
+            .iter()
+            .map(|record| record.message.as_deref())
+            .collect();
         assert_eq!(
-            batch.records[0].message.as_deref(),
-            Some("skip running this command: '…'.")
+            messages,
+            vec![
+                Some("skip running this command: …"),
+                Some("skip running this command: curl -u me:secret https://x.y/z"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_full_summary_keeps_arguments_paths_and_urls_but_never_payloads() {
+        let run = PluginCommand::ExecCmd(vec![
+            "/usr/bin/git".to_string(),
+            "commit".to_string(),
+            "-m".to_string(),
+            "two words".to_string(),
+            String::new(),
+        ]);
+        assert_eq!(
+            summarize(&run, false).as_deref(),
+            Some("/usr/bin/git commit -m \"two words\" \"\"")
+        );
+        let request = PluginCommand::WebRequest(
+            "https://api.github.com/repos/me/private?token=abc".to_string(),
+            HttpVerb::Get,
+            BTreeMap::from([("Authorization".to_string(), "Bearer abc".to_string())]),
+            b"secret body".to_vec(),
+            BTreeMap::new(),
+        );
+        assert_eq!(
+            summarize(&request, false).as_deref(),
+            Some("GET https://api.github.com/repos/me/private?token=abc")
+        );
+        assert_eq!(
+            summarize(
+                &PluginCommand::ScanHostFolder(PathBuf::from("/home/me/src/")),
+                false
+            )
+            .as_deref(),
+            Some("/home/me/src/")
+        );
+        let message = PluginCommand::MessageToPlugin(MessageToPlugin {
+            plugin_url: Some("file:/home/me/plugins/notes.wasm".to_string()),
+            message_name: "save".to_string(),
+            message_payload: Some("the whole secret document".to_string()),
+            ..Default::default()
+        });
+        assert_eq!(
+            summarize(&message, false).as_deref(),
+            Some("to file:/home/me/plugins/notes.wasm · save · 25 bytes")
+        );
+        assert_eq!(
+            summarize(&PluginCommand::Write(b"rm -rf ~\n".to_vec()), false).as_deref(),
+            Some("9 bytes")
+        );
+        let escape = PluginCommand::ExecCmd(vec!["echo".to_string(), "\u{1b}[2J".to_string()]);
+        assert_eq!(
+            summarize(&escape, false).as_deref(),
+            Some("echo  [2J"),
+            "no terminal escapes"
         );
     }
 

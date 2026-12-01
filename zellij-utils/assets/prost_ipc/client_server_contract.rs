@@ -2362,6 +2362,8 @@ pub struct Options {
     pub stacked_pane_list_orientation: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(bool, optional, tag="89")]
     pub show_setup_screen: ::core::option::Option<bool>,
+    #[prost(bool, optional, tag="90")]
+    pub redact_diagnostics: ::core::option::Option<bool>,
 }
 /// Pane-targeting action messages
 #[allow(clippy::derive_partial_eq_without_eq)]

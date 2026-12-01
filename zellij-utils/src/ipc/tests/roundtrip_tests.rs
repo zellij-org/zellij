@@ -548,6 +548,7 @@ fn test_client_messages() {
                 stacked_pane_list: Some(true),
                 stacked_pane_list_orientation: Some(StackListOrientation::Horizontal),
                 show_startup_tips: Some(true),
+                redact_diagnostics: Some(false),
                 show_release_notes: Some(true),
                 show_setup_screen: Some(true),
                 advanced_mouse_actions: Some(true),

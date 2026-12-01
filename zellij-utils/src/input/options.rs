@@ -482,6 +482,14 @@ pub struct Options {
     #[serde(default)]
     pub show_startup_tips: Option<bool>,
 
+    /// Whether diagnostics (DevTools, `zellij action dump-diagnostics`) leave
+    /// out what plugins pass to their commands: arguments, paths and URLs,
+    /// and error details, which stay in Zellij's log
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub redact_diagnostics: Option<bool>,
+
     /// Whether to show release notes on first run of a new version
     /// default is true
     #[clap(long, value_parser)]
@@ -807,6 +815,7 @@ impl Options {
             .stacked_pane_list_orientation
             .or(self.stacked_pane_list_orientation);
         let show_startup_tips = other.show_startup_tips.or(self.show_startup_tips);
+        let redact_diagnostics = other.redact_diagnostics.or(self.redact_diagnostics);
         let show_release_notes = other.show_release_notes.or(self.show_release_notes);
         let show_setup_screen = other.show_setup_screen.or(self.show_setup_screen);
         let advanced_mouse_actions = other.advanced_mouse_actions.or(self.advanced_mouse_actions);
@@ -914,6 +923,7 @@ impl Options {
             stacked_resize,
             stacked_pane_list,
             show_startup_tips,
+            redact_diagnostics,
             show_release_notes,
             show_setup_screen,
             advanced_mouse_actions,
@@ -1038,6 +1048,7 @@ impl Options {
             .stacked_pane_list_orientation
             .or(self.stacked_pane_list_orientation);
         let show_startup_tips = other.show_startup_tips.or(self.show_startup_tips);
+        let redact_diagnostics = other.redact_diagnostics.or(self.redact_diagnostics);
         let show_release_notes = other.show_release_notes.or(self.show_release_notes);
         let show_setup_screen = other.show_setup_screen.or(self.show_setup_screen);
         let advanced_mouse_actions = other.advanced_mouse_actions.or(self.advanced_mouse_actions);
@@ -1148,6 +1159,7 @@ impl Options {
             stacked_resize,
             stacked_pane_list,
             show_startup_tips,
+            redact_diagnostics,
             show_release_notes,
             show_setup_screen,
             advanced_mouse_actions,

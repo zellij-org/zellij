@@ -35,8 +35,9 @@ pub enum DiagnosticsReplyTo {
         client_id: ClientId,
     },
     /// A caller waiting on the other end, such as the connection running
-    /// `zellij action dump-diagnostics`.
-    Channel(crossbeam::channel::Sender<DiagnosticsReport>),
+    /// `zellij action dump-diagnostics`: the report, and whether it was
+    /// redacted (`redact_diagnostics`).
+    Channel(crossbeam::channel::Sender<(DiagnosticsReport, bool)>),
 }
 
 /// Every pane of a tab: tiled, floating and suppressed. A suppressed pane is
@@ -201,12 +202,12 @@ fn queue(name: String, depth: usize, capacity: Option<usize>) -> QueueDiagnostic
     }
 }
 
-/// A plugin's location as a report shows it. A remote URL loses its user,
-/// password, query and fragment, which can hold credentials: reports end up
-/// in bug reports.
-pub(crate) fn location_for_report(location: &RunPluginLocation) -> String {
+/// A plugin's location as a report shows it. Redacted, a remote URL loses
+/// its user, password, query and fragment, which can hold credentials:
+/// reports end up in bug reports.
+pub(crate) fn location_for_report(location: &RunPluginLocation, redact: bool) -> String {
     match location {
-        RunPluginLocation::Remote(url) => match url::Url::parse(url) {
+        RunPluginLocation::Remote(url) if redact => match url::Url::parse(url) {
             Ok(mut url) => {
                 let _ = url.set_username("");
                 let _ = url.set_password(None);
@@ -321,11 +322,12 @@ mod tests {
             "https://me:secret@example.com/plugins/p.wasm?token=1#top".to_string(),
         );
         assert_eq!(
-            location_for_report(&remote),
+            location_for_report(&remote, true),
             "https://example.com/plugins/p.wasm"
         );
+        assert_eq!(location_for_report(&remote, false), remote.display());
         let local = RunPluginLocation::File(std::path::PathBuf::from("/plugins/p.wasm"));
-        assert_eq!(location_for_report(&local), local.display());
+        assert_eq!(location_for_report(&local, true), local.display());
     }
 
     #[test]

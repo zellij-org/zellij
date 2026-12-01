@@ -1,10 +1,16 @@
 //! Each plugin's latest errors: failed, denied, forbidden and unreadable
-//! commands, and crashes.
+//! commands, crashes and failed loads.
 //!
 //! Errors are always recorded, so ones from before anyone looked are still
 //! there. They are rare, so this costs nothing on the success path: the
 //! thread that hit the error sends it to the plugin thread, which owns the
 //! logs.
+//!
+//! An error's message comes in two forms, and the plugin thread keeps one as
+//! the error arrives: while `redact_diagnostics` is on, as it is by default,
+//! the redacted one, built from Zellij's own words and holding nothing the
+//! plugin passed in; otherwise the full one. Zellij's log always gets the
+//! full one.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -12,6 +18,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use zellij_utils::data::{CommandType, PermissionType};
 use zellij_utils::diagnostics::{PluginErrorKind, PluginErrorRecord};
+use zellij_utils::downloader::DownloaderError;
+use zellij_utils::errors::DETAILS_IN_LOG;
 
 use super::{PluginId, PluginInstruction};
 use crate::thread_bus::ThreadSenders;
@@ -39,10 +47,13 @@ const FORMAT_MIN_LETTERS: usize = 12;
 #[derive(Debug, Default)]
 struct Log {
     total: u64,
-    records: VecDeque<PluginErrorRecord>,
+    reports: VecDeque<ErrorReport>,
 }
 
 /// Every plugin's log, by plugin id (for a shared plugin, its instance id).
+/// It keeps both forms of each message, and a report picks one: so turning
+/// redaction back on before sharing a report covers the errors logged while
+/// it was off.
 #[derive(Debug, Default)]
 pub struct PluginErrorLogs {
     logs: BTreeMap<PluginId, Log>,
@@ -58,27 +69,34 @@ impl PluginErrorLogs {
 
     /// The same error as the newest one only bumps its count and time, so a
     /// plugin retrying a denied command in a loop can't flush the log.
-    pub fn record(&mut self, plugin_id: PluginId, record: PluginErrorRecord) {
+    pub fn record(&mut self, plugin_id: PluginId, report: ErrorReport) {
         let log = self.logs.entry(plugin_id).or_default();
-        let same_crash = log.records.back().is_some_and(|newest| {
-            newest.kind == PluginErrorKind::Crashed
-                && record.kind == PluginErrorKind::Crashed
-                && record.unix_time_ms.saturating_sub(newest.unix_time_ms) < SAME_CRASH_WINDOW_MS
+        let same_crash = log.reports.back().is_some_and(|newest| {
+            newest.record.kind == PluginErrorKind::Crashed
+                && report.record.kind == PluginErrorKind::Crashed
+                && report
+                    .record
+                    .unix_time_ms
+                    .saturating_sub(newest.record.unix_time_ms)
+                    < SAME_CRASH_WINDOW_MS
         });
         if same_crash {
             // Keep the first report: it has the panic's own message.
             return;
         }
-        log.total += u64::from(record.repeats.max(1));
-        match log.records.back_mut() {
-            Some(newest) if newest.repeats_as(&record) => {
-                newest.repeats = newest.repeats.saturating_add(record.repeats.max(1));
-                newest.unix_time_ms = record.unix_time_ms;
+        log.total += u64::from(report.record.repeats.max(1));
+        match log.reports.back_mut() {
+            Some(newest) if newest.repeats_as(&report) => {
+                newest.record.repeats = newest
+                    .record
+                    .repeats
+                    .saturating_add(report.record.repeats.max(1));
+                newest.record.unix_time_ms = report.record.unix_time_ms;
             },
             _ => {
-                log.records.push_back(record);
-                if log.records.len() > PLUGIN_ERROR_LOG_SIZE {
-                    log.records.pop_front();
+                log.reports.push_back(report);
+                if log.reports.len() > PLUGIN_ERROR_LOG_SIZE {
+                    log.reports.pop_front();
                 }
             },
         }
@@ -89,11 +107,85 @@ impl PluginErrorLogs {
     }
 
     /// `(plugin id, total, records oldest first)` for every plugin with
-    /// errors, by plugin id.
-    pub fn logs(&self) -> impl Iterator<Item = (PluginId, u64, Vec<PluginErrorRecord>)> + '_ {
-        self.logs
-            .iter()
-            .map(|(plugin_id, log)| (*plugin_id, log.total, log.records.iter().cloned().collect()))
+    /// errors, by plugin id, with their messages in the form `redact` asks
+    /// for. Redacted, errors in a row that differ only in what it leaves out
+    /// are one record.
+    pub fn logs(
+        &self,
+        redact: bool,
+    ) -> impl Iterator<Item = (PluginId, u64, Vec<PluginErrorRecord>)> + '_ {
+        self.logs.iter().map(move |(plugin_id, log)| {
+            let mut records: Vec<PluginErrorRecord> = Vec::with_capacity(log.reports.len());
+            for report in &log.reports {
+                let record = report.clone().into_record(redact);
+                match records.last_mut() {
+                    Some(newest) if newest.repeats_as(&record) => {
+                        newest.repeats = newest.repeats.saturating_add(record.repeats.max(1));
+                        newest.unix_time_ms = record.unix_time_ms;
+                    },
+                    _ => records.push(record),
+                }
+            }
+            (*plugin_id, log.total, records)
+        })
+    }
+}
+
+/// A message in the two forms diagnostics may show it in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    /// Shown while `redact_diagnostics` is on: built from Zellij's own
+    /// words, it holds nothing the plugin passed in.
+    redacted: String,
+    full: String,
+}
+
+impl Message {
+    /// Both forms fit for a log row: on one line, without control
+    /// characters such as terminal escapes, and cut to `MESSAGE_MAX_CHARS`.
+    pub fn new(redacted: &str, full: &str) -> Self {
+        Message {
+            redacted: fit(redacted),
+            full: fit(full),
+        }
+    }
+
+    /// Zellij's own words about no argument: the same in both forms.
+    pub fn fixed(text: &str) -> Self {
+        Message::new(text, text)
+    }
+
+    pub fn into_shown(self, redact: bool) -> String {
+        if redact {
+            self.redacted
+        } else {
+            self.full
+        }
+    }
+}
+
+/// An error on its way to its plugin's log.
+#[derive(Debug, Clone)]
+pub struct ErrorReport {
+    /// Its message stays empty until the plugin thread picks a form.
+    record: PluginErrorRecord,
+    message: Message,
+}
+
+impl ErrorReport {
+    /// The record the log keeps: its message in the form `redact` asks for.
+    pub fn into_record(self, redact: bool) -> PluginErrorRecord {
+        PluginErrorRecord {
+            message: self.message.into_shown(redact),
+            ..self.record
+        }
+    }
+
+    /// The same error again, in both forms. Errors that differ only in what
+    /// the redacted form leaves out are merged when a redacted report is
+    /// made.
+    fn repeats_as(&self, other: &ErrorReport) -> bool {
+        self.record.repeats_as(&other.record) && self.message == other.message
     }
 }
 
@@ -104,28 +196,28 @@ pub fn report(
     kind: PluginErrorKind,
     command: Option<CommandType>,
     permission: Option<PermissionType>,
-    message: String,
+    message: Message,
 ) {
-    let record = record_of(kind, command, permission, &message);
-    let _ = senders.send_to_plugin(PluginInstruction::RecordPluginError(plugin_id, record));
+    let report = report_of(kind, command, permission, message);
+    let _ = senders.send_to_plugin(PluginInstruction::RecordPluginError(plugin_id, report));
 }
 
-fn record_of(
+fn report_of(
     kind: PluginErrorKind,
     command: Option<CommandType>,
     permission: Option<PermissionType>,
-    message: &str,
-) -> PluginErrorRecord {
-    PluginErrorRecord {
-        unix_time_ms: unix_time_ms(),
-        kind,
-        command: command.map(|command| format!("{command:?}")),
-        permission: permission.map(|permission| permission.to_string()),
-        message: match kind {
-            PluginErrorKind::Crashed => crash_message(message),
-            _ => redacted_message(message),
+    message: Message,
+) -> ErrorReport {
+    ErrorReport {
+        record: PluginErrorRecord {
+            unix_time_ms: unix_time_ms(),
+            kind,
+            command: command.map(|command| format!("{command:?}")),
+            permission: permission.map(|permission| permission.to_string()),
+            message: String::new(),
+            repeats: 1,
         },
-        repeats: 1,
+        message,
     }
 }
 
@@ -141,8 +233,8 @@ pub struct ErrorReports {
 
 #[derive(Debug, Default)]
 struct PendingErrors {
-    records: VecDeque<PluginErrorRecord>,
-    /// Errors pushed out of `records` before the plugin thread took them,
+    reports: VecDeque<ErrorReport>,
+    /// Errors pushed out of `reports` before the plugin thread took them,
     /// repeats included.
     lost: u64,
     /// A message asking the plugin thread to take them is on its way.
@@ -157,9 +249,9 @@ impl ErrorReports {
         kind: PluginErrorKind,
         command: Option<CommandType>,
         permission: Option<PermissionType>,
-        message: &str,
+        message: Message,
     ) {
-        if self.add(record_of(kind, command, permission, message)) {
+        if self.add(report_of(kind, command, permission, message)) {
             let _ = senders.send_to_plugin(PluginInstruction::RecordPluginErrors(
                 plugin_id,
                 self.clone(),
@@ -167,22 +259,22 @@ impl ErrorReports {
         }
     }
 
-    /// Gathers `record`. Returns whether the plugin thread needs telling: no
+    /// Gathers `report`. Returns whether the plugin thread needs telling: no
     /// message is on its way yet.
-    fn add(&self, record: PluginErrorRecord) -> bool {
+    fn add(&self, report: ErrorReport) -> bool {
         let Ok(mut pending) = self.pending.lock() else {
             return false;
         };
-        match pending.records.back_mut() {
-            Some(newest) if newest.repeats_as(&record) => {
-                newest.repeats = newest.repeats.saturating_add(1);
-                newest.unix_time_ms = record.unix_time_ms;
+        match pending.reports.back_mut() {
+            Some(newest) if newest.repeats_as(&report) => {
+                newest.record.repeats = newest.record.repeats.saturating_add(1);
+                newest.record.unix_time_ms = report.record.unix_time_ms;
             },
             _ => {
-                pending.records.push_back(record);
-                if pending.records.len() > PLUGIN_ERROR_LOG_SIZE {
-                    if let Some(oldest) = pending.records.pop_front() {
-                        pending.lost += u64::from(oldest.repeats.max(1));
+                pending.reports.push_back(report);
+                if pending.reports.len() > PLUGIN_ERROR_LOG_SIZE {
+                    if let Some(oldest) = pending.reports.pop_front() {
+                        pending.lost += u64::from(oldest.record.repeats.max(1));
                     }
                 }
             },
@@ -192,25 +284,87 @@ impl ErrorReports {
 
     /// For the plugin thread: everything gathered, oldest first, and how
     /// many errors were pushed out before it got here.
-    pub fn take(&self) -> (Vec<PluginErrorRecord>, u64) {
+    pub fn take(&self) -> (Vec<ErrorReport>, u64) {
         let Ok(mut pending) = self.pending.lock() else {
             return (vec![], 0);
         };
         pending.queued = false;
-        let records = std::mem::take(&mut pending.records).into();
-        (records, std::mem::take(&mut pending.lost))
+        let reports = std::mem::take(&mut pending.reports).into();
+        (reports, std::mem::take(&mut pending.lost))
     }
 }
 
-/// What diagnostics keep of a message a command handler logs: its format
-/// string, each argument shown as `…`, so no argument can show however it
-/// looks. The full message goes to Zellij's log. A format string that is
-/// mostly arguments says too little; its message is redacted instead.
-pub(crate) fn logged_message(format: &str, message: &str) -> String {
+/// What can fail a plugin's load. Zellij's log gets it in full; its
+/// redacted reason says what it can without the error's message, which
+/// names the plugin's location and the files it touched.
+pub trait LoadFailure: std::fmt::Debug {
+    fn redacted_reason(&self) -> String;
+}
+
+/// Zellij's own words, about no argument.
+impl LoadFailure for &str {
+    fn redacted_reason(&self) -> String {
+        self.to_string()
+    }
+}
+
+impl LoadFailure for anyhow::Error {
+    fn redacted_reason(&self) -> String {
+        zellij_utils::errors::redacted_reason(self)
+    }
+}
+
+impl LoadFailure for &anyhow::Error {
+    fn redacted_reason(&self) -> String {
+        zellij_utils::errors::redacted_reason(self)
+    }
+}
+
+/// A load failure in Zellij's own words, about something only the full form
+/// names, such as the plugin's location.
+pub struct FailureAbout {
+    pub reason: &'static str,
+    pub about: String,
+}
+
+/// As Zellij's log and the plugin's pane show it.
+impl std::fmt::Debug for FailureAbout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.reason, self.about)
+    }
+}
+
+impl LoadFailure for FailureAbout {
+    fn redacted_reason(&self) -> String {
+        self.reason.to_string()
+    }
+}
+
+/// A failed download, by what went wrong but not where: the URL can hold
+/// credentials.
+impl LoadFailure for DownloaderError {
+    fn redacted_reason(&self) -> String {
+        let reason = match self {
+            DownloaderError::Request(error) => format!("download failed: {:?}", error.kind()),
+            DownloaderError::HttpError(_) => "download failed: HTTP error".to_string(),
+            DownloaderError::Io(error) | DownloaderError::StdIoError(error) => {
+                format!("download failed: {:?}", error.kind())
+            },
+            DownloaderError::NotFoundFileName(_) => "the URL names no file".to_string(),
+            DownloaderError::InvalidUrlBody(_) => "the download couldn't be read".to_string(),
+        };
+        format!("{reason}; {DETAILS_IN_LOG}")
+    }
+}
+
+/// The redacted form of a message a command handler logs: its format
+/// string, each argument shown as `…`. A format string that is mostly
+/// arguments says too little; then it says where the details are.
+pub(crate) fn redacted_format(format: &str) -> String {
     let fixed = without_arguments(format);
     let letters = fixed.chars().filter(|c| c.is_alphabetic()).count();
     if letters < FORMAT_MIN_LETTERS {
-        redacted_message(message)
+        DETAILS_IN_LOG.to_string()
     } else {
         fixed
     }
@@ -245,94 +399,88 @@ fn without_arguments(format: &str) -> String {
     out
 }
 
-/// A crash's message as the plugin wrote it: it's the plugin's own, and
-/// what its author needs. On one line, without control characters, and cut
-/// to `MESSAGE_MAX_CHARS`.
-fn crash_message(message: &str) -> String {
-    let condensed = condensed_panic(message).unwrap_or_else(|| one_line(message));
-    capped(&printable(&condensed))
+/// A crash's message. In full, the panic's own message and where it
+/// happened: what the plugin's author needs. Redacted, only where, since a
+/// plugin can put anything in a panic message.
+pub(crate) fn crash_message(message: &str) -> Message {
+    match condensed_panic(message) {
+        Some(panic) => Message::new(
+            &format!("panicked at {}; {DETAILS_IN_LOG}", panic.location(true)),
+            &format!("{} (at {})", panic.message, panic.location(false)),
+        ),
+        None => Message::new(&format!("the plugin crashed; {DETAILS_IN_LOG}"), message),
+    }
 }
 
-/// A command's or a load's error message, fit for anyone who may read
-/// diagnostics. Command handlers write the plugin's arguments, paths and URLs
-/// into their messages, quoted or not: quoted text becomes `…`, and so do
-/// words that look like paths or URLs. The message is also put on one line,
-/// without control characters, and cut to `MESSAGE_MAX_CHARS`.
-pub(crate) fn redacted_message(message: &str) -> String {
-    let read: String = message.chars().take(MESSAGE_READ_CHARS).collect();
-    let unquoted = without_quoted_text(&printable(&one_line(&read)));
-    let words: Vec<String> = unquoted.split(' ').map(redacted_word).collect();
-    capped(&words.join(" "))
+/// A panic as zellij-tile reports it, condensed.
+struct Panic {
+    message: String,
+    file: String,
+    line: String,
+    column: String,
+}
+
+impl Panic {
+    /// `file:line:column`. Redacted, an absolute path, which names the
+    /// directories the plugin was built in, keeps only its file name.
+    fn location(&self, redact: bool) -> String {
+        let file = if redact && is_absolute(&self.file) {
+            last_part(&self.file)
+        } else {
+            &self.file
+        };
+        format!("{file}:{}:{}", self.line, self.column)
+    }
+}
+
+/// zellij-tile reports a panic as its message followed by the pretty-printed
+/// `PanicHookInfo`, which suits the crash screen in the plugin's pane. For the
+/// log, keep the message and where it happened.
+fn condensed_panic(message: &str) -> Option<Panic> {
+    let (payload, info) = message.split_once("PanicHookInfo")?;
+    let file = info.split_once("file: \"")?.1.split_once('"')?.0;
+    let number_after = |label: &str| -> Option<String> {
+        let rest = info.split_once(label)?.1;
+        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        (!digits.is_empty()).then_some(digits)
+    };
+    let line = number_after("line: ")?;
+    let column = number_after("column: ")?;
+    // Past the cap, the rest of a long message can't show.
+    let payload: String = payload.chars().take(MESSAGE_READ_CHARS).collect();
+    Some(Panic {
+        message: one_line(&payload),
+        file: file.replace("\\\\", "\\"),
+        line,
+        column,
+    })
+}
+
+/// A Unix or Windows absolute path, or one under the home directory.
+fn is_absolute(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    path.starts_with(['/', '\\', '~'])
+        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+}
+
+/// The last part of a path, on either platform's separators.
+fn last_part(path: &str) -> &str {
+    path.rsplit(['/', '\\'])
+        .find(|part| !part.is_empty())
+        .unwrap_or(path)
+}
+
+/// On one line, without control characters, and cut to `MESSAGE_MAX_CHARS`.
+fn fit(text: &str) -> String {
+    let read: String = text.chars().take(MESSAGE_READ_CHARS).collect();
+    capped(&printable(&one_line(&read)))
 }
 
 /// Control characters, such as terminal escapes, become spaces.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect()
-}
-
-/// Text between quotes becomes `…`, unless it's a single character, like the
-/// `'/'` a session name can't hold. A quote counts only at a word's edge, so
-/// the apostrophe in "isn't" opens nothing, and an escaped one (`\"`, as
-/// debug output writes quotes inside text) closes nothing; an unclosed quote
-/// hides the rest.
-fn without_quoted_text(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < chars.len() {
-        let c = chars[i];
-        let opens = (c == '\'' || c == '"') && (i == 0 || !chars[i - 1].is_alphanumeric());
-        if !opens {
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let close = (i + 1..chars.len()).find(|&j| {
-            chars[j] == c
-                && chars[j - 1] != '\\'
-                && chars.get(j + 1).is_none_or(|next| !next.is_alphanumeric())
-        });
-        match close {
-            Some(j) if j - i <= 2 => out.extend(&chars[i..=j]),
-            Some(_) => out.extend([c, '…', c]),
-            None => {
-                out.extend([c, '…']);
-                break;
-            },
-        }
-        i = close.map_or(chars.len(), |j| j + 1);
-    }
-    out
-}
-
-/// A word that looks like a path or a URL becomes `…`, keeping the
-/// punctuation around it.
-fn redacted_word(word: &str) -> String {
-    let core = word.trim_matches(|c: char| {
-        matches!(
-            c,
-            '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | ',' | ';' | ':' | '.'
-        )
-    });
-    if core.is_empty() || !looks_like_path_or_url(core) {
-        return word.to_string();
-    }
-    let start = word.find(core).unwrap_or(0);
-    format!("{}…{}", &word[..start], &word[start + core.len()..])
-}
-
-/// A URL, a Windows or home path, or anything with two separators. One
-/// separator isn't enough: `/host` names the plugin's filesystem.
-fn looks_like_path_or_url(word: &str) -> bool {
-    let bytes = word.as_bytes();
-    let drive = bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && matches!(bytes[2], b'\\' | b'/');
-    let separators = word.chars().filter(|c| matches!(c, '/' | '\\')).count();
-    word.contains("://") || drive || word.starts_with('~') || separators >= 2
 }
 
 fn capped(text: &str) -> String {
@@ -343,23 +491,6 @@ fn capped(text: &str) -> String {
     let mut out: String = text.chars().take(MESSAGE_MAX_CHARS).collect();
     out.push('…');
     out
-}
-
-/// zellij-tile reports a panic as its message followed by the pretty-printed
-/// `PanicHookInfo`, which suits the crash screen in the plugin's pane. For the
-/// log, keep the message and where it happened.
-fn condensed_panic(message: &str) -> Option<String> {
-    let (payload, info) = message.split_once("PanicHookInfo")?;
-    let file = info.split_once("file: \"")?.1.split_once('"')?.0;
-    let number_after = |label: &str| -> Option<String> {
-        let rest = info.split_once(label)?.1;
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-        (!digits.is_empty()).then_some(digits)
-    };
-    let line = number_after("line: ")?;
-    let column = number_after("column: ")?;
-    let file = file.replace("\\\\", "\\");
-    Some(format!("{} (at {file}:{line}:{column})", one_line(payload)))
 }
 
 /// Error chains and panic messages can span lines; a log row can't.
@@ -383,24 +514,27 @@ fn unix_time_ms() -> u64 {
 mod tests {
     use super::*;
 
-    fn denied(at: u64) -> PluginErrorRecord {
-        PluginErrorRecord {
-            unix_time_ms: at,
-            kind: PluginErrorKind::Denied,
-            command: Some("OpenFile".to_string()),
-            permission: Some("OpenFiles".to_string()),
-            message: "denied".to_string(),
-            repeats: 1,
+    fn error(kind: PluginErrorKind, at: u64, message: Message) -> ErrorReport {
+        ErrorReport {
+            record: PluginErrorRecord {
+                unix_time_ms: at,
+                kind,
+                repeats: 1,
+                ..Default::default()
+            },
+            message,
         }
     }
 
-    fn failed(message: &str) -> PluginErrorRecord {
-        PluginErrorRecord {
-            kind: PluginErrorKind::Failed,
-            message: message.to_string(),
-            repeats: 1,
-            ..Default::default()
-        }
+    fn denied(at: u64) -> ErrorReport {
+        let mut report = error(PluginErrorKind::Denied, at, Message::fixed("denied"));
+        report.record.command = Some("OpenFile".to_string());
+        report.record.permission = Some("OpenFiles".to_string());
+        report
+    }
+
+    fn failed(message: &str) -> ErrorReport {
+        error(PluginErrorKind::Failed, 0, Message::fixed(message))
     }
 
     #[test]
@@ -410,7 +544,7 @@ mod tests {
         logs.record(3, denied(20));
         logs.record(3, failed("boom"));
         logs.record(3, denied(30));
-        let (plugin_id, total, records) = logs.logs().next().unwrap();
+        let (plugin_id, total, records) = logs.logs(true).next().unwrap();
         assert_eq!((plugin_id, total), (3, 4));
         assert_eq!(records.len(), 3);
         assert_eq!(records[0].repeats, 2);
@@ -424,7 +558,7 @@ mod tests {
         for n in 0..PLUGIN_ERROR_LOG_SIZE + 10 {
             logs.record(1, failed(&format!("error {n}")));
         }
-        let (_, total, records) = logs.logs().next().unwrap();
+        let (_, total, records) = logs.logs(true).next().unwrap();
         assert_eq!(total, PLUGIN_ERROR_LOG_SIZE as u64 + 10);
         assert_eq!(records.len(), PLUGIN_ERROR_LOG_SIZE);
         assert_eq!(records[0].message, "error 10");
@@ -434,14 +568,8 @@ mod tests {
         );
     }
 
-    fn crash(at: u64, message: &str) -> PluginErrorRecord {
-        PluginErrorRecord {
-            unix_time_ms: at,
-            kind: PluginErrorKind::Crashed,
-            message: message.to_string(),
-            repeats: 1,
-            ..Default::default()
-        }
+    fn crash(at: u64, message: &str) -> ErrorReport {
+        error(PluginErrorKind::Crashed, at, Message::fixed(message))
     }
 
     #[test]
@@ -450,12 +578,43 @@ mod tests {
         logs.record(8, crash(1_000, "devtools-chaos: panic mode"));
         logs.record(8, crash(1_000, "Failed to apply event: wasm unreachable"));
         logs.record(8, crash(9_000, "devtools-chaos: panic mode"));
-        let (_, total, records) = logs.logs().next().unwrap();
+        let (_, total, records) = logs.logs(true).next().unwrap();
         assert_eq!(total, 2, "the trap isn't counted");
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].message, "devtools-chaos: panic mode");
         assert_eq!(records[0].repeats, 2, "a later crash counts again");
         assert_eq!(records[0].unix_time_ms, 9_000);
+    }
+
+    #[test]
+    fn a_report_shows_the_form_asked_for_when_it_is_made() {
+        let mut logs = PluginErrorLogs::default();
+        let mut scan = failure("Failed to read folder …", "Failed to read folder /secret");
+        scan.record.command = Some("ScanHostFolder".to_string());
+        logs.record(1, scan);
+        let message = |redact: bool| logs.logs(redact).next().unwrap().2[0].message.clone();
+        assert_eq!(message(false), "Failed to read folder /secret");
+        assert_eq!(message(true), "Failed to read folder …");
+        let (_, _, records) = logs.logs(true).next().unwrap();
+        assert_eq!(records[0].command.as_deref(), Some("ScanHostFolder"));
+    }
+
+    #[test]
+    fn errors_differing_only_in_what_redaction_hides_are_one_row_redacted() {
+        let mut logs = PluginErrorLogs::default();
+        logs.record(
+            1,
+            failure("Failed to read folder …", "Failed to read folder /a"),
+        );
+        let mut later = failure("Failed to read folder …", "Failed to read folder /b");
+        later.record.unix_time_ms = 50;
+        logs.record(1, later);
+        let (_, total, full) = logs.logs(false).next().unwrap();
+        assert_eq!((total, full.len()), (2, 2));
+        let (_, total, redacted) = logs.logs(true).next().unwrap();
+        assert_eq!((total, redacted.len()), (2, 1));
+        assert_eq!(redacted[0].repeats, 2);
+        assert_eq!(redacted[0].unix_time_ms, 50, "the time is the latest");
     }
 
     #[test]
@@ -466,105 +625,135 @@ mod tests {
         );
     }
 
+    /// As zellij-tile's panic hook formats a panic, with its \r\n line ends.
+    fn panic_report(message: &str, file: &str) -> String {
+        format!("{message}\r\n\r\nPanicHookInfo {{\r\n    payload: Any {{ .. }},\r\n    location: Location {{\r\n        file: \"{file}\",\r\n        line: 102,\r\n        column: 28,\r\n    }},\r\n    can_unwind: true,\r\n}}")
+    }
+
     #[test]
-    fn a_panic_report_is_condensed_to_its_message_and_location() {
-        // As zellij-tile's panic hook formats it, with its \r\n line ends.
-        let reported = "devtools-chaos: panic mode\r\n\r\nPanicHookInfo {\r\n    payload: Any { .. },\r\n    location: Location {\r\n        file: \"fixtures\\\\chaos\\\\src\\\\main.rs\",\r\n        line: 102,\r\n        column: 28,\r\n    },\r\n    can_unwind: true,\r\n}";
-        assert_eq!(
-            condensed_panic(reported).as_deref(),
-            Some(r"devtools-chaos: panic mode (at fixtures\chaos\src\main.rs:102:28)")
+    fn a_crash_shows_its_panic_and_location_in_full_and_only_where_redacted() {
+        let reported = panic_report(
+            "devtools-chaos: bad value 'secret'",
+            r"fixtures\\chaos\\src\\main.rs",
         );
-        assert_eq!(condensed_panic("Failed to apply event to plugin 8"), None);
-    }
-
-    #[test]
-    fn command_messages_lose_arguments_paths_and_urls() {
-        let cases = [
-            (
-                "This plugin isn't allow to run command in host side, skip running this command: 'curl -u me:secret https://example.com/private'.",
-                "This plugin isn't allow to run command in host side, skip running this command: '…'.",
-            ),
-            (
-                "Failed to read folder /home/me/projects/secret: No such file or directory (os error 2)",
-                "Failed to read folder …: No such file or directory (os error 2)",
-            ),
-            (
-                "Can only scan files in the /host filesystem, found: /etc/passwd",
-                "Can only scan files in the /host filesystem, found: …",
-            ),
-            (
-                "failed to download https://me:token@example.com/p.wasm?key=1",
-                "failed to download …",
-            ),
-            (
-                r"Failed to read folder C:\Users\me\notes: access denied",
-                "Failed to read folder …: access denied",
-            ),
-            (
-                r#"Failed to canonicalize path "/a/b" when scanning folder: Os { code: 2, kind: NotFound, message: "No such file" }"#,
-                r#"Failed to canonicalize path "…" when scanning folder: Os { code: 2, kind: NotFound, message: "…" }"#,
-            ),
-            (
-                "Session names cannot contain '/'",
-                "Session names cannot contain '/'",
-            ),
-        ];
-        for (message, expected) in cases {
-            assert_eq!(redacted_message(message), expected, "{message}");
-        }
-    }
-
-    #[test]
-    fn a_logged_message_keeps_its_format_string_not_its_arguments() {
         assert_eq!(
-            logged_message(
-                "Can only scan files in the /host filesystem, found: {}",
-                "Can only scan files in the /host filesystem, found: release-candidate",
-            ),
+            crash_message(&reported).into_shown(false),
+            r"devtools-chaos: bad value 'secret' (at fixtures\chaos\src\main.rs:102:28)"
+        );
+        assert_eq!(
+            crash_message(&reported).into_shown(true),
+            format!(r"panicked at fixtures\chaos\src\main.rs:102:28; {DETAILS_IN_LOG}"),
+            "a path relative to the crate names no directory of the build's"
+        );
+        let in_a_dependency = panic_report(
+            "boom",
+            r"C:\\Users\\me\\.cargo\\registry\\src\\serde\\de.rs",
+        );
+        assert_eq!(
+            crash_message(&in_a_dependency).into_shown(true),
+            format!("panicked at de.rs:102:28; {DETAILS_IN_LOG}")
+        );
+        let unix = panic_report("boom", "/home/me/src/main.rs");
+        assert_eq!(
+            crash_message(&unix).into_shown(true),
+            format!("panicked at main.rs:102:28; {DETAILS_IN_LOG}")
+        );
+    }
+
+    #[test]
+    fn a_crash_that_is_not_a_panic_shows_its_words_only_in_full() {
+        let message = crash_message("bad value 'secret' at /a/b/c\u{1b}[2J");
+        assert_eq!(
+            message.clone().into_shown(false),
+            "bad value 'secret' at /a/b/c [2J"
+        );
+        assert_eq!(
+            message.into_shown(true),
+            format!("the plugin crashed; {DETAILS_IN_LOG}")
+        );
+    }
+
+    #[test]
+    fn a_logged_message_is_redacted_to_its_format_string() {
+        assert_eq!(
+            redacted_format("Can only scan files in the /host filesystem, found: {}"),
             "Can only scan files in the /host filesystem, found: …"
         );
         assert_eq!(
-            logged_message(
-                "Failed to read folder {}: {e}",
-                "Failed to read folder x: denied"
-            ),
+            redacted_format("Failed to read folder {}: {e}"),
             "Failed to read folder …: …"
         );
         assert_eq!(
-            logged_message(
-                "{{literal}} braces stay, {:?} goes",
-                "{literal} braces stay, 1 goes"
-            ),
+            redacted_format("{{literal}} braces stay, {:?} goes"),
             "{literal} braces stay, … goes"
         );
         assert_eq!(
-            logged_message("{}: {:?}", "Failed to switch tab: '/a/b' not found"),
-            "Failed to switch tab: '…' not found",
-            "too little fixed text: the message, redacted"
+            redacted_format("{}: {:?}"),
+            DETAILS_IN_LOG,
+            "too little fixed text: only where the details are"
         );
     }
 
     #[test]
-    fn an_escaped_quote_closes_nothing() {
+    fn a_load_failure_is_redacted_to_its_reason() {
         assert_eq!(
-            redacted_message(r#"Os { message: "say \"hi\" to secret" }"#),
-            r#"Os { message: "…" }"#
+            "Failed to resolve plugin alias".redacted_reason(),
+            "Failed to resolve plugin alias"
         );
+        let error = anyhow::Error::from(std::io::Error::from_raw_os_error(2))
+            .context("failed to load /home/me/plugins/secret.wasm");
+        let reason = (&error).redacted_reason();
+        assert!(reason.starts_with("NotFound (os error 2)"), "{reason}");
+        assert!(!reason.contains("secret"), "{reason}");
+        let unresolved = FailureAbout {
+            reason: "Failed to resolve plugin",
+            about: "file:/home/me/secret.wasm".to_string(),
+        };
+        assert_eq!(unresolved.redacted_reason(), "Failed to resolve plugin");
+        assert_eq!(
+            format!("{unresolved:?}"),
+            "Failed to resolve plugin: file:/home/me/secret.wasm"
+        );
+        let download = DownloaderError::NotFoundFileName("https://me:pw@x.y/".to_string());
+        assert!(!download.redacted_reason().contains("pw"));
+        let refused = DownloaderError::StdIoError(std::io::ErrorKind::ConnectionRefused.into());
+        assert!(
+            refused
+                .redacted_reason()
+                .starts_with("download failed: ConnectionRefused"),
+            "{}",
+            refused.redacted_reason()
+        );
+    }
+
+    fn failure(redacted: &str, full: &str) -> ErrorReport {
+        report_of(
+            PluginErrorKind::Failed,
+            None,
+            None,
+            Message::new(redacted, full),
+        )
     }
 
     #[test]
     fn errors_wait_for_one_message_with_their_repeats_counted() {
         let reports = ErrorReports::default();
-        let denied = || record_of(PluginErrorKind::Denied, None, None, "denied");
+        let denied = || failure("denied", "denied");
         assert!(reports.add(denied()), "the first asks the plugin thread");
         assert!(!reports.add(denied()), "one message at a time");
-        assert!(!reports.add(record_of(PluginErrorKind::Failed, None, None, "boom")));
-        let (records, lost) = reports.take();
-        let gathered: Vec<(&str, u32)> = records
-            .iter()
-            .map(|record| (record.message.as_str(), record.repeats))
+        assert!(!reports.add(failure("boom", "boom")));
+        let (gathered, lost) = reports.take();
+        let gathered: Vec<(String, u32)> = gathered
+            .into_iter()
+            .map(|report| {
+                let record = report.into_record(true);
+                (record.message, record.repeats)
+            })
             .collect();
-        assert_eq!(gathered, vec![("denied", 2), ("boom", 1)]);
+        assert_eq!(
+            gathered,
+            vec![("denied".to_string(), 2), ("boom".to_string(), 1)]
+        );
         assert_eq!(lost, 0);
         assert!(reports.add(denied()), "taken: the next one asks again");
     }
@@ -574,34 +763,28 @@ mod tests {
         let reports = ErrorReports::default();
         for n in 0..PLUGIN_ERROR_LOG_SIZE + 5 {
             let message = format!("error {n}");
-            reports.add(record_of(PluginErrorKind::Failed, None, None, &message));
+            reports.add(failure(&message, &message));
         }
-        let (records, lost) = reports.take();
-        assert_eq!(records.len(), PLUGIN_ERROR_LOG_SIZE);
+        let (gathered, lost) = reports.take();
+        assert_eq!(gathered.len(), PLUGIN_ERROR_LOG_SIZE);
         assert_eq!(lost, 5);
         let mut logs = PluginErrorLogs::default();
-        for record in records {
-            logs.record(1, record);
+        for report in gathered {
+            logs.record(1, report);
         }
         logs.count_lost(1, lost);
-        let (_, total, _) = logs.logs().next().unwrap();
+        let (_, total, _) = logs.logs(true).next().unwrap();
         assert_eq!(total, PLUGIN_ERROR_LOG_SIZE as u64 + 5);
     }
 
     #[test]
     fn messages_lose_control_characters_and_are_capped() {
-        let escapes = redacted_message("\u{1b}]52;c;aGk=\u{7} boom\u{1b}[2J");
+        let escapes = Message::fixed("\u{1b}]52;c;aGk=\u{7} boom\u{1b}[2J").into_shown(false);
         assert!(!escapes.chars().any(char::is_control), "{escapes:?}");
         assert!(escapes.contains("boom"), "{escapes:?}");
-        let long = redacted_message(&"x".repeat(5_000));
+        let long = Message::new("short", &"x".repeat(5_000)).into_shown(false);
         assert_eq!(long.chars().count(), MESSAGE_MAX_CHARS + 1);
         assert!(long.ends_with('…'));
-    }
-
-    #[test]
-    fn a_crash_keeps_the_plugin_s_own_words() {
-        let message = crash_message("bad value 'secret' at /a/b/c\u{1b}[2J");
-        assert_eq!(message, "bad value 'secret' at /a/b/c [2J");
     }
 
     #[test]
@@ -610,7 +793,7 @@ mod tests {
         logs.record(1, failed("a"));
         logs.record(2, failed("b"));
         logs.forget(1);
-        let ids: Vec<PluginId> = logs.logs().map(|(plugin_id, _, _)| plugin_id).collect();
+        let ids: Vec<PluginId> = logs.logs(true).map(|(plugin_id, _, _)| plugin_id).collect();
         assert_eq!(ids, vec![2]);
     }
 }

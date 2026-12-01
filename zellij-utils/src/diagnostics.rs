@@ -200,17 +200,19 @@ pub struct ApiTraceRecord {
     pub outcome: ApiCommandOutcome,
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
-    /// For a failure, what went wrong, on one line. Quoted text and words
-    /// that look like paths or URLs are left out: handlers write the
-    /// command's arguments there.
+    /// For a failure, what went wrong, on one line. While
+    /// `redact_diagnostics` is on, as it is by default, only Zellij's own
+    /// words: handlers write the command's arguments into the full message,
+    /// which goes to Zellij's log.
     pub message: Option<String>,
     /// How long the server took to handle the command. Work it handed to
     /// other threads isn't included.
     pub duration_us: u64,
     /// For the few commands whose arguments are the point, a short
     /// description: `git (+3 args)`, `GET api.github.com`, `notes.md`,
-    /// `12 bytes`. Redacted: never command arguments, URL paths, written
-    /// content or message payloads, and files only by name.
+    /// `12 bytes`. While `redact_diagnostics` is on: never command
+    /// arguments or URL paths, and files only by name. Never written content
+    /// or message payloads, only their sizes.
     pub summary: Option<String>,
 }
 
@@ -261,9 +263,9 @@ pub struct PluginErrorRecord {
     pub command: Option<String>,
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
-    /// What went wrong, on one line. For a crash, the plugin's own panic
-    /// message; otherwise quoted text and words that look like paths or URLs
-    /// are left out, as in the API trace.
+    /// What went wrong, on one line. While `redact_diagnostics` is on, as
+    /// it is by default, only Zellij's own words, and for a panic where it
+    /// happened; otherwise the full message, and for a panic its own.
     pub message: String,
     /// How many times in a row this same error happened.
     pub repeats: u32,

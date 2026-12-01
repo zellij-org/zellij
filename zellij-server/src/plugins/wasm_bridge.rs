@@ -41,9 +41,7 @@ use zellij_utils::data::{
     KeybindPresetWithError, KeybindsVec, LayoutInfo, LayoutWithError, PaneContents,
     PaneRenderReport, PermissionStatus, PermissionType, PipeMessage, PipeSource,
 };
-use zellij_utils::diagnostics::{
-    DiagnosticsReport, DiagnosticsSection, PluginErrorLog, PluginErrorRecord,
-};
+use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorLog};
 use zellij_utils::downloader::Downloader;
 use zellij_utils::input::permission::PermissionCache;
 use zellij_utils::plugin_api::event::{event_to_protobuf_with_keybinds, ProtobufEvent};
@@ -492,7 +490,10 @@ impl WasmBridge {
                             &self.senders,
                             plugin_id,
                             &mut loading_indication,
-                            format!("Failed to resolve plugin: {}", run.location),
+                            super::error_log::FailureAbout {
+                                reason: "Failed to resolve plugin",
+                                about: run.location.to_string(),
+                            },
                             Some(client_id),
                         );
                         return Ok((plugin_id, client_id));
@@ -1270,6 +1271,17 @@ impl WasmBridge {
             }
         }
     }
+    /// Whether diagnostics leave out what plugins pass to their commands
+    /// (`redact_diagnostics`).
+    pub fn redacts_diagnostics(&self) -> bool {
+        self.api_trace.redacts()
+    }
+    /// From the configuration, at startup and when it changes. Error logs
+    /// and plugin locations follow it in every report made after; trace
+    /// records, in those recorded after.
+    pub fn set_redacting_diagnostics(&self, redact: bool) {
+        self.api_trace.set_redacting(redact);
+    }
     /// The plugin thread's share of a diagnostics report: the Plugins and
     /// PluginErrors sections, and the process and plugin totals of the
     /// Memory section.
@@ -1302,7 +1314,7 @@ impl WasmBridge {
         if wants_errors {
             report.plugin_errors = self
                 .plugin_errors
-                .logs()
+                .logs(self.redacts_diagnostics())
                 .map(|(plugin_id, total, records)| PluginErrorLog {
                     plugin_id,
                     location: identities
@@ -1337,7 +1349,10 @@ impl WasmBridge {
             .filter(|(plugin_id, _)| !self.shared_slot_owner.contains_key(plugin_id))
             .map(|(plugin_id, run_plugin)| {
                 let identity = crate::diagnostics::PluginIdentity {
-                    location: crate::diagnostics::location_for_report(&run_plugin.location),
+                    location: crate::diagnostics::location_for_report(
+                        &run_plugin.location,
+                        self.redacts_diagnostics(),
+                    ),
                     shared_slots: None,
                 };
                 (plugin_id, identity)
@@ -1347,6 +1362,7 @@ impl WasmBridge {
             let identity = crate::diagnostics::PluginIdentity {
                 location: crate::diagnostics::location_for_report(
                     &info.loading_context.plugin_config.location,
+                    self.redacts_diagnostics(),
                 ),
                 shared_slots: Some(info.slots.iter().copied().collect()),
             };
@@ -1431,7 +1447,7 @@ impl WasmBridge {
     pub fn record_plugin_errors(
         &mut self,
         plugin_id: PluginId,
-        records: Vec<PluginErrorRecord>,
+        reports: Vec<super::error_log::ErrorReport>,
         lost: u64,
     ) {
         let plugin_id = self
@@ -1451,8 +1467,8 @@ impl WasmBridge {
             // which forgets its errors.
             || self.location_of_loading_plugin(plugin_id).is_some();
         if is_loaded {
-            for record in records {
-                self.plugin_errors.record(plugin_id, record);
+            for report in reports {
+                self.plugin_errors.record(plugin_id, report);
             }
             self.plugin_errors.count_lost(plugin_id, lost);
         }
@@ -1463,7 +1479,12 @@ impl WasmBridge {
         self.loading_plugins
             .iter()
             .find(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
-            .map(|(_, run_plugin)| crate::diagnostics::location_for_report(&run_plugin.location))
+            .map(|(_, run_plugin)| {
+                crate::diagnostics::location_for_report(
+                    &run_plugin.location,
+                    self.redacts_diagnostics(),
+                )
+            })
     }
     pub fn get_plugin_cwd(&self, plugin_id: PluginId, client_id: ClientId) -> Option<PathBuf> {
         if let Some(instance_id) = self.shared_instance_of(plugin_id) {
@@ -3709,7 +3730,7 @@ pub fn handle_plugin_loading_failure(
     senders: &ThreadSenders,
     plugin_id: PluginId,
     loading_indication: &mut LoadingIndication,
-    error: impl std::fmt::Debug,
+    error: impl super::error_log::LoadFailure,
     client_id: Option<ClientId>,
 ) {
     log::error!("{:?}", error);
@@ -3719,7 +3740,7 @@ pub fn handle_plugin_loading_failure(
         zellij_utils::diagnostics::PluginErrorKind::LoadFailed,
         None,
         None,
-        format!("{:?}", error),
+        super::error_log::Message::new(&error.redacted_reason(), &format!("{:?}", error)),
     );
     let _ = senders.send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(plugin_id));
     loading_indication.indicate_loading_error(format!("{:?}", error));
@@ -4019,7 +4040,7 @@ pub fn handle_plugin_crash(plugin_id: PluginId, message: String, senders: Thread
         zellij_utils::diagnostics::PluginErrorKind::Crashed,
         None,
         None,
-        message.clone(),
+        super::error_log::crash_message(&message),
     );
     let mut loading_indication = LoadingIndication::new("Panic!".to_owned());
     loading_indication.indicate_loading_error(message);

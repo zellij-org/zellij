@@ -136,11 +136,12 @@ macro_rules! log_plugin_error {
     ($format:literal $($arg:tt)*) => {{
         let message = format!($format $($arg)*);
         log::error!("{}", message);
-        // Diagnostics keep the format string, not the arguments: those are
-        // the plugin's, such as paths and command lines.
-        zellij_utils::errors::note_swallowed_error(&super::error_log::logged_message(
-            $format, &message,
-        ));
+        // Redacted diagnostics show the format string, not the arguments:
+        // those are the plugin's, such as paths and command lines.
+        zellij_utils::errors::note_swallowed_error(
+            &super::error_log::redacted_format($format),
+            &message,
+        );
     }};
 }
 
@@ -150,9 +151,10 @@ macro_rules! log_plugin_warning {
     ($format:literal $($arg:tt)*) => {{
         let message = format!($format $($arg)*);
         log::warn!("{}", message);
-        zellij_utils::errors::note_swallowed_error(&super::error_log::logged_message(
-            $format, &message,
-        ));
+        zellij_utils::errors::note_swallowed_error(
+            &super::error_log::redacted_format($format),
+            &message,
+        );
     }};
 }
 
@@ -175,7 +177,16 @@ macro_rules! apply_action {
         } {
             Ok((_, result)) => result,
             Err(e) => {
-                log_plugin_error!("{}: {:?}", $error_message(), e);
+                let message = format!("{}: {:?}", $error_message(), e);
+                log::error!("{}", message);
+                // The error can hold the action's arguments.
+                zellij_utils::errors::note_swallowed_error(
+                    &format!(
+                        "the action failed; {}",
+                        zellij_utils::errors::DETAILS_IN_LOG
+                    ),
+                    &message,
+                );
                 None
             },
         }
@@ -736,6 +747,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
     let mut denied = false;
     let mut denied_permission: Option<PermissionType> = None;
     let mut summary: Option<String> = None;
+    let redact = env.api_trace.redacts();
     // The trace leaves out its subscribers' own commands: tracing them would
     // feed each batch into the next.
     let trace_started = (env.api_trace.is_active() && !env.api_trace.excludes(env.plugin_id))
@@ -751,7 +763,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                 .map_err(|e| anyhow!("failed to convert serialized command: {}", e))?;
             command_type = Some(CommandType::from(&command));
             if trace_started.is_some() {
-                summary = super::api_trace::summarize(&command);
+                summary = super::api_trace::summarize(&command, redact);
             }
             if self_command_is_forbidden(&env, &command) {
                 forbidden = true;
@@ -1614,25 +1626,37 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                         zellij_utils::diagnostics::PluginErrorKind::Denied,
                         command_type,
                         permission,
-                        "the plugin doesn't have the permission this command needs",
+                        super::error_log::Message::fixed(
+                            "the plugin doesn't have the permission this command needs",
+                        ),
                     );
                 },
             };
             Ok(())
         });
+    use super::error_log::Message;
+    use zellij_utils::diagnostics::PluginErrorKind;
     // Before this function's own non_fatal() below, which isn't the
     // handler's.
-    let swallowed = swallowed.take();
-    use zellij_utils::diagnostics::PluginErrorKind;
+    let swallowed: Vec<Message> = swallowed
+        .take()
+        .into_iter()
+        .map(|error| Message::new(&error.reason, &error.message))
+        .collect();
     let failure = result.as_ref().err().map(|error| {
-        let kind = if forbidden {
-            PluginErrorKind::Forbidden
-        } else if command_type.is_none() {
-            PluginErrorKind::Undecodable
+        let full = format!("{error:#}");
+        if forbidden {
+            // Zellij's own words, naming only the command.
+            (PluginErrorKind::Forbidden, Message::fixed(&full))
         } else {
-            PluginErrorKind::Failed
-        };
-        (kind, format!("{error:#}"))
+            let kind = if command_type.is_none() {
+                PluginErrorKind::Undecodable
+            } else {
+                PluginErrorKind::Failed
+            };
+            let reason = zellij_utils::errors::redacted_reason(error);
+            (kind, Message::new(&reason, &full))
+        }
     });
     if let Some((kind, message)) = &failure {
         env.error_reports.report(
@@ -1641,7 +1665,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
             *kind,
             command_type,
             None,
-            message,
+            message.clone(),
         );
     }
     for message in &swallowed {
@@ -1651,7 +1675,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
             PluginErrorKind::Failed,
             command_type,
             None,
-            message,
+            message.clone(),
         );
     }
     if let Some(started) = trace_started {
@@ -1669,7 +1693,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                 permission: denied_permission,
                 message: failure
                     .map(|(_, message)| message)
-                    .or_else(|| swallowed.first().cloned()),
+                    .or_else(|| swallowed.into_iter().next()),
                 summary,
             },
             started,
