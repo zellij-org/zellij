@@ -346,10 +346,16 @@ pub const SUMMARY_WINDOW_US: u64 = 10_000_000;
 
 /// The trace's batches over the last `SUMMARY_WINDOW_US`, for the Summary
 /// view's per-plugin rates.
+///
+/// The server sends no batch while nothing happens, and the next one covers
+/// that quiet time. Until it comes, the quiet time since the newest batch
+/// counts in the window, so rates fade instead of showing the last burst.
 #[derive(Debug, Default)]
 pub struct LoadLog {
     /// Oldest first.
     batches: VecDeque<BatchTally>,
+    /// When the newest batch arrived, in milliseconds since the Unix epoch.
+    newest_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Default)]
@@ -383,7 +389,8 @@ impl PluginTally {
 }
 
 impl LoadLog {
-    pub fn push(&mut self, batch: &ApiTraceBatch) {
+    pub fn push(&mut self, batch: &ApiTraceBatch, now_ms: u64) {
+        self.newest_at_ms = Some(now_ms);
         let mut tally = BatchTally {
             window_us: batch.window_us,
             plugins: BTreeMap::new(),
@@ -406,29 +413,57 @@ impl LoadLog {
         }
         self.batches.push_back(tally);
         // Keep the newest batches that fit in the window.
-        while self.batches.len() > 1 && self.window_us() > SUMMARY_WINDOW_US {
+        while self.batches.len() > 1 && self.batches_us() > SUMMARY_WINDOW_US {
             self.batches.pop_front();
         }
     }
 
     pub fn clear(&mut self) {
         self.batches.clear();
+        self.newest_at_ms = None;
     }
 
-    /// The time the kept batches cover.
-    pub fn window_us(&self) -> u64 {
+    fn batches_us(&self) -> u64 {
         self.batches.iter().map(|batch| batch.window_us).sum()
     }
 
+    /// The batches the window holds at `now_ms`, newest first, and the time
+    /// it covers: theirs, and the quiet time since. The newest batch counts
+    /// even if it's longer than the window, unless the quiet time fills it.
+    fn covered(&self, now_ms: u64) -> (Vec<&BatchTally>, u64) {
+        let quiet_us = self
+            .newest_at_ms
+            .map_or(0, |at| now_ms.saturating_sub(at).saturating_mul(1_000));
+        if quiet_us >= SUMMARY_WINDOW_US {
+            return (vec![], SUMMARY_WINDOW_US);
+        }
+        let mut kept = vec![];
+        let mut covered_us = quiet_us;
+        for batch in self.batches.iter().rev() {
+            if !kept.is_empty() && covered_us + batch.window_us > SUMMARY_WINDOW_US {
+                break;
+            }
+            covered_us += batch.window_us;
+            kept.push(batch);
+        }
+        (kept, covered_us)
+    }
+
+    /// The time the Summary's rates are over at `now_ms`.
+    pub fn window_us(&self, now_ms: u64) -> u64 {
+        self.covered(now_ms).1
+    }
+
     /// Busiest first.
-    pub fn rows(&self, names: &BTreeMap<u32, String>) -> Vec<SummaryRow> {
+    pub fn rows(&self, names: &BTreeMap<u32, String>, now_ms: u64) -> Vec<SummaryRow> {
+        let (batches, window_us) = self.covered(now_ms);
         let mut totals: BTreeMap<u32, PluginTally> = BTreeMap::new();
-        for batch in &self.batches {
+        for batch in batches {
             for (plugin_id, tally) in &batch.plugins {
                 totals.entry(*plugin_id).or_default().add(tally);
             }
         }
-        let secs = self.window_us() as f64 / 1_000_000.0;
+        let secs = window_us as f64 / 1_000_000.0;
         let per_sec = |n: u64| if secs > 0.0 { n as f64 / secs } else { 0.0 };
         let mut rows: Vec<SummaryRow> = totals
             .into_iter()
@@ -569,25 +604,31 @@ mod tests {
     #[test]
     fn the_summary_gives_each_plugin_rates_over_the_window() {
         let mut log = LoadLog::default();
-        log.push(&ApiTraceBatch {
-            window_us: 1_000_000,
-            records: vec![
-                traced(0, 1, 7, ApiCommandOutcome::Ok),
-                traced(1, 2, 7, ApiCommandOutcome::Denied),
-            ],
-            events: vec![load(7, &[("Timer", 40), ("TabUpdate", 2)], 50_000)],
-            ..Default::default()
-        });
-        log.push(&ApiTraceBatch {
-            window_us: 1_000_000,
-            events: vec![
-                load(7, &[("Timer", 40)], 50_000),
-                load(3, &[("Key", 1)], 1_000),
-            ],
-            ..Default::default()
-        });
+        log.push(
+            &ApiTraceBatch {
+                window_us: 1_000_000,
+                records: vec![
+                    traced(0, 1, 7, ApiCommandOutcome::Ok),
+                    traced(1, 2, 7, ApiCommandOutcome::Denied),
+                ],
+                events: vec![load(7, &[("Timer", 40), ("TabUpdate", 2)], 50_000)],
+                ..Default::default()
+            },
+            0,
+        );
+        log.push(
+            &ApiTraceBatch {
+                window_us: 1_000_000,
+                events: vec![
+                    load(7, &[("Timer", 40)], 50_000),
+                    load(3, &[("Key", 1)], 1_000),
+                ],
+                ..Default::default()
+            },
+            1_000,
+        );
         let names = BTreeMap::from([(7, "zjstatus".to_string())]);
-        let rows = log.rows(&names);
+        let rows = log.rows(&names, 1_000);
         assert_eq!(rows[0].plugin, "zjstatus", "the busiest first");
         assert_eq!(rows[0].events_per_sec, 41.0);
         assert_eq!(rows[0].busy_percent, 5.0);
@@ -600,16 +641,40 @@ mod tests {
     #[test]
     fn the_summary_forgets_batches_older_than_its_window() {
         let mut log = LoadLog::default();
-        for _ in 0..30 {
-            log.push(&ApiTraceBatch {
-                window_us: 1_000_000,
-                events: vec![load(1, &[("Timer", 1)], 0)],
-                ..Default::default()
-            });
+        for second in 0..30 {
+            log.push(
+                &ApiTraceBatch {
+                    window_us: 1_000_000,
+                    events: vec![load(1, &[("Timer", 1)], 0)],
+                    ..Default::default()
+                },
+                second * 1_000,
+            );
         }
-        assert_eq!(log.window_us(), SUMMARY_WINDOW_US);
+        assert_eq!(log.window_us(29_000), SUMMARY_WINDOW_US);
         log.clear();
-        assert!(log.rows(&BTreeMap::new()).is_empty());
+        assert!(log.rows(&BTreeMap::new(), 29_000).is_empty());
+    }
+
+    #[test]
+    fn the_summary_fades_once_the_trace_goes_quiet() {
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 1_000_000,
+                events: vec![load(1, &[("Timer", 10)], 0)],
+                ..Default::default()
+            },
+            5_000,
+        );
+        let rate_at = |now_ms| {
+            log.rows(&BTreeMap::new(), now_ms)
+                .first()
+                .map(|row| row.events_per_sec)
+        };
+        assert_eq!(rate_at(5_000), Some(10.0));
+        assert_eq!(rate_at(6_000), Some(5.0), "a quiet second halves the rate");
+        assert_eq!(rate_at(15_000), None, "quiet for the whole window");
     }
 
     #[test]

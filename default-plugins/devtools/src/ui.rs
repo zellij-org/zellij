@@ -213,7 +213,8 @@ pub struct Overview<'a> {
     pub ids: Option<&'a PluginIds>,
     pub tab_count: usize,
     pub counts: PaneCounts,
-    pub client_count: usize,
+    /// Attached clients, once a report has arrived.
+    pub client_count: Option<usize>,
     pub events_received: u64,
     pub panes: &'a [PaneRow],
     /// The health checks from the latest report.
@@ -248,8 +249,15 @@ pub fn overview(
     let mut top = vec![
         Text::from(format!("Zellij {}{server_pid}", o.zellij_version)).color_substring(2, "Zellij"),
         Text::from(format!(
-            "{} tabs · {} terminals · {} plugins · {} floating · {} exited · {} clients",
-            o.tab_count, c.terminals, c.plugins, c.floating, c.exited, o.client_count
+            "{} tabs · {} terminals · {} plugins · {} floating · {} exited{}",
+            o.tab_count,
+            c.terminals,
+            c.plugins,
+            c.floating,
+            c.exited,
+            o.client_count
+                .map(|count| format!(" · {count} clients"))
+                .unwrap_or_default()
         )),
         Text::from(format!(
             "DevTools is {plugin} · {} events received",

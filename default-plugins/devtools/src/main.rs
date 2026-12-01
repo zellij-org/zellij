@@ -32,15 +32,15 @@ const SUBSCRIPTIONS: [EventType; 8] = [
     EventType::PermissionRequestResult,
     EventType::TabUpdate,
     EventType::PaneUpdate,
-    EventType::ListClients,
+    EventType::Visible,
     EventType::Timer,
     EventType::Key,
     EventType::Mouse,
     EventType::Diagnostics,
 ];
 
-/// The client list has no update event, and diagnostics are pulled, so both
-/// are polled on this timer.
+/// Diagnostics are pulled, so they're polled on this timer while DevTools is
+/// visible.
 const POLL_SECS: f64 = 2.0;
 
 /// A trace batch arrives every 250 ms, and redrawing the live views for each
@@ -120,7 +120,12 @@ struct DevTools {
     ids: Option<PluginIds>,
     tabs: Vec<TabInfo>,
     panes: PaneManifest,
-    clients: Vec<ClientInfo>,
+    /// Its floating panes are hidden, or another tab is shown. Diagnostics
+    /// aren't polled meanwhile, since nothing shows them; the trace keeps
+    /// recording, so it covers what ran while DevTools was out of sight.
+    hidden: bool,
+    /// A poll timer is set; one at a time.
+    timer_armed: bool,
     events_received: u64,
     tables: Tables,
     /// The Overview table with the cursor: the health checks or the panes.
@@ -167,9 +172,8 @@ impl ZellijPlugin for DevTools {
             Event::PermissionRequestResult(status) => {
                 self.permission = Some(status);
                 if status == PermissionStatus::Granted {
-                    list_clients();
                     self.poll_diagnostics();
-                    set_timeout(POLL_SECS);
+                    self.arm_timer();
                 }
                 self.update_trace_subscription();
                 true
@@ -182,15 +186,21 @@ impl ZellijPlugin for DevTools {
                 self.panes = panes;
                 on_overview
             },
-            Event::ListClients(clients) => {
-                let changed = clients.len() != self.clients.len();
-                self.clients = clients;
-                on_overview && changed
+            Event::Visible(visible) => {
+                self.hidden = !visible;
+                if visible {
+                    // Fresh numbers right away, then on the timer again.
+                    self.poll_diagnostics();
+                    self.arm_timer();
+                }
+                visible
             },
             Event::Timer(_) => {
-                list_clients();
-                self.poll_diagnostics();
-                set_timeout(POLL_SECS);
+                self.timer_armed = false;
+                if !self.hidden {
+                    self.poll_diagnostics();
+                    self.arm_timer();
+                }
                 false
             },
             Event::Diagnostics(report) => {
@@ -198,7 +208,7 @@ impl ZellijPlugin for DevTools {
                 true
             },
             Event::PluginApiTrace(batch) => {
-                self.load.push(&batch);
+                self.load.push(&batch, now_ms());
                 self.trace.push(batch);
                 self.watches_trace() && trace_redraw_due(now_ms(), self.rendered_at_ms)
             },
@@ -649,6 +659,14 @@ impl DevTools {
         self.trace_subscribed = wanted;
     }
 
+    /// Sets the poll timer, unless one is set already.
+    fn arm_timer(&mut self) {
+        if !self.timer_armed {
+            set_timeout(POLL_SECS);
+            self.timer_armed = true;
+        }
+    }
+
     /// Asks for the report the open tab shows. Called on the poll timer and
     /// when switching tabs, so a tab never waits a full period.
     fn poll_diagnostics(&self) {
@@ -667,7 +685,14 @@ impl DevTools {
             ids: self.ids.as_ref(),
             tab_count: self.tabs.len(),
             counts: session::count_panes(&self.panes),
-            client_count: self.clients.len(),
+            // Attached clients: `zellij action` and the like connect too.
+            client_count: report.map(|report| {
+                report
+                    .clients
+                    .iter()
+                    .filter(|client| client.kind != ClientKind::Cli)
+                    .count()
+            }),
             events_received: self.events_received,
             panes: &panes,
             health: &checks,
@@ -764,10 +789,10 @@ impl DevTools {
 
     fn render_plugin_summary(&mut self, y: usize, rows: usize, cols: usize) {
         let names = plugins::plugin_names(self.diagnostics.as_ref());
-        let summary_rows = self.load.rows(&names);
+        let summary_rows = self.load.rows(&names, now_ms());
         let view = ui::SummaryView {
             rows: &summary_rows,
-            window_secs: self.load.window_us() as f64 / 1_000_000.0,
+            window_secs: self.load.window_us(now_ms()) as f64 / 1_000_000.0,
         };
         ui::plugin_summary(&view, &mut self.tables.summary, self.details, y, rows, cols);
     }
