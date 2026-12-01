@@ -1402,7 +1402,6 @@ impl WasmBridge {
         let Some(batch) = self.api_trace.take_batch(&excluded) else {
             return Ok(());
         };
-        let lost = batch.records.len() as u64 + batch.dropped;
         let mut updates = vec![];
         let mut deliveries = vec![];
         for reader in readers {
@@ -1413,16 +1412,18 @@ impl WasmBridge {
                 .cached_events_for_pending_plugins
                 .contains_key(&plugin_id)
             {
-                self.api_trace.miss(reader, lost);
+                self.api_trace.miss(reader, &batch);
                 continue;
             }
-            let Some((missed, delivery)) = self.api_trace.start_delivery(reader, lost) else {
+            let Some((batch, delivery)) = self.api_trace.batch_for(reader, &batch) else {
                 continue;
             };
-            let mut batch = batch.clone();
-            batch.dropped += missed;
             updates.push((Some(plugin_id), client_id, Event::PluginApiTrace(batch)));
             deliveries.push((plugin_id, delivery));
+        }
+        if updates.is_empty() {
+            // Every reader missed it.
+            return Ok(());
         }
         self.update_plugins(updates, shutdown_sender)?;
         // A plugin's executor runs its jobs in order: when this one runs, the

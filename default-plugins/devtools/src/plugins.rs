@@ -689,6 +689,38 @@ mod tests {
     }
 
     #[test]
+    fn a_batch_after_a_stall_pushes_what_came_before_it_out() {
+        // After batches it missed, a reader's next batch spans their time
+        // too, so activity from before the stall stays before it.
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 1_000_000,
+                events: vec![load(1, &[("Timer", 50)], 0)],
+                ..Default::default()
+            },
+            1_000,
+        );
+        // Twenty seconds behind: plugin 1 was idle all along, plugin 2 busy
+        // at the end.
+        log.push(
+            &ApiTraceBatch {
+                window_us: 20_250_000,
+                dropped: 40,
+                events: vec![load(2, &[("Key", 5)], 0)],
+                ..Default::default()
+            },
+            21_250,
+        );
+        let plugins: Vec<String> = log
+            .rows(&BTreeMap::new(), 21_250)
+            .into_iter()
+            .map(|row| row.plugin)
+            .collect();
+        assert_eq!(plugins, vec!["plugin_2".to_string()]);
+    }
+
+    #[test]
     fn rates_only_fade_while_quiet() {
         // One event over nine seconds, then a hundred in one.
         let mut log = LoadLog::default();

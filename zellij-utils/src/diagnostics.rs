@@ -150,10 +150,15 @@ pub struct DiagnosticsReport {
 pub struct ApiTraceBatch {
     /// Records this reader lost since its previous batch: the server's
     /// buffer was full, or the reader missed batches while it was still
-    /// working through one or still loading.
+    /// working through one or still loading. A full buffer pushes out
+    /// records whoever made them: around the time a plugin subscribes, the
+    /// count can include its own, which it would have been left out of.
     pub dropped: u64,
-    /// How long this batch covers, in microseconds: since the previous one,
-    /// or since the trace started. For turning `events` into rates.
+    /// How long this batch covers, in microseconds, for turning `events`
+    /// into rates: since the previous batch, or since the trace started.
+    /// After batches this reader missed, it spans their time too, though
+    /// their tallies are lost (their records count in `dropped`), so a
+    /// reader's batches cover its time without a gap.
     pub window_us: u64,
     /// Oldest first.
     pub records: Vec<ApiTraceRecord>,

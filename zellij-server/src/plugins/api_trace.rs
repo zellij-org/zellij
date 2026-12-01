@@ -10,8 +10,9 @@
 //! once `FLUSH_AT` are waiting. Every flush empties the buffer. A reader gets
 //! the batch unless it is still working through its previous one, or its
 //! plugin is still loading: then it misses the batch, and its next one counts
-//! what it missed as dropped. So a stalled reader never holds the trace back
-//! from the others, and nothing piles up for it. Alongside the commands, the
+//! what it missed as dropped and spans the time it missed. So a stalled
+//! reader never holds the trace back from the others, and nothing piles up
+//! for it. Alongside the commands, the
 //! trace counts the events each plugin receives and the time it spends on
 //! them, per batch. One `ApiTrace` per session, shared by every plugin's
 //! environment.
@@ -71,8 +72,7 @@ struct Inner {
     buffer: Mutex<Buffer>,
     flush_requested: AtomicBool,
     flusher_running: AtomicBool,
-    /// The plugin instances that subscribe to the trace and may read it.
-    readers: Mutex<BTreeMap<Reader, ReaderState>>,
+    readers: Mutex<Readers>,
     /// Whether diagnostics leave out what plugins pass to their commands
     /// (`redact_diagnostics`). Here because every plugin environment and the
     /// plugin thread share the trace.
@@ -84,12 +84,33 @@ struct Inner {
 pub type Reader = (PluginId, Option<ClientId>);
 
 #[derive(Debug, Default)]
+struct Readers {
+    /// The plugin instances that subscribe to the trace and may read it.
+    subscribed: BTreeMap<Reader, ReaderState>,
+    /// The batch each reader is still working through, by delivery id. Kept
+    /// apart from subscriptions: a reader that unsubscribes and subscribes
+    /// again while a batch is on its way still has that batch to get
+    /// through, and only that batch's guard lets the next one go.
+    in_flight: BTreeMap<Reader, u64>,
+    next_delivery: u64,
+}
+
+/// What a reader missed since its last batch.
+#[derive(Debug, Default)]
 struct ReaderState {
-    /// A batch is on its way to the reader and not processed yet.
-    in_flight: bool,
-    /// Records the reader missed since its last batch, dropped ones
-    /// included. Its next batch counts them as dropped.
-    missed: u64,
+    /// Records, dropped ones included. Its next batch counts them as
+    /// dropped.
+    records: u64,
+    /// The time the batches it missed cover. Its next batch spans it too,
+    /// so the batches a reader gets cover its time without a gap.
+    window_us: u64,
+}
+
+impl ReaderState {
+    fn miss(&mut self, batch: &ApiTraceBatch) {
+        self.records += batch.records.len() as u64 + batch.dropped;
+        self.window_us += batch.window_us;
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -112,7 +133,7 @@ impl Default for ApiTrace {
                 buffer: Mutex::new(Buffer::default()),
                 flush_requested: AtomicBool::new(false),
                 flusher_running: AtomicBool::new(false),
-                readers: Mutex::new(BTreeMap::new()),
+                readers: Mutex::new(Readers::default()),
                 redacting: AtomicBool::new(true),
             }),
         }
@@ -120,17 +141,19 @@ impl Default for ApiTrace {
 }
 
 /// A batch on its way to a reader. Dropping it, once the reader's executor
-/// gets past the batch, lets the reader's next one go.
+/// gets past the batch, lets the reader's next one go: only this batch's,
+/// never one handed over since.
 pub struct PendingDelivery {
     inner: Arc<Inner>,
     reader: Reader,
+    id: u64,
 }
 
 impl Drop for PendingDelivery {
     fn drop(&mut self) {
         if let Ok(mut readers) = self.inner.readers.lock() {
-            if let Some(state) = readers.get_mut(&self.reader) {
-                state.in_flight = false;
+            if readers.in_flight.get(&self.reader) == Some(&self.id) {
+                readers.in_flight.remove(&self.reader);
             }
         }
     }
@@ -454,7 +477,13 @@ impl ApiTrace {
         self.inner
             .readers
             .lock()
-            .map(|readers| readers.keys().any(|(reader_id, _)| *reader_id == plugin_id))
+            .map(|readers| {
+                readers
+                    .subscribed
+                    .range((plugin_id, None)..=(plugin_id, Some(ClientId::MAX)))
+                    .next()
+                    .is_some()
+            })
             .unwrap_or(false)
     }
 
@@ -465,9 +494,9 @@ impl ApiTrace {
             return;
         };
         if subscribed {
-            readers.entry(reader).or_default();
+            readers.subscribed.entry(reader).or_default();
         } else {
-            readers.remove(&reader);
+            readers.subscribed.remove(&reader);
         }
     }
 
@@ -475,7 +504,7 @@ impl ApiTrace {
     /// subscribed.
     pub fn retain_readers(&self, keep: impl Fn(Reader) -> bool) {
         if let Ok(mut readers) = self.inner.readers.lock() {
-            readers.retain(|reader, _| keep(*reader));
+            readers.subscribed.retain(|reader, _| keep(*reader));
         }
     }
 
@@ -483,38 +512,52 @@ impl ApiTrace {
         self.inner
             .readers
             .lock()
-            .map(|readers| readers.keys().copied().collect())
+            .map(|readers| readers.subscribed.keys().copied().collect())
             .unwrap_or_default()
     }
 
-    /// Hands a batch to `reader`, unless it is still working through its
-    /// previous one: then it misses this one, `lost` records with the ones
-    /// the batch says were dropped. Returns how many it missed before this
-    /// batch, and a guard to drop once it's past the batch.
-    pub fn start_delivery(&self, reader: Reader, lost: u64) -> Option<(u64, PendingDelivery)> {
-        let mut readers = self.inner.readers.lock().ok()?;
-        let state = readers.get_mut(&reader)?;
-        if state.in_flight {
-            state.missed += lost;
-            return None;
-        }
-        state.in_flight = true;
-        let missed = std::mem::take(&mut state.missed);
-        Some((
-            missed,
-            PendingDelivery {
-                inner: self.inner.clone(),
-                reader,
-            },
-        ))
+    /// `batch` as `reader` gets it, with a guard to drop once the reader is
+    /// past it: counting as dropped what the reader missed since its
+    /// previous batch, and spanning the time that covers. `None` if the
+    /// reader is still working through its previous batch: then it misses
+    /// this one.
+    pub fn batch_for(
+        &self,
+        reader: Reader,
+        batch: &ApiTraceBatch,
+    ) -> Option<(ApiTraceBatch, PendingDelivery)> {
+        let (missed, id) = {
+            let mut guard = self.inner.readers.lock().ok()?;
+            let readers = &mut *guard;
+            let state = readers.subscribed.get_mut(&reader)?;
+            if readers.in_flight.contains_key(&reader) {
+                state.miss(batch);
+                return None;
+            }
+            let id = readers.next_delivery;
+            readers.next_delivery += 1;
+            readers.in_flight.insert(reader, id);
+            (std::mem::take(state), id)
+        };
+        // Copied outside the lock: commands wait on it to see whether
+        // they're traced.
+        let mut batch = batch.clone();
+        batch.dropped += missed.records;
+        batch.window_us += missed.window_us;
+        let delivery = PendingDelivery {
+            inner: self.inner.clone(),
+            reader,
+            id,
+        };
+        Some((batch, delivery))
     }
 
-    /// `reader` can't take a batch now, such as while its plugin is still
-    /// loading: it misses `lost` records.
-    pub fn miss(&self, reader: Reader, lost: u64) {
+    /// `reader` can't take `batch` now, such as while its plugin is still
+    /// loading: it misses it.
+    pub fn miss(&self, reader: Reader, batch: &ApiTraceBatch) {
         if let Ok(mut readers) = self.inner.readers.lock() {
-            if let Some(state) = readers.get_mut(&reader) {
-                state.missed += lost;
+            if let Some(state) = readers.subscribed.get_mut(&reader) {
+                state.miss(batch);
             }
         }
     }
@@ -581,7 +624,9 @@ impl ApiTrace {
 
     /// Everything waiting, but the records and events of the `excluded`
     /// readers (theirs from before they subscribed too), or `None` if there
-    /// is nothing to send. Nothing to send keeps the window open, so the next
+    /// is nothing to send. Its `dropped` counts every record the full buffer
+    /// pushed out, whoever made it: around the time a plugin subscribes,
+    /// that can include its own, which it would have been left out of. Nothing to send keeps the window open, so the next
     /// batch's window covers all the time its counts were gathered in.
     pub fn take_batch(&self, excluded: &BTreeSet<PluginId>) -> Option<ApiTraceBatch> {
         self.inner.flush_requested.store(false, Ordering::Relaxed);
@@ -1076,6 +1121,7 @@ mod tests {
         trace.set_subscribed((7, Some(2)), true);
         assert!(trace.excludes(7));
         assert!(!trace.counts_events_of(7));
+        assert!(!trace.excludes(6) && !trace.excludes(8), "only its own");
         trace.set_subscribed((7, Some(1)), false);
         assert!(trace.excludes(7), "still subscribed from client 2");
         trace.set_subscribed((7, Some(2)), false);
@@ -1124,26 +1170,40 @@ mod tests {
         assert_eq!(trace.readers(), vec![(2, Some(3))]);
     }
 
+    fn batch(records: usize, dropped: u64, window_us: u64) -> ApiTraceBatch {
+        ApiTraceBatch {
+            dropped,
+            window_us,
+            records: vec![ApiTraceRecord::default(); records],
+            events: vec![],
+        }
+    }
+
     #[test]
     fn a_reader_behind_misses_batches_without_holding_the_others_back() {
         let trace = ApiTrace::default();
         let (slow, other) = ((1, Some(1)), (2, None));
         trace.set_subscribed(slow, true);
         trace.set_subscribed(other, true);
-        let (missed, slow_delivery) = trace.start_delivery(slow, 10).unwrap();
-        assert_eq!(missed, 0);
+        let (first, slow_delivery) = trace.batch_for(slow, &batch(10, 0, 250)).unwrap();
+        assert_eq!((first.dropped, first.window_us), (0, 250));
         assert!(
-            trace.start_delivery(slow, 5).is_none(),
+            trace.batch_for(slow, &batch(4, 1, 250)).is_none(),
             "still on its previous batch"
         );
         let (_, other_delivery) = trace
-            .start_delivery(other, 5)
+            .batch_for(other, &batch(4, 1, 250))
             .expect("another reader isn't held back");
         drop(other_delivery);
-        assert!(trace.start_delivery(slow, 4).is_none());
+        assert!(trace.batch_for(slow, &batch(4, 0, 300)).is_none());
         drop(slow_delivery);
-        let (missed, _) = trace.start_delivery(slow, 3).unwrap();
-        assert_eq!(missed, 9, "its next batch says what it missed");
+        let (next, _) = trace.batch_for(slow, &batch(3, 0, 250)).unwrap();
+        assert_eq!(next.records.len(), 3);
+        assert_eq!(next.dropped, 9, "its next batch says what it missed");
+        assert_eq!(
+            next.window_us, 800,
+            "and spans the time it missed, so its batches leave no gap"
+        );
     }
 
     #[test]
@@ -1151,10 +1211,50 @@ mod tests {
         let trace = ApiTrace::default();
         let reader = (4, Some(2));
         trace.set_subscribed(reader, true);
-        trace.miss(reader, 7);
-        let (missed, _) = trace.start_delivery(reader, 1).unwrap();
-        assert_eq!(missed, 7);
-        assert!(trace.start_delivery((5, None), 1).is_none(), "not a reader");
+        trace.miss(reader, &batch(6, 1, 250));
+        let (next, _) = trace.batch_for(reader, &batch(1, 0, 250)).unwrap();
+        assert_eq!((next.dropped, next.window_us), (7, 500));
+        assert!(
+            trace.batch_for((5, None), &batch(1, 0, 250)).is_none(),
+            "not a reader"
+        );
+    }
+
+    #[test]
+    fn a_reader_that_subscribes_again_still_waits_for_the_batch_on_its_way() {
+        let trace = ApiTrace::default();
+        let reader = (3, Some(1));
+        trace.set_subscribed(reader, true);
+        let (_, old_delivery) = trace.batch_for(reader, &batch(1, 0, 250)).unwrap();
+        trace.set_subscribed(reader, false);
+        trace.set_subscribed(reader, true);
+        assert!(
+            trace.batch_for(reader, &batch(2, 0, 250)).is_none(),
+            "its old batch is still on its way"
+        );
+        drop(old_delivery);
+        let (next, _) = trace.batch_for(reader, &batch(1, 0, 250)).unwrap();
+        assert_eq!((next.dropped, next.window_us), (2, 500));
+    }
+
+    #[test]
+    fn a_guard_lets_only_its_own_batch_go() {
+        let trace = ApiTrace::default();
+        let reader = (3, Some(1));
+        trace.set_subscribed(reader, true);
+        let (_, delivery) = trace.batch_for(reader, &batch(1, 0, 250)).unwrap();
+        let stale = PendingDelivery {
+            inner: trace.inner.clone(),
+            reader,
+            id: delivery.id.wrapping_sub(1),
+        };
+        drop(stale);
+        assert!(
+            trace.batch_for(reader, &batch(1, 0, 250)).is_none(),
+            "an older guard leaves the batch on its way in flight"
+        );
+        drop(delivery);
+        assert!(trace.batch_for(reader, &batch(1, 0, 250)).is_some());
     }
 
     #[test]
