@@ -215,6 +215,9 @@ impl SessionLayoutMetadata {
             if location_string == "zellij:share" {
                 return true;
             }
+            if location_string == "zellij:devtools" {
+                return true;
+            }
         }
         false
     }

@@ -61,6 +61,7 @@ members = [
     "default-plugins/layout-manager",
     "default-plugins/prompt",
     "default-plugins/context-menu",
+    "default-plugins/devtools",
     "zellij-client",
     "zellij-integration-tests",
     "zellij-server",

@@ -40,6 +40,7 @@ plugins {
     configuration location="zellij:configuration"
     plugin-manager location="zellij:plugin-manager"
     about location="zellij:about"
+    devtools location="zellij:devtools"
     context-menu location="zellij:context-menu"
     prompt location="zellij:prompt"
 }
