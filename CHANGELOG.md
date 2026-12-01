@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: let programs in the macOS app ask for microphone access (https://github.com/zellij-org/zellij/pull/6001)
 * feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
 * fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
+* fix: a tab where a fixed-size pane slid over a collapsed pane being serialized without its panes, or with the fixed-size pane shrunk (https://github.com/zellij-org/zellij/pull/6046)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
