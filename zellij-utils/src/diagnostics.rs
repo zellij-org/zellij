@@ -148,8 +148,9 @@ pub struct DiagnosticsReport {
 /// leaves out the subscribers' own commands.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiTraceBatch {
-    /// Records lost since the previous batch because the server's buffer
-    /// was full.
+    /// Records this reader lost since its previous batch: the server's
+    /// buffer was full, or the reader missed batches while it was still
+    /// working through one or still loading.
     pub dropped: u64,
     /// How long this batch covers, in microseconds: since the previous one,
     /// or since the trace started. For turning `events` into rates.
@@ -184,7 +185,8 @@ pub struct EventCount {
 /// One plugin command, as the server handled it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiTraceRecord {
-    /// Counts up through the session; a gap means records were dropped.
+    /// Counts up through the session. A gap means records were dropped,
+    /// which `dropped` counts, or were a reader's own, left out.
     pub seq: u64,
     /// When the command arrived, in microseconds since the Unix epoch.
     pub unix_time_us: u64,

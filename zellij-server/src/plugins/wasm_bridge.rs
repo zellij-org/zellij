@@ -1355,53 +1355,65 @@ impl WasmBridge {
         identities
     }
     /// Turns the API trace on while some plugin may read it and subscribes
-    /// to it, and off when none does. Subscribers that unloaded or
-    /// unsubscribed since are dropped first.
+    /// to it, and off when none does. Readers that unloaded or unsubscribed
+    /// since are dropped first.
     pub fn refresh_api_trace(&mut self) {
         {
             let plugin_map = self.plugin_map.lock().unwrap();
-            self.api_trace.retain_subscribers(|plugin_id, client_id| {
-                plugin_map.subscribes_to(plugin_id, client_id, EventType::PluginApiTrace)
+            self.api_trace.retain_readers(|reader| {
+                plugin_map.subscribes_to(reader, EventType::PluginApiTrace)
             });
         }
-        let subscribed = !self.api_trace.subscribers().is_empty();
-        if self.api_trace.set_active(subscribed) && subscribed {
+        let reading = !self.api_trace.readers().is_empty();
+        if self.api_trace.set_active(reading) && reading {
             self.api_trace.start_flusher(self.senders.clone());
         }
     }
-    /// Sends the trace records waiting to the trace's subscribers. Recounts
-    /// them first: a subscriber that unloaded (shared plugins unload on an
-    /// executor thread) turns the trace off within one flush.
+    /// Sends the trace records waiting to the trace's readers. Recounts them
+    /// first: a reader that unloaded (shared plugins unload on an executor
+    /// thread) turns the trace off within one flush.
     ///
-    /// A subscriber still working through the previous batch gets no new
-    /// one. Until it catches up, records wait in the trace's bounded buffer,
-    /// which counts what it drops, so a slow subscriber can't pile batches up
-    /// on its executor.
+    /// Every flush empties the trace's buffer. A reader still working through
+    /// its previous batch, or whose plugin is still loading, misses this one,
+    /// and its next batch counts what it missed as dropped: a stalled reader
+    /// holds nobody else back, and nothing piles up for it.
     pub fn flush_api_trace(&mut self, shutdown_sender: Sender<()>) -> Result<()> {
         self.refresh_api_trace();
-        if self.api_trace.deliveries_pending() {
-            return Ok(());
-        }
-        let Some(batch) = self.api_trace.take_batch() else {
+        // One snapshot says both whose records stay out and who gets them.
+        let readers = self.api_trace.readers();
+        let excluded: BTreeSet<PluginId> =
+            readers.iter().map(|(plugin_id, _)| *plugin_id).collect();
+        let Some(batch) = self.api_trace.take_batch(&excluded) else {
             return Ok(());
         };
-        let subscribers = self.api_trace.subscribers();
-        let updates = subscribers
-            .iter()
-            .map(|(plugin_id, client_id)| {
-                (
-                    Some(*plugin_id),
-                    Some(*client_id),
-                    Event::PluginApiTrace(batch.clone()),
-                )
-            })
-            .collect();
+        let lost = batch.records.len() as u64 + batch.dropped;
+        let mut updates = vec![];
+        let mut deliveries = vec![];
+        for reader in readers {
+            let (plugin_id, client_id) = reader;
+            // Its events are cached for when it loads, but a trace batch
+            // isn't: it would be stale by then.
+            if self
+                .cached_events_for_pending_plugins
+                .contains_key(&plugin_id)
+            {
+                self.api_trace.miss(reader, lost);
+                continue;
+            }
+            let Some((missed, delivery)) = self.api_trace.start_delivery(reader, lost) else {
+                continue;
+            };
+            let mut batch = batch.clone();
+            batch.dropped += missed;
+            updates.push((Some(plugin_id), client_id, Event::PluginApiTrace(batch)));
+            deliveries.push((plugin_id, delivery));
+        }
         self.update_plugins(updates, shutdown_sender)?;
         // A plugin's executor runs its jobs in order: when this one runs, the
-        // subscriber is past the batch. Dropped unrun (the plugin unloaded),
-        // it lets the next batch go all the same.
-        for (plugin_id, _client_id) in subscribers {
-            let delivery = self.api_trace.delivery();
+        // reader is past the batch. Dropped unrun (the plugin unloaded, or
+        // its executor is gone), it lets the reader's next batch go all the
+        // same.
+        for (plugin_id, delivery) in deliveries {
             let executor_plugin_id = self.shared_instance_of(plugin_id).unwrap_or(plugin_id);
             self.plugin_executor.execute_for_plugin(
                 executor_plugin_id,
@@ -2049,6 +2061,9 @@ impl WasmBridge {
     }
 
     pub fn cleanup(&mut self) {
+        // The trace's flusher stops on its next tick, even where sending to
+        // this thread no longer fails, as in tests.
+        self.api_trace.set_active(false);
         self.loading_plugins.clear();
         self.plugins_to_unload_once_loaded.clear();
 
@@ -2529,11 +2544,8 @@ impl WasmBridge {
                 .map(|subscriptions| subscriptions.contains(&EventType::PluginApiTrace))
                 .unwrap_or(false);
             if subscribed_to_trace {
-                env.api_trace.set_subscribed(
-                    env.plugin_id,
-                    env.client_id,
-                    env.may_read_diagnostics(),
-                );
+                env.api_trace
+                    .set_subscribed(env.trace_reader(), env.may_read_diagnostics());
                 let _ = self
                     .senders
                     .send_to_plugin(PluginInstruction::ApiTraceSubscriptionsChanged);

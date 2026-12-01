@@ -1,3 +1,4 @@
+use crate::plugins::api_trace::Reader as TraceReader;
 use crate::plugins::linear_memory::{
     LinearMemoryGauge, LinearMemoryGauges, PluginLinearMemory, StoreRole, TrackedStoreLimits,
 };
@@ -340,23 +341,20 @@ impl PluginMap {
         self.linear_memory.by_plugin()
     }
     /// Whether this plugin instance is loaded and subscribes to
-    /// `event_type`. A shared plugin's instance answers for every client.
-    /// Takes no plugin's lock, only its subscriptions'.
-    pub fn subscribes_to(
-        &self,
-        plugin_id: PluginId,
-        client_id: ClientId,
-        event_type: EventType,
-    ) -> bool {
-        self.plugin_assets
-            .get(&(plugin_id, client_id))
-            .or_else(|| self.shared_assets.get(&plugin_id))
-            .is_some_and(|(_, subscriptions, _)| {
-                subscriptions
-                    .lock()
-                    .map(|subscriptions| subscriptions.contains(&event_type))
-                    .unwrap_or(false)
-            })
+    /// `event_type`: a shared plugin's instance (no client), or a plugin's
+    /// instance for one client. Takes no plugin's lock, only its
+    /// subscriptions'.
+    pub fn subscribes_to(&self, instance: TraceReader, event_type: EventType) -> bool {
+        let assets = match instance {
+            (plugin_id, None) => self.shared_assets.get(&plugin_id),
+            (plugin_id, Some(client_id)) => self.plugin_assets.get(&(plugin_id, client_id)),
+        };
+        assets.is_some_and(|(_, subscriptions, _)| {
+            subscriptions
+                .lock()
+                .map(|subscriptions| subscriptions.contains(&event_type))
+                .unwrap_or(false)
+        })
     }
     pub fn list_plugins(&self) -> BTreeMap<PluginId, RunPlugin> {
         let mut plugin_ids_to_cmds: BTreeMap<u32, RunPlugin> = BTreeMap::new();
@@ -401,6 +399,9 @@ pub struct PluginEnv {
     pub pending_popup_size: Option<(usize, usize)>,
     pub store_limits: TrackedStoreLimits,
     pub shared: Option<SharedEnv>,
+    /// A worker's environment: it shares its plugin's id and client, but
+    /// receives no events.
+    pub is_worker: bool,
     /// The session's plugin API trace, shared by every plugin.
     pub api_trace: super::api_trace::ApiTrace,
 }
@@ -522,6 +523,13 @@ impl PluginEnv {
 
     pub fn set_permissions(&mut self, permissions: HashSet<PermissionType>) {
         self.permissions.lock().unwrap().replace(permissions);
+    }
+
+    /// This instance as a reader of the API trace: a shared plugin's one
+    /// instance reads for every client.
+    pub fn trace_reader(&self) -> TraceReader {
+        let client_id = self.shared.is_none().then_some(self.client_id);
+        (self.plugin_id, client_id)
     }
 
     /// Whether the plugin may read diagnostics and the API trace: it was

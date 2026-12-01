@@ -1683,8 +1683,11 @@ fn subscribe(env: &PluginEnv, event_list: HashSet<EventType>) -> Result<()> {
         // Subscribing turns the trace on if the plugin may read it. Without
         // the permission, it neither turns the trace on nor drops out of it;
         // a later grant counts it in.
-        env.api_trace
-            .set_subscribed(env.plugin_id, env.client_id, env.may_read_diagnostics());
+        // A worker receives no events: its subscriptions aren't its plugin's.
+        if !env.is_worker {
+            env.api_trace
+                .set_subscribed(env.trace_reader(), env.may_read_diagnostics());
+        }
         let _ = env
             .senders
             .send_to_plugin(PluginInstruction::ApiTraceSubscriptionsChanged);
@@ -1763,8 +1766,9 @@ fn unsubscribe(env: &PluginEnv, event_list: HashSet<EventType>) -> Result<()> {
             || subscriptions.contains(&EventType::FolderSessionsUpdate)
     };
     if event_list.contains(&EventType::PluginApiTrace) {
-        env.api_trace
-            .set_subscribed(env.plugin_id, env.client_id, false);
+        if !env.is_worker {
+            env.api_trace.set_subscribed(env.trace_reader(), false);
+        }
         let _ = env
             .senders
             .send_to_plugin(PluginInstruction::ApiTraceSubscriptionsChanged);

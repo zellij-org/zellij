@@ -336,6 +336,7 @@ impl<'a> PluginLoader<'a> {
             store_limits: TrackedStoreLimits::new(create_optimized_store_limits()),
             shared: None,
             api_trace: self.api_trace.clone(),
+            is_worker: false,
         };
         let mut store = Store::new(&self.engine, plugin_env);
 
@@ -450,6 +451,7 @@ impl<'a> PluginLoader<'a> {
             store_limits: TrackedStoreLimits::new(create_optimized_store_limits()),
             shared: None,
             api_trace: self.api_trace.clone(),
+            is_worker: true,
         };
         let mut store = Store::new(&self.engine, plugin_env);
 

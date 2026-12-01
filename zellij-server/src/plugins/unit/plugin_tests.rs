@@ -14629,6 +14629,7 @@ fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
         ),
         shared: None,
         api_trace: Default::default(),
+        is_worker: false,
     }
 }
 
