@@ -4,12 +4,17 @@
 //! Counters cover the lifetime of whatever they describe and are never reset
 //! when read, so several consumers can poll independently and compute rates
 //! from the difference between two reports.
+//!
+//! In JSON (`zellij action dump-diagnostics --json`), names are snake_case
+//! and pane ids read `terminal_1`, as in `zellij events` and on the command
+//! line.
 
 use crate::data::{ClientId, PaneId};
 use serde::{Deserialize, Serialize};
 
 /// A part of the diagnostics report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DiagnosticsSection {
     /// Per-pane grid and scrollback state.
     Panes,
@@ -46,7 +51,8 @@ impl DiagnosticsSection {
         !matches!(self, DiagnosticsSection::Unknown(_))
     }
 
-    /// The name used on the command line and in text output: `panes`.
+    /// The name used on the command line, in text output and in JSON:
+    /// `panes`, `plugin_errors`.
     pub fn name(self) -> String {
         match self {
             DiagnosticsSection::Panes => "panes".to_string(),
@@ -54,17 +60,18 @@ impl DiagnosticsSection {
             DiagnosticsSection::Plugins => "plugins".to_string(),
             DiagnosticsSection::Queues => "queues".to_string(),
             DiagnosticsSection::Clients => "clients".to_string(),
-            DiagnosticsSection::PluginErrors => "plugin-errors".to_string(),
+            DiagnosticsSection::PluginErrors => "plugin_errors".to_string(),
             DiagnosticsSection::Unknown(number) => format!("section {number}"),
         }
     }
 
-    /// A known section by its `name`, ignoring case.
+    /// A known section by its `name`, ignoring case and taking `-` for `_`.
     pub fn from_name(name: &str) -> Option<Self> {
+        let name = name.trim().replace('-', "_");
         DiagnosticsSection::ALL
             .iter()
             .copied()
-            .find(|section| section.name().eq_ignore_ascii_case(name.trim()))
+            .find(|section| section.name().eq_ignore_ascii_case(&name))
     }
 }
 
@@ -202,6 +209,7 @@ pub struct ApiTraceRecord {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ApiCommandOutcome {
     #[default]
     Ok,
@@ -215,6 +223,7 @@ pub enum ApiCommandOutcome {
 
 /// What went wrong.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PluginErrorKind {
     /// The command ran and failed.
     #[default]
@@ -326,6 +335,7 @@ pub struct PluginDiagnostics {
 
 /// What a client is, pieced together from how it connected.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ClientKind {
     /// A terminal running `zellij attach`.
     #[default]
@@ -397,6 +407,7 @@ pub struct ExecutorThreadDiagnostics {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaneDiagnostics {
+    #[serde(with = "crate::session_events::pane_id_string")]
     pub pane_id: PaneId,
     /// The position of the pane's tab, as in `PaneManifest`.
     pub tab_position: usize,
@@ -480,8 +491,50 @@ mod tests {
             DiagnosticsSection::from_name(" Memory "),
             Some(DiagnosticsSection::Memory)
         );
+        assert_eq!(
+            DiagnosticsSection::from_name("plugin-errors"),
+            Some(DiagnosticsSection::PluginErrors)
+        );
         assert_eq!(DiagnosticsSection::from_name("threads"), None);
         assert_eq!(DiagnosticsSection::Unknown(9).name(), "section 9");
+    }
+
+    #[test]
+    fn json_uses_the_command_line_names() {
+        for section in DiagnosticsSection::ALL {
+            assert_eq!(serde_json::to_value(section).unwrap(), section.name());
+        }
+        assert_eq!(
+            serde_json::to_value(ClientKind::DesktopWindow).unwrap(),
+            "desktop_window"
+        );
+        assert_eq!(
+            serde_json::to_value(PluginErrorKind::LoadFailed).unwrap(),
+            "load_failed"
+        );
+        let unknown = DiagnosticsSection::Unknown(9);
+        let json = serde_json::to_value(unknown).unwrap();
+        assert_eq!(json, serde_json::json!({ "unknown": 9 }));
+        assert_eq!(
+            serde_json::from_value::<DiagnosticsSection>(json).unwrap(),
+            unknown
+        );
+    }
+
+    #[test]
+    fn json_writes_pane_ids_as_the_cli_does() {
+        let pane = PaneDiagnostics {
+            pane_id: PaneId::Plugin(2),
+            tab_position: 0,
+            grid_count: 1,
+            grid: None,
+        };
+        let json = serde_json::to_value(&pane).unwrap();
+        assert_eq!(json["pane_id"], "plugin_2");
+        assert_eq!(
+            serde_json::from_value::<PaneDiagnostics>(json).unwrap(),
+            pane
+        );
     }
 
     #[test]

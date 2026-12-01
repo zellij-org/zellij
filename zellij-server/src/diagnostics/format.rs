@@ -1,10 +1,13 @@
 //! Output of `zellij action dump-diagnostics`: a text summary, or the whole
 //! report as JSON.
+//!
+//! The text is the compact output, for people and for agents. Tables split
+//! on runs of two or more spaces: cells never hold two spaces in a row, and
+//! an empty cell reads `-`.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zellij_utils::consts::VERSION;
-use zellij_utils::data::PaneId;
 use zellij_utils::diagnostics::{
     ClientKind, DiagnosticsReport, DiagnosticsSection, PluginErrorKind,
 };
@@ -62,7 +65,7 @@ fn panes(report: &DiagnosticsReport, lines: &mut Vec<String>) {
         .panes
         .iter()
         .map(|pane| {
-            let id = pane_label(pane.pane_id);
+            let id = pane.pane_id.to_string();
             let tab = pane.tab_position.to_string();
             let grids = pane.grid_count.to_string();
             match &pane.grid {
@@ -103,7 +106,7 @@ fn panes(report: &DiagnosticsReport, lines: &mut Vec<String>) {
             "SIZE",
             "DISCARDED",
             "GRIDS",
-            "",
+            "NOTES",
         ],
         rows,
     );
@@ -150,7 +153,7 @@ fn memory(report: &DiagnosticsReport, lines: &mut Vec<String>) {
         ],
     ];
     for row in rows {
-        lines.push(format!("  {:<18} {}", row[0], row[1]));
+        lines.push(format!("  {:<17}  {}", row[0], row[1]));
     }
 }
 
@@ -229,7 +232,7 @@ fn queues(report: &DiagnosticsReport, lines: &mut Vec<String>) {
                 queue
                     .capacity
                     .map(|capacity| capacity.to_string())
-                    .unwrap_or_default(),
+                    .unwrap_or_else(|| "unbounded".to_string()),
             ]
         })
         .collect();
@@ -273,7 +276,7 @@ fn clients(report: &DiagnosticsReport, lines: &mut Vec<String>) {
             "BACKLOG",
             "LAST FRAME ACK",
             "WAITING FOR ACK",
-            "",
+            "NOTES",
         ],
         rows,
     );
@@ -305,16 +308,16 @@ fn plugin_errors(report: &DiagnosticsReport, lines: &mut Vec<String>) {
                     local_time(record.unix_time_ms),
                     error_kind_name(record.kind),
                     what,
-                    if record.repeats > 1 {
-                        format!("x{}", record.repeats)
-                    } else {
-                        String::new()
-                    },
+                    record.repeats.max(1).to_string(),
                     record.message.clone(),
                 ]
             })
             .collect();
-        table(lines, &["TIME", "KIND", "COMMAND", "", "MESSAGE"], rows);
+        table(
+            lines,
+            &["TIME", "KIND", "COMMAND", "COUNT", "MESSAGE"],
+            rows,
+        );
     }
 }
 
@@ -341,8 +344,13 @@ fn local_time(unix_time_ms: u64) -> String {
         .unwrap_or_else(|| unix_time_ms.to_string())
 }
 
-/// Left-aligned columns, two spaces apart, indented by two.
+/// Left-aligned columns, two spaces apart, indented by two. Whitespace inside
+/// a cell shrinks to single spaces, and an empty cell reads `-`.
 fn table(lines: &mut Vec<String>, header: &[&str], rows: Vec<Vec<String>>) {
+    let rows: Vec<Vec<String>> = rows
+        .into_iter()
+        .map(|row| row.iter().map(|cell| table_cell(cell)).collect())
+        .collect();
     let mut widths: Vec<usize> = header.iter().map(|cell| cell.chars().count()).collect();
     for row in &rows {
         for (width, cell) in widths.iter_mut().zip(row) {
@@ -363,10 +371,12 @@ fn table(lines: &mut Vec<String>, header: &[&str], rows: Vec<Vec<String>>) {
     }
 }
 
-fn pane_label(pane_id: PaneId) -> String {
-    match pane_id {
-        PaneId::Terminal(id) => format!("terminal_{id}"),
-        PaneId::Plugin(id) => format!("plugin_{id}"),
+fn table_cell(cell: &str) -> String {
+    let words: Vec<&str> = cell.split_whitespace().collect();
+    if words.is_empty() {
+        "-".to_string()
+    } else {
+        words.join(" ")
     }
 }
 
@@ -410,6 +420,7 @@ fn duration(us: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use zellij_utils::data::PaneId;
     use zellij_utils::diagnostics::{
         ClientDiagnostics, GridDiagnostics, MemoryDiagnostics, PaneDiagnostics, PluginDiagnostics,
         PluginErrorLog, PluginErrorRecord, QueueDiagnostics,
@@ -512,13 +523,51 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("denied  OpenFile (needs OpenFiles)  x3  not granted"),
+            text.contains("denied  OpenFile (needs OpenFiles)  3      not granted"),
             "{text}"
         );
         assert!(
             text.lines().all(|line| line == line.trim_end()),
             "no trailing spaces"
         );
+    }
+
+    /// Every table's rows split into as many cells as its header, on runs of
+    /// two or more spaces.
+    #[test]
+    fn tables_split_on_runs_of_spaces() {
+        let mut report = sample();
+        report.plugins[0].location = "file:/my  plugins/tab\tbar.wasm".to_string();
+        let text = as_text(&report).join("\n");
+        let split = |line: &str| -> Vec<String> {
+            line.trim()
+                .split("  ")
+                .map(str::trim)
+                .filter(|cell| !cell.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let is_header = |line: &str| {
+            line.starts_with("  ")
+                && line.chars().any(|c| c.is_ascii_uppercase())
+                && !line.chars().any(|c| c.is_ascii_lowercase())
+        };
+        let mut lines = text.lines().peekable();
+        let mut tables = 0;
+        while let Some(line) = lines.next() {
+            if !is_header(line) {
+                continue;
+            }
+            tables += 1;
+            let columns = split(line).len();
+            while let Some(row) = lines.next_if(|row| row.starts_with("  ")) {
+                assert_eq!(split(row).len(), columns, "{row:?} under {line:?}");
+            }
+        }
+        // Panes, Plugins, Queues, Clients and one plugin's errors.
+        assert_eq!(tables, 5, "{text}");
+        assert!(text.contains("file:/my plugins/tab bar.wasm"), "{text}");
+        assert!(text.contains("plugin_5    0    -"), "{text}");
     }
 
     #[test]

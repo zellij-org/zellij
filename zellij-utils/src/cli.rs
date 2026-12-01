@@ -2152,14 +2152,16 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         popup_outside_click: Option<crate::data::OutsideClick>,
     },
     ListClients,
-    /// Report the session's diagnostics: scrollback and memory, plugins,
-    /// queues and clients
+    /// Report the session's diagnostics: panes and scrollback, memory,
+    /// plugins, queues, clients and plugin errors
     ///
-    /// Returns: A text summary, or the full report as JSON, to stdout.
-    /// Attach `--json` output to bug reports.
+    /// Returns: A text summary, or the full report as JSON, to stdout. The
+    /// text is the compact one: columns are two or more spaces apart, and `-`
+    /// marks an empty cell. JSON has exact numbers; attach it to bug reports.
     DumpDiagnostics {
         /// Only these sections, comma-separated: panes, memory, plugins,
-        /// queues, clients. All of them by default
+        /// queues, clients, plugin_errors. All of them by default. Ask only
+        /// for what you need to keep the output short
         #[clap(
             long,
             value_delimiter = ',',
@@ -2515,6 +2517,32 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("expected one of: panes, memory"), "{error}");
+        match parse_dump_diagnostics(&["--sections", "plugin_errors,plugin-errors"]).unwrap() {
+            CliAction::DumpDiagnostics { sections, .. } => assert_eq!(
+                sections,
+                vec![DiagnosticsSection::PluginErrors; 2],
+                "snake_case, as in JSON, or with dashes"
+            ),
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn dump_diagnostics_help_names_every_section() {
+        use crate::diagnostics::DiagnosticsSection;
+        use clap::CommandFactory;
+        let help = on_large_stack(|| {
+            let mut command = CliArgs::command();
+            command
+                .find_subcommand_mut("action")
+                .and_then(|action| action.find_subcommand_mut("dump-diagnostics"))
+                .expect("zellij action dump-diagnostics")
+                .render_long_help()
+                .to_string()
+        });
+        for section in DiagnosticsSection::ALL {
+            assert!(help.contains(&section.name()), "{section:?} in {help}");
+        }
     }
 
     #[test]
