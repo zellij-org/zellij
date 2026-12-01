@@ -196,7 +196,9 @@ pub struct ApiTraceRecord {
     pub outcome: ApiCommandOutcome,
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
-    /// For a failure, what went wrong, on one line.
+    /// For a failure, what went wrong, on one line. Quoted text and words
+    /// that look like paths or URLs are left out: handlers write the
+    /// command's arguments there.
     pub message: Option<String>,
     /// How long the server took to handle the command. Work it handed to
     /// other threads isn't included.
@@ -255,6 +257,9 @@ pub struct PluginErrorRecord {
     pub command: Option<String>,
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
+    /// What went wrong, on one line. For a crash, the plugin's own panic
+    /// message; otherwise quoted text and words that look like paths or URLs
+    /// are left out, as in the API trace.
     pub message: String,
     /// How many times in a row this same error happened.
     pub repeats: u32,

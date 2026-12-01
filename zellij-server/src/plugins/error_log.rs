@@ -24,6 +24,9 @@ pub const PLUGIN_ERROR_LOG_SIZE: usize = 64;
 /// this soon after another is the same one.
 const SAME_CRASH_WINDOW_MS: u64 = 1_000;
 
+/// The longest message kept, in characters.
+const MESSAGE_MAX_CHARS: usize = 300;
+
 #[derive(Debug, Default)]
 struct Log {
     total: u64,
@@ -92,10 +95,108 @@ pub fn report(
         kind,
         command: command.map(|command| format!("{command:?}")),
         permission: permission.map(|permission| permission.to_string()),
-        message: condensed_panic(&message).unwrap_or_else(|| one_line(&message)),
+        message: match kind {
+            PluginErrorKind::Crashed => crash_message(&message),
+            _ => redacted_message(&message),
+        },
         repeats: 1,
     };
     let _ = senders.send_to_plugin(PluginInstruction::RecordPluginError(plugin_id, record));
+}
+
+/// A crash's message as the plugin wrote it: it's the plugin's own, and
+/// what its author needs. On one line, without control characters, and cut
+/// to `MESSAGE_MAX_CHARS`.
+fn crash_message(message: &str) -> String {
+    let condensed = condensed_panic(message).unwrap_or_else(|| one_line(message));
+    capped(&printable(&condensed))
+}
+
+/// A command's or a load's error message, fit for anyone who may read
+/// diagnostics. Command handlers write the plugin's arguments, paths and URLs
+/// into their messages, quoted or not: quoted text becomes `…`, and so do
+/// words that look like paths or URLs. The message is also put on one line,
+/// without control characters, and cut to `MESSAGE_MAX_CHARS`.
+pub(crate) fn redacted_message(message: &str) -> String {
+    let unquoted = without_quoted_text(&printable(&one_line(message)));
+    let words: Vec<String> = unquoted.split(' ').map(redacted_word).collect();
+    capped(&words.join(" "))
+}
+
+/// Control characters, such as terminal escapes, become spaces.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+/// Text between quotes becomes `…`, unless it's a single character, like the
+/// `'/'` a session name can't hold. A quote counts only at a word's edge, so
+/// the apostrophe in "isn't" opens nothing; an unclosed quote hides the rest.
+fn without_quoted_text(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let opens = (c == '\'' || c == '"') && (i == 0 || !chars[i - 1].is_alphanumeric());
+        if !opens {
+            out.push(c);
+            i += 1;
+            continue;
+        }
+        let close = (i + 1..chars.len()).find(|&j| {
+            chars[j] == c && chars.get(j + 1).is_none_or(|next| !next.is_alphanumeric())
+        });
+        match close {
+            Some(j) if j - i <= 2 => out.extend(&chars[i..=j]),
+            Some(_) => out.extend([c, '…', c]),
+            None => {
+                out.extend([c, '…']);
+                break;
+            },
+        }
+        i = close.map_or(chars.len(), |j| j + 1);
+    }
+    out
+}
+
+/// A word that looks like a path or a URL becomes `…`, keeping the
+/// punctuation around it.
+fn redacted_word(word: &str) -> String {
+    let core = word.trim_matches(|c: char| {
+        matches!(
+            c,
+            '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | ',' | ';' | ':' | '.'
+        )
+    });
+    if core.is_empty() || !looks_like_path_or_url(core) {
+        return word.to_string();
+    }
+    let start = word.find(core).unwrap_or(0);
+    format!("{}…{}", &word[..start], &word[start + core.len()..])
+}
+
+/// A URL, a Windows or home path, or anything with two separators. One
+/// separator isn't enough: `/host` names the plugin's filesystem.
+fn looks_like_path_or_url(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'\\' | b'/');
+    let separators = word.chars().filter(|c| matches!(c, '/' | '\\')).count();
+    word.contains("://") || drive || word.starts_with('~') || separators >= 2
+}
+
+fn capped(text: &str) -> String {
+    let text = text.trim();
+    if text.chars().count() <= MESSAGE_MAX_CHARS {
+        return text.to_string();
+    }
+    let mut out: String = text.chars().take(MESSAGE_MAX_CHARS).collect();
+    out.push('…');
+    out
 }
 
 /// zellij-tile reports a panic as its message followed by the pretty-printed
@@ -228,6 +329,59 @@ mod tests {
             Some(r"devtools-chaos: panic mode (at fixtures\chaos\src\main.rs:102:28)")
         );
         assert_eq!(condensed_panic("Failed to apply event to plugin 8"), None);
+    }
+
+    #[test]
+    fn command_messages_lose_arguments_paths_and_urls() {
+        let cases = [
+            (
+                "This plugin isn't allow to run command in host side, skip running this command: 'curl -u me:secret https://example.com/private'.",
+                "This plugin isn't allow to run command in host side, skip running this command: '…'.",
+            ),
+            (
+                "Failed to read folder /home/me/projects/secret: No such file or directory (os error 2)",
+                "Failed to read folder …: No such file or directory (os error 2)",
+            ),
+            (
+                "Can only scan files in the /host filesystem, found: /etc/passwd",
+                "Can only scan files in the /host filesystem, found: …",
+            ),
+            (
+                "failed to download https://me:token@example.com/p.wasm?key=1",
+                "failed to download …",
+            ),
+            (
+                r"Failed to read folder C:\Users\me\notes: access denied",
+                "Failed to read folder …: access denied",
+            ),
+            (
+                r#"Failed to canonicalize path "/a/b" when scanning folder: Os { code: 2, kind: NotFound, message: "No such file" }"#,
+                r#"Failed to canonicalize path "…" when scanning folder: Os { code: 2, kind: NotFound, message: "…" }"#,
+            ),
+            (
+                "Session names cannot contain '/'",
+                "Session names cannot contain '/'",
+            ),
+        ];
+        for (message, expected) in cases {
+            assert_eq!(redacted_message(message), expected, "{message}");
+        }
+    }
+
+    #[test]
+    fn messages_lose_control_characters_and_are_capped() {
+        let escapes = redacted_message("\u{1b}]52;c;aGk=\u{7} boom\u{1b}[2J");
+        assert!(!escapes.chars().any(char::is_control), "{escapes:?}");
+        assert!(escapes.contains("boom"), "{escapes:?}");
+        let long = redacted_message(&"x".repeat(5_000));
+        assert_eq!(long.chars().count(), MESSAGE_MAX_CHARS + 1);
+        assert!(long.ends_with('…'));
+    }
+
+    #[test]
+    fn a_crash_keeps_the_plugin_s_own_words() {
+        let message = crash_message("bad value 'secret' at /a/b/c\u{1b}[2J");
+        assert_eq!(message, "bad value 'secret' at /a/b/c [2J");
     }
 
     #[test]

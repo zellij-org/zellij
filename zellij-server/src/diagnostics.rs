@@ -15,6 +15,7 @@ use zellij_utils::diagnostics::{
     ClientDiagnostics, ClientKind, DiagnosticsReport, ExecutorThreadDiagnostics, MemoryDiagnostics,
     PaneDiagnostics, PluginDiagnostics, QueueDiagnostics,
 };
+use zellij_utils::input::layout::RunPluginLocation;
 
 use crate::panes::cluster_table;
 use crate::panes::kitty_graphics::KittyImageStore;
@@ -196,6 +197,25 @@ fn queue(name: String, depth: usize, capacity: Option<usize>) -> QueueDiagnostic
     }
 }
 
+/// A plugin's location as a report shows it. A remote URL loses its user,
+/// password, query and fragment, which can hold credentials: reports end up
+/// in bug reports.
+pub(crate) fn location_for_report(location: &RunPluginLocation) -> String {
+    match location {
+        RunPluginLocation::Remote(url) => match url::Url::parse(url) {
+            Ok(mut url) => {
+                let _ = url.set_username("");
+                let _ = url.set_password(None);
+                url.set_query(None);
+                url.set_fragment(None);
+                url.to_string()
+            },
+            Err(_) => "(unreadable URL)".to_string(),
+        },
+        location => location.display(),
+    }
+}
+
 /// Who a plugin is, for its row in the Plugins section.
 pub(crate) struct PluginIdentity {
     pub location: String,
@@ -252,6 +272,19 @@ pub(crate) fn process_rss_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_remote_location_loses_what_can_hold_credentials() {
+        let remote = RunPluginLocation::Remote(
+            "https://me:secret@example.com/plugins/p.wasm?token=1#top".to_string(),
+        );
+        assert_eq!(
+            location_for_report(&remote),
+            "https://example.com/plugins/p.wasm"
+        );
+        let local = RunPluginLocation::File(std::path::PathBuf::from("/plugins/p.wasm"));
+        assert_eq!(location_for_report(&local), local.display());
+    }
 
     #[test]
     fn plugin_rows_join_identity_memory_and_executor_thread() {

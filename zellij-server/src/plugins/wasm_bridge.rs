@@ -1334,7 +1334,7 @@ impl WasmBridge {
             .filter(|(plugin_id, _)| !self.shared_slot_owner.contains_key(plugin_id))
             .map(|(plugin_id, run_plugin)| {
                 let identity = crate::diagnostics::PluginIdentity {
-                    location: run_plugin.location.display(),
+                    location: crate::diagnostics::location_for_report(&run_plugin.location),
                     shared_slots: None,
                 };
                 (plugin_id, identity)
@@ -1342,7 +1342,9 @@ impl WasmBridge {
             .collect();
         for (instance_id, info) in &self.shared_instances {
             let identity = crate::diagnostics::PluginIdentity {
-                location: info.loading_context.plugin_config.location.display(),
+                location: crate::diagnostics::location_for_report(
+                    &info.loading_context.plugin_config.location,
+                ),
                 shared_slots: Some(info.slots.iter().copied().collect()),
             };
             identities.insert(*instance_id, identity);

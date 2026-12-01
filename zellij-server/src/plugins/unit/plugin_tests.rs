@@ -10127,6 +10127,10 @@ fn exec_cmd_error_record(
         !record.message.contains("failed to run plugin command"),
         "the chokepoint's own error isn't the handler's: {record:?}"
     );
+    assert!(
+        !record.message.contains("zellij-fixture-no-such-program"),
+        "the message shows the command line: {record:?}"
+    );
     record
 }
 

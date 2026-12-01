@@ -292,7 +292,7 @@ fn plugin_errors(report: &DiagnosticsReport, lines: &mut Vec<String>) {
         lines.push(format!(
             "  plugin {} ({}): {} since it loaded, latest {} below",
             log.plugin_id,
-            log.location,
+            printable(&log.location),
             log.total,
             log.records.len()
         ));
@@ -372,12 +372,22 @@ fn table(lines: &mut Vec<String>, header: &[&str], rows: Vec<Vec<String>>) {
 }
 
 fn table_cell(cell: &str) -> String {
-    let words: Vec<&str> = cell.split_whitespace().collect();
+    let printable = printable(cell);
+    let words: Vec<&str> = printable.split_whitespace().collect();
     if words.is_empty() {
         "-".to_string()
     } else {
         words.join(" ")
     }
+}
+
+/// Text from plugins, such as their locations, without control characters:
+/// printed as is, an escape sequence would act on the terminal showing the
+/// report.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 fn kind_name(kind: ClientKind) -> String {
@@ -578,6 +588,19 @@ mod tests {
         assert!(value["unix_time_ms"].as_u64().unwrap() > 0);
         let report: DiagnosticsReport = serde_json::from_value(value["report"].clone()).unwrap();
         assert_eq!(report, sample());
+    }
+
+    #[test]
+    fn plugin_text_can_t_reach_the_terminal() {
+        let mut report = sample();
+        report.plugin_errors[0].location = "file:/p\u{1b}]0;owned\u{7}.wasm".to_string();
+        report.plugin_errors[0].records[0].message = "boom\u{1b}[2J".to_string();
+        report.plugins[0].location = "zellij:\u{1b}[31mred".to_string();
+        let text = as_text(&report).join("\n");
+        assert!(
+            !text.chars().any(|c| c.is_control() && c != '\n'),
+            "{text:?}"
+        );
     }
 
     #[test]

@@ -258,14 +258,25 @@ fn file_name(path: &Path) -> String {
     }
 }
 
-/// A plugin URL by its name: `zellij:tab-bar` stays, a file or URL keeps
-/// its last part.
+/// A plugin URL by its name and no more: `zellij:tab-bar` and an alias
+/// stay, a file keeps its name, and a remote plugin its host (never its
+/// user, path or query).
 fn plugin_name(url: &str) -> String {
-    if url.starts_with("zellij:") {
-        return url.to_string();
+    if let Some(tag) = url.strip_prefix("zellij:") {
+        let tag: String = tag
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            .collect();
+        return format!("zellij:{tag}");
     }
     let path = url.split(['?', '#']).next().unwrap_or(url);
-    file_name(Path::new(path.strip_prefix("file:").unwrap_or(path)))
+    if let Some(path) = path.strip_prefix("file:") {
+        return file_name(Path::new(path));
+    }
+    if url.contains("://") {
+        return host(url);
+    }
+    file_name(Path::new(path))
 }
 
 fn byte_count(n: usize) -> String {
@@ -434,7 +445,10 @@ impl ApiTrace {
             command: command.map(|command| format!("{command:?}")),
             outcome: outcome.outcome,
             permission: outcome.permission.map(|permission| permission.to_string()),
-            message: outcome.message,
+            // Handlers write a command's arguments into their messages.
+            message: outcome
+                .message
+                .map(|message| super::error_log::redacted_message(&message)),
             duration_us,
             summary: outcome.summary,
         };
@@ -669,6 +683,18 @@ mod tests {
             summarize(&message).as_deref(),
             Some("to notes.wasm · save · 25 bytes")
         );
+        for (url, name) in [
+            ("https://me:secret@example.com", "example.com"),
+            (
+                "https://example.com/private/team/plugin.wasm?token=1",
+                "example.com",
+            ),
+            ("zellij:tab-bar?anything=else", "zellij:tab-bar"),
+            ("file:///home/me/plugins/notes.wasm", "notes.wasm"),
+            ("session-manager", "session-manager"),
+        ] {
+            assert_eq!(plugin_name(url), name, "{url}");
+        }
         let to_worker = PluginCommand::PostMessageTo(PluginMessage {
             name: "index".to_string(),
             payload: "secret".to_string(),
@@ -764,6 +790,31 @@ mod tests {
             "times come from the same clock"
         );
         assert!(trace.take_batch().is_none(), "a batch empties the buffer");
+    }
+
+    #[test]
+    fn a_failure_message_loses_the_command_s_arguments() {
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        trace.record(
+            &ThreadSenders::default(),
+            1,
+            Some(CommandType::Subscribe),
+            CommandOutcome {
+                outcome: ApiCommandOutcome::Failed,
+                permission: None,
+                message: Some(
+                    "skip running this command: 'curl -u me:secret https://x.y/z'.".to_string(),
+                ),
+                summary: None,
+            },
+            Instant::now(),
+        );
+        let batch = trace.take_batch().unwrap();
+        assert_eq!(
+            batch.records[0].message.as_deref(),
+            Some("skip running this command: '…'.")
+        );
     }
 
     #[test]
