@@ -43,6 +43,12 @@ const SUBSCRIPTIONS: [EventType; 8] = [
 /// are polled on this timer.
 const POLL_SECS: f64 = 2.0;
 
+/// A trace batch arrives every 250 ms, and redrawing the live views for each
+/// one cost more than recording the trace. A new batch redraws them only this
+/// long after the last redraw; one held back shows at the next redraw, which
+/// the diagnostics report brings every `POLL_SECS` at the latest.
+const TRACE_REDRAW_MS: u64 = 1_000;
+
 /// A table that takes the cursor keys.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TableId {
@@ -140,6 +146,8 @@ struct DevTools {
     /// Subscribed to `PluginApiTrace`: only while the Trace or Summary view
     /// is open.
     trace_subscribed: bool,
+    /// When the last render ran, in milliseconds since the Unix epoch.
+    rendered_at_ms: u64,
 }
 
 register_plugin!(DevTools);
@@ -192,7 +200,7 @@ impl ZellijPlugin for DevTools {
             Event::PluginApiTrace(batch) => {
                 self.load.push(&batch);
                 self.trace.push(batch);
-                self.watches_trace()
+                self.watches_trace() && trace_redraw_due(now_ms(), self.rendered_at_ms)
             },
             Event::Key(key) => self.handle_key(key),
             Event::Mouse(mouse) => self.handle_mouse(mouse),
@@ -201,6 +209,7 @@ impl ZellijPlugin for DevTools {
     }
 
     fn render(&mut self, rows: usize, cols: usize) {
+        self.rendered_at_ms = now_ms();
         match self.permission {
             None => return ui::message("Waiting for permission to read session state…", cols),
             Some(PermissionStatus::Denied) => {
@@ -840,6 +849,11 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// Whether a trace batch arriving at `now_ms` should redraw the live views.
+fn trace_redraw_due(now_ms: u64, rendered_at_ms: u64) -> bool {
+    now_ms.saturating_sub(rendered_at_ms) >= TRACE_REDRAW_MS
+}
+
 /// Tables shown one under another are one list to the cursor: moving past
 /// the end of one goes on in the next one with rows. `focus` is the table
 /// with the cursor.
@@ -940,5 +954,16 @@ mod tests {
         }
         let plugins = report(sections_for(Tab::Plugins), &[]);
         assert!(report_for(Some(&plugins), Tab::Overview).is_none());
+    }
+
+    #[test]
+    fn trace_batches_redraw_at_most_once_a_second() {
+        assert!(!trace_redraw_due(10_250, 10_000));
+        assert!(!trace_redraw_due(10_999, 10_000));
+        assert!(trace_redraw_due(11_000, 10_000));
+        assert!(
+            !trace_redraw_due(9_000, 10_000),
+            "after the clock goes back, the next redraw resets it"
+        );
     }
 }
