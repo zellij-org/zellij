@@ -12294,14 +12294,22 @@ pub(crate) fn screen_thread_main(
                     unsupported_sections: request.unsupported_sections(),
                     ..Default::default()
                 };
-                if request.includes(DiagnosticsSection::Panes) {
-                    report.panes = diagnostics::collect_panes(screen.get_tabs().values());
-                }
-                if request.includes(DiagnosticsSection::Memory) {
+                // One walk over every pane's scrollback serves both sections.
+                let wants_panes = request.includes(DiagnosticsSection::Panes);
+                let wants_memory = request.includes(DiagnosticsSection::Memory);
+                let panes = if wants_panes || wants_memory {
+                    diagnostics::collect_panes(screen.get_tabs().values())
+                } else {
+                    vec![]
+                };
+                if wants_memory {
                     report.memory = Some(diagnostics::collect_memory(
-                        screen.get_tabs().values(),
+                        &panes,
                         &screen.kitty_image_store.borrow(),
                     ));
+                }
+                if wants_panes {
+                    report.panes = panes;
                 }
                 if request.includes(DiagnosticsSection::Queues) {
                     report.queues = diagnostics::collect_queues(&screen.bus);

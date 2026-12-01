@@ -326,6 +326,7 @@ pub struct WasmBridge {
     shared_module_kinds: HashMap<String, bool>,
     settings_entries: SettingsEntries,
     plugin_errors: super::error_log::PluginErrorLogs,
+    process_rss: crate::diagnostics::ProcessRss,
     api_trace: super::api_trace::ApiTrace,
 }
 
@@ -404,6 +405,7 @@ impl WasmBridge {
             shared_module_kinds: HashMap::new(),
             settings_entries: SettingsEntries::default(),
             plugin_errors: Default::default(),
+            process_rss: Default::default(),
             api_trace: Default::default(),
         }
     }
@@ -1287,7 +1289,7 @@ impl WasmBridge {
             (listed, plugin_map.linear_memory_by_plugin())
         };
         if let Some(memory) = report.memory.as_mut() {
-            memory.process_rss_bytes = crate::diagnostics::process_rss_bytes();
+            memory.process_rss_bytes = self.process_rss.bytes();
             memory.plugin_linear_memory_bytes = linear_memory
                 .values()
                 .map(|plugin| plugin.total_bytes)
@@ -1306,6 +1308,7 @@ impl WasmBridge {
                     location: identities
                         .get(&plugin_id)
                         .map(|identity| identity.location.clone())
+                        .or_else(|| self.location_of_loading_plugin(plugin_id))
                         .unwrap_or_default(),
                     total,
                     records,
@@ -1424,10 +1427,22 @@ impl WasmBridge {
                 .lock()
                 .unwrap()
                 .run_plugin_of_plugin_id(plugin_id)
-                .is_some();
+                .is_some()
+            // One that failed before it was registered, such as a download
+            // that failed: it stays listed as loading until its pane closes,
+            // which forgets its errors.
+            || self.location_of_loading_plugin(plugin_id).is_some();
         if is_loaded {
             self.plugin_errors.record(plugin_id, record);
         }
+    }
+    /// Where a plugin that is still loading, or failed to, comes from, as
+    /// reports show it.
+    fn location_of_loading_plugin(&self, plugin_id: PluginId) -> Option<String> {
+        self.loading_plugins
+            .iter()
+            .find(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
+            .map(|(_, run_plugin)| crate::diagnostics::location_for_report(&run_plugin.location))
     }
     pub fn get_plugin_cwd(&self, plugin_id: PluginId, client_id: ClientId) -> Option<PathBuf> {
         if let Some(instance_id) = self.shared_instance_of(plugin_id) {

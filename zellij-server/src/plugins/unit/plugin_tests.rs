@@ -10162,17 +10162,54 @@ pub fn a_command_the_host_skips_lands_in_the_plugins_error_log() {
 
 #[test]
 pub fn a_plugin_that_fails_to_load_lands_in_its_error_log() {
-    use crate::diagnostics::DiagnosticsReplyTo;
-    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    use zellij_utils::diagnostics::PluginErrorKind;
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
     let missing_plugin = temp_folder.path().join("no-such-plugin.wasm");
+    let log = load_failure_log(temp_folder.path(), RunPluginLocation::File(missing_plugin));
+    assert!(log.location.contains("no-such-plugin.wasm"), "{log:?}");
+    let record = &log.records[0];
+    assert_eq!(record.kind, PluginErrorKind::LoadFailed);
+    assert!(record.command.is_none());
+    assert!(
+        !record.message.contains('\n'),
+        "kept on one line: {:?}",
+        record.message
+    );
+}
+
+#[test]
+pub fn a_plugin_whose_download_fails_lands_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+                                          // Nothing listens there: the download fails before the plugin is
+                                          // registered anywhere but among the plugins loading.
+    let log = load_failure_log(
+        temp_folder.path(),
+        RunPluginLocation::Remote("http://127.0.0.1:9/devtools-test.wasm?token=secret".to_owned()),
+    );
+    assert_eq!(
+        log.location, "http://127.0.0.1:9/devtools-test.wasm",
+        "{log:?}"
+    );
+    assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
+}
+
+/// Loads a plugin from `location`, which fails, and returns the error log
+/// a report shows for it.
+fn load_failure_log(
+    folder: &std::path::Path,
+    location: RunPluginLocation,
+) -> zellij_utils::diagnostics::PluginErrorLog {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
     let (plugin_thread_sender, _screen_receiver, teardown) =
-        create_plugin_thread(Some(PathBuf::from(temp_folder.path())), None);
+        create_plugin_thread(Some(PathBuf::from(folder)), None);
     let client_id = 1;
     let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
         _allow_exec_host_cmd: false,
-        location: RunPluginLocation::File(missing_plugin),
+        location,
         ..Default::default()
     });
     let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
@@ -10193,32 +10230,31 @@ pub fn a_plugin_that_fails_to_load_lands_in_its_error_log() {
         None,
         None,
     ));
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    let (sender, receiver) = crossbeam::channel::bounded(1);
-    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
-        DiagnosticsReport {
-            sections: vec![DiagnosticsSection::PluginErrors],
-            ..Default::default()
-        },
-        DiagnosticsReplyTo::Channel(sender),
-    ));
-    let report = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the plugin thread answers");
+    // The failure comes from a loading task: ask until it's in.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let report = loop {
+        let (sender, receiver) = crossbeam::channel::bounded(1);
+        let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+            DiagnosticsReport {
+                sections: vec![DiagnosticsSection::PluginErrors],
+                ..Default::default()
+            },
+            DiagnosticsReplyTo::Channel(sender),
+        ));
+        let report = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the plugin thread answers");
+        if !report.plugin_errors.is_empty() || std::time::Instant::now() >= deadline {
+            break report;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
     teardown();
-    let log = report
+    report
         .plugin_errors
         .first()
-        .unwrap_or_else(|| panic!("no error log: {:?}", report.plugin_errors));
-    assert!(log.location.contains("no-such-plugin.wasm"), "{log:?}");
-    let record = &log.records[0];
-    assert_eq!(record.kind, PluginErrorKind::LoadFailed);
-    assert!(record.command.is_none());
-    assert!(
-        !record.message.contains('\n'),
-        "kept on one line: {:?}",
-        record.message
-    );
+        .cloned()
+        .unwrap_or_else(|| panic!("no error log: {:?}", report.plugin_errors))
 }
 
 /// The number right after `label` in `text`, as the fixture prints a report.

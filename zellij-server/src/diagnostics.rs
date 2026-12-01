@@ -39,13 +39,15 @@ pub enum DiagnosticsReplyTo {
     Channel(crossbeam::channel::Sender<DiagnosticsReport>),
 }
 
-/// Every pane of a tab: tiled, floating and suppressed.
-fn panes_of(tab: &Tab) -> impl Iterator<Item = (&ServerPaneId, &Box<dyn Pane>)> {
+/// Every pane of a tab: tiled, floating and suppressed. A suppressed pane is
+/// kept under the id of the pane that replaced it, so it goes by its own.
+fn panes_of(tab: &Tab) -> impl Iterator<Item = (ServerPaneId, &Box<dyn Pane>)> {
     let suppressed = tab
         .get_suppressed_panes()
-        .map(|(pane_id, (_is_scrollback_editor, pane))| (pane_id, pane));
+        .map(|(_replaced_by, (_is_scrollback_editor, pane))| (pane.pid(), pane));
     tab.get_tiled_panes()
         .chain(tab.get_floating_panes())
+        .map(|(pane_id, pane)| (*pane_id, pane))
         .chain(suppressed)
 }
 
@@ -56,7 +58,7 @@ pub(crate) fn collect_panes<'a>(tabs: impl Iterator<Item = &'a Tab>) -> Vec<Pane
     for tab in tabs {
         for (pane_id, pane) in panes_of(tab) {
             panes.push(PaneDiagnostics {
-                pane_id: (*pane_id).into(),
+                pane_id: pane_id.into(),
                 tab_position: tab.position,
                 grid_count: pane.grid_count() as u32,
                 grid: pane.grid_diagnostics(),
@@ -74,16 +76,18 @@ fn sort_key(pane_id: PaneId) -> (bool, u32) {
     }
 }
 
-/// The screen thread's share of the Memory section. The grapheme cluster
-/// table is thread-local, so this must run on the screen thread, which owns
-/// every grid. `process_rss_bytes` is left for the plugin thread.
-pub(crate) fn collect_memory<'a>(
-    tabs: impl Iterator<Item = &'a Tab>,
+/// The screen thread's share of the Memory section, from the panes
+/// `collect_panes` measured: walking every scrollback once serves both
+/// sections. The grapheme cluster table is thread-local, so this must run on
+/// the screen thread, which owns every grid. `process_rss_bytes` is left for
+/// the plugin thread.
+pub(crate) fn collect_memory(
+    panes: &[PaneDiagnostics],
     kitty_images: &KittyImageStore,
 ) -> MemoryDiagnostics {
-    let scrollback_bytes_estimate = tabs
-        .flat_map(panes_of)
-        .filter_map(|(_, pane)| pane.grid_diagnostics())
+    let scrollback_bytes_estimate = panes
+        .iter()
+        .filter_map(|pane| pane.grid.as_ref())
         .map(|grid| grid.scrollback_bytes_estimate)
         .sum();
     MemoryDiagnostics {
@@ -254,10 +258,35 @@ pub(crate) fn collect_plugins(
         .collect()
 }
 
+/// How long a reading of the process's memory is reused.
+const PROCESS_RSS_MAX_AGE: Duration = Duration::from_secs(5);
+
+/// The process's resident memory, read at most every `PROCESS_RSS_MAX_AGE`:
+/// on Windows, reading it scans every process on the system, and DevTools
+/// asks every two seconds. One per session, on the plugin thread.
+#[derive(Debug, Default)]
+pub(crate) struct ProcessRss {
+    latest: std::cell::Cell<Option<(std::time::Instant, Option<u64>)>>,
+}
+
+impl ProcessRss {
+    pub fn bytes(&self) -> Option<u64> {
+        let now = std::time::Instant::now();
+        if let Some((read_at, bytes)) = self.latest.get() {
+            if now.saturating_duration_since(read_at) < PROCESS_RSS_MAX_AGE {
+                return bytes;
+            }
+        }
+        let bytes = process_rss_bytes();
+        self.latest.set(Some((now, bytes)));
+        bytes
+    }
+}
+
 /// Resident memory of this process. A targeted refresh of our own PID, but
 /// on some platforms sysinfo still scans the process list, so keep this off
 /// the screen thread.
-pub(crate) fn process_rss_bytes() -> Option<u64> {
+fn process_rss_bytes() -> Option<u64> {
     use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
     let pid = Pid::from_u32(std::process::id());
     let mut system = System::new();
@@ -272,6 +301,19 @@ pub(crate) fn process_rss_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_process_memory_is_read_again_only_once_its_reading_is_old() {
+        let rss = ProcessRss::default();
+        let now = std::time::Instant::now();
+        rss.latest.set(Some((now, Some(42))));
+        assert_eq!(rss.bytes(), Some(42), "a recent reading is reused");
+        let old = now
+            .checked_sub(PROCESS_RSS_MAX_AGE * 2)
+            .expect("the clock goes back that far");
+        rss.latest.set(Some((old, Some(42))));
+        assert_ne!(rss.bytes(), Some(42), "an old one is read again");
+    }
 
     #[test]
     fn a_remote_location_loses_what_can_hold_credentials() {
