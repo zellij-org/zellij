@@ -3,7 +3,7 @@ use crate::background_jobs::BackgroundJob;
 use crate::diagnostics::DiagnosticsReplyTo;
 use crate::global_async_runtime::get_tokio_runtime;
 use crate::plugins::plugin_map::PluginEnv;
-use crate::plugins::wasm_bridge::handle_plugin_crash;
+use crate::plugins::wasm_bridge::show_plugin_crash;
 use crate::plugins::{PluginId, PromptCaller};
 use crate::pty::{ClientTabIndexOrPaneId, PtyInstruction};
 use crate::route::{route_action, wait_for_action_completion, NotificationEnd};
@@ -6815,8 +6815,19 @@ fn report_panic(env: &PluginEnv, msg: &str) {
             .senders
             .send_to_plugin(PluginInstruction::UnregisterSettingsEntry(env.plugin_id));
     }
+    // Recorded once for the instance, however many panes show it, and
+    // gathered with its commands' errors: a plugin can report a panic as
+    // often as it likes.
+    env.error_reports.report(
+        &env.senders,
+        env.plugin_id,
+        zellij_utils::diagnostics::PluginErrorKind::Crashed,
+        None,
+        None,
+        super::error_log::crash_message(msg),
+    );
     for pane_id in crash_pane_ids(env) {
-        handle_plugin_crash(pane_id, msg.to_owned(), env.senders.clone());
+        show_plugin_crash(pane_id, msg.to_owned(), &env.senders);
     }
 }
 

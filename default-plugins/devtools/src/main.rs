@@ -124,10 +124,7 @@ struct DevTools {
     /// aren't polled meanwhile, since nothing shows them; the trace keeps
     /// recording, so it covers what ran while DevTools was out of sight.
     hidden: bool,
-    /// When the poll timer set last is due, on `monotonic_ms`. A timer that
-    /// fires well before is a stale one, such as a previous instance's, and
-    /// is ignored: one poll chain at a time.
-    next_poll_ms: Option<u64>,
+    poll_timer: PollTimer,
     events_received: u64,
     tables: Tables,
     /// The Overview table with the cursor: the health checks or the panes.
@@ -180,17 +177,19 @@ impl ZellijPlugin for DevTools {
                 self.update_trace_subscription();
                 true
             },
+            // Hidden, DevTools keeps what it hears up to date, but draws
+            // nothing: showing it again draws it.
             Event::TabUpdate(tabs) => {
                 self.tabs = tabs;
-                on_overview
+                on_overview && !self.hidden
             },
             Event::PaneUpdate(panes) => {
                 self.panes = panes;
-                on_overview
+                on_overview && !self.hidden
             },
             Event::Visible(visible) => {
                 self.hidden = !visible;
-                if visible {
+                if self.polls() {
                     // Fresh numbers right away, then on the timer again.
                     self.poll_diagnostics();
                     self.arm_timer();
@@ -198,14 +197,10 @@ impl ZellijPlugin for DevTools {
                 visible
             },
             Event::Timer(_) => {
-                let stale = self
-                    .next_poll_ms
-                    .is_some_and(|due| monotonic_ms() + TIMER_SLACK_MS < due);
-                if stale || self.permission != Some(PermissionStatus::Granted) {
+                if !self.poll_timer.fired(monotonic_ms()) {
                     return false;
                 }
-                self.next_poll_ms = None;
-                if !self.hidden {
+                if self.polls() {
                     self.poll_diagnostics();
                     self.arm_timer();
                 }
@@ -213,7 +208,7 @@ impl ZellijPlugin for DevTools {
             },
             Event::Diagnostics(report) => {
                 self.diagnostics = Some(report);
-                true
+                !self.hidden
             },
             Event::PluginApiTrace(batch) => {
                 self.load.push(&batch, monotonic_ms());
@@ -670,11 +665,15 @@ impl DevTools {
         self.trace_subscribed = wanted;
     }
 
-    /// Sets the poll timer, unless one is set already.
+    /// Diagnostics are polled while DevTools may read them and shows them.
+    fn polls(&self) -> bool {
+        self.permission == Some(PermissionStatus::Granted) && !self.hidden
+    }
+
+    /// Sets the poll timer, unless one is pending or nothing is polled.
     fn arm_timer(&mut self) {
-        if self.next_poll_ms.is_none() {
+        if self.polls() && self.poll_timer.arm(monotonic_ms()) {
             set_timeout(POLL_SECS);
-            self.next_poll_ms = Some(monotonic_ms() + (POLL_SECS * 1_000.0) as u64);
         }
     }
 
@@ -898,6 +897,38 @@ fn monotonic_ms() -> u64 {
 /// How early a poll timer may fire and still be the one set last.
 const TIMER_SLACK_MS: u64 = 250;
 
+/// The poll timer: one chain at a time. A timer that fires well before the
+/// one set last is due is a stale one, such as a previous instance's, and is
+/// ignored, since the one set last is still to come.
+#[derive(Debug, Default)]
+struct PollTimer {
+    /// When the timer set last is due, on `monotonic_ms`.
+    due_ms: Option<u64>,
+}
+
+impl PollTimer {
+    /// Whether to set a timer at `now_ms`: none is pending. Its deadline is
+    /// counted from before it's set, so it can only fire late, never early.
+    fn arm(&mut self, now_ms: u64) -> bool {
+        if self.due_ms.is_some() {
+            return false;
+        }
+        self.due_ms = Some(now_ms + (POLL_SECS * 1_000.0) as u64);
+        true
+    }
+
+    /// A timer fired at `now_ms`. Returns whether it's the one set last,
+    /// which then isn't pending anymore, whatever comes of it: a deadline
+    /// never outlives its timer.
+    fn fired(&mut self, now_ms: u64) -> bool {
+        if self.due_ms.is_some_and(|due| now_ms + TIMER_SLACK_MS < due) {
+            return false;
+        }
+        self.due_ms = None;
+        true
+    }
+}
+
 /// Whether a trace batch arriving at `now_ms` should redraw the live views.
 fn trace_redraw_due(now_ms: u64, rendered_at_ms: u64) -> bool {
     now_ms.saturating_sub(rendered_at_ms) >= TRACE_REDRAW_MS
@@ -964,6 +995,32 @@ fn sections_for(tab: Tab) -> &'static [DiagnosticsSection] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_poll_timer_is_pending_at_a_time() {
+        let mut timer = PollTimer::default();
+        assert!(timer.arm(1_000), "none pending: set one");
+        assert!(!timer.arm(1_100), "one is pending");
+        assert!(!timer.fired(1_500), "an early one is a stale one");
+        assert!(!timer.arm(1_600), "the one set last is still pending");
+        assert!(timer.fired(2_900), "within the slack: the one set last");
+        assert!(timer.arm(2_900), "it fired: the next one can be set");
+    }
+
+    #[test]
+    fn a_timer_that_fired_never_leaves_a_deadline_behind() {
+        // Fired while DevTools couldn't poll, such as before permission was
+        // granted: it's handled all the same, so a timer can be set later.
+        let mut timer = PollTimer::default();
+        timer.arm(0);
+        assert!(timer.fired(5_000), "late is fine");
+        assert!(timer.arm(5_000));
+        // A stray timer with none pending, such as a previous chain's, is
+        // taken as the chain's: polling goes on, one chain at a time.
+        let mut idle = PollTimer::default();
+        assert!(idle.fired(100));
+        assert!(idle.arm(100));
+    }
 
     fn report(
         sections: &[DiagnosticsSection],

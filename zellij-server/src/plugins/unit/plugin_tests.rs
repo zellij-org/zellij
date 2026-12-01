@@ -9792,13 +9792,22 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
 
 #[test]
 pub fn plugins_hear_only_of_the_actions_they_can_read() {
+    use super::wasm_bridge::event_for_plugin;
     use zellij_utils::input::actions::Action;
-    assert!(super::plugins_can_receive(&Action::Detach));
-    assert!(!super::plugins_can_receive(&Action::ListClients));
-    assert!(!super::plugins_can_receive(&Action::DumpDiagnostics {
+    let action = |action| Event::UserAction(action, 1, None, None);
+    assert!(matches!(
+        event_for_plugin(action(Action::Detach), None),
+        Ok(Some(_))
+    ));
+    assert!(matches!(
+        event_for_plugin(action(Action::ListClients), None),
+        Ok(None)
+    ));
+    let dump = Action::DumpDiagnostics {
         sections: vec![],
         output_json: true,
-    }));
+    };
+    assert!(matches!(event_for_plugin(action(dump), None), Ok(None)));
 }
 
 #[test]
@@ -10179,6 +10188,86 @@ pub fn an_error_a_command_swallows_lands_in_the_plugins_error_log() {
     assert!(
         !record.message.contains("failed to execute command on host"),
         "{record:?}"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_plugin_panic_lands_once_in_its_error_log() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let temp_folder = tempdir().unwrap();
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(&plugin_thread_sender, client_id, &[], false);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "panic_while_handling_pipe".to_owned(),
+        payload: None,
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        DiagnosticsReport {
+            sections: vec![DiagnosticsSection::PluginErrors],
+            ..Default::default()
+        },
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let (report, _) = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers");
+    teardown();
+    screen_thread.join().unwrap();
+    let crashes: Vec<_> = report
+        .plugin_errors
+        .iter()
+        .flat_map(|log| log.records.iter())
+        .filter(|record| record.kind == PluginErrorKind::Crashed)
+        .collect();
+    assert_eq!(crashes.len(), 1, "{:?}", report.plugin_errors);
+    assert_eq!(
+        crashes[0].repeats, 1,
+        "the trap the panic caused is the same crash: {:?}",
+        crashes[0]
+    );
+    assert!(
+        crashes[0].message.starts_with("panicked at ") && crashes[0].message.contains("main.rs:"),
+        "redacted to where it happened: {:?}",
+        crashes[0]
+    );
+    assert!(
+        !crashes[0].message.contains("intentional panic"),
+        "{:?}",
+        crashes[0]
     );
 }
 

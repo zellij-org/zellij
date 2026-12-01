@@ -340,8 +340,9 @@ pub struct PluginDiagnostics {
     /// memory only grows, but the total drops when one goes away, such as
     /// an instance whose client left.
     pub linear_memory_bytes: u64,
-    /// The largest single instance or worker. The limit applies to each one
-    /// separately, so this is the one that will hit it first.
+    /// The largest single wasm memory of any of its instances or workers.
+    /// The limit applies to each memory separately, so this is the one that
+    /// will hit it first.
     pub largest_linear_memory_bytes: u64,
     /// The size past which an instance or worker can't grow its memory: the
     /// plugin traps. Zellij applies it to each wasm memory; a plugin built

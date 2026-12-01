@@ -729,13 +729,23 @@ impl ClientMetadata {
     }
 }
 
-/// A built-in tool that comes and goes, which a pane count leaves out.
+/// A built-in tool that comes and goes, which a pane count leaves out. An
+/// alias counts as the plugin it resolved to: a base layout keeps the
+/// default `devtools` alias where a live pane runs `zellij:devtools`. One
+/// that never resolved is counted, so a layout can only look changed.
 fn is_transient_tool(run: Option<&Run>) -> bool {
-    let Some(Run::Plugin(run_plugin)) = run else {
+    let Some(Run::Plugin(plugin)) = run else {
         return false;
     };
+    let run_plugin = match plugin {
+        RunPluginOrAlias::RunPlugin(run_plugin) => run_plugin,
+        RunPluginOrAlias::Alias(alias) => match &alias.run_plugin {
+            Some(run_plugin) => run_plugin,
+            None => return false,
+        },
+    };
     matches!(
-        run_plugin.location_string().as_str(),
+        run_plugin.location.display().as_str(),
         "zellij:about"
             | "zellij:session-manager"
             | "zellij:plugin-manager"
@@ -754,50 +764,70 @@ mod tests {
     fn a_layout_with_a_transient_tool_still_sees_a_pane_opened_next_to_it() {
         use zellij_utils::input::layout::{PluginUserConfiguration, RunPlugin};
         use zellij_utils::input::layout::{RunPluginLocation, RunPluginOrAlias};
-        let base = r#"
-            layout {
-                pane
-                pane {
-                    plugin location="zellij:devtools"
-                }
-            }
-        "#;
-        let devtools = PaneLayoutMetadata::new(
-            PaneId::Plugin(9),
-            PaneGeom::default(),
-            false,
-            Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
-                location: RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new("devtools")),
-                configuration: PluginUserConfiguration::default(),
-                ..Default::default()
-            }))),
-            None,
-            false,
-            None,
-            vec![],
-            None,
-            None,
-            Default::default(),
-        );
-        let mut meta = SessionLayoutMetadata::default();
-        meta.default_layout =
-            Box::new(Layout::from_kdl(base, Some("base".into()), None, None).unwrap());
-        meta.default_shell = Some(PathBuf::from("bash"));
-        meta.add_tab(
-            "tab1".to_string(),
-            true,
-            false,
-            vec![
-                make_command_pane(1, "bash", vec![]),
-                make_command_pane(2, "bash", vec![]),
-                devtools,
-            ],
-            vec![],
-        );
-        assert!(
-            meta.is_dirty(),
-            "the second shell is a pane the base layout lacks"
-        );
+        use zellij_utils::input::plugins::PluginAliases;
+        let devtools_location =
+            || RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new("devtools"));
+        let aliases = PluginAliases {
+            aliases: std::collections::BTreeMap::from([(
+                "devtools".to_string(),
+                RunPlugin {
+                    location: devtools_location(),
+                    ..Default::default()
+                },
+            )]),
+        };
+        // As written, and through the default alias, which the base layout
+        // keeps once resolved while the live pane runs what it resolved to.
+        for location in ["zellij:devtools", "devtools"] {
+            let base = format!(
+                r#"
+                layout {{
+                    pane
+                    pane {{
+                        plugin location="{location}"
+                    }}
+                }}
+            "#
+            );
+            let mut default_layout =
+                Layout::from_kdl(&base, Some("base".into()), None, None).unwrap();
+            default_layout.populate_plugin_aliases_in_layout(&aliases);
+            let devtools = PaneLayoutMetadata::new(
+                PaneId::Plugin(9),
+                PaneGeom::default(),
+                false,
+                Some(Run::Plugin(RunPluginOrAlias::RunPlugin(RunPlugin {
+                    location: devtools_location(),
+                    configuration: PluginUserConfiguration::default(),
+                    ..Default::default()
+                }))),
+                None,
+                false,
+                None,
+                vec![],
+                None,
+                None,
+                Default::default(),
+            );
+            let mut meta = SessionLayoutMetadata::default();
+            meta.default_layout = Box::new(default_layout);
+            meta.default_shell = Some(PathBuf::from("bash"));
+            meta.add_tab(
+                "tab1".to_string(),
+                true,
+                false,
+                vec![
+                    make_command_pane(1, "bash", vec![]),
+                    make_command_pane(2, "bash", vec![]),
+                    devtools,
+                ],
+                vec![],
+            );
+            assert!(
+                meta.is_dirty(),
+                "{location}: the second shell is a pane the base layout lacks"
+            );
+        }
     }
 
     fn make_command_pane(terminal_id: u32, command: &str, args: Vec<&str>) -> PaneLayoutMetadata {

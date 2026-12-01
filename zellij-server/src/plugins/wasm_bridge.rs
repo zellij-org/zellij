@@ -3902,6 +3902,22 @@ pub(crate) fn apply_pending_popup_size(running_plugin: &mut RunningPlugin) -> bo
     changed
 }
 
+/// `event` as a plugin reads it, or `None` for an action it has no form
+/// for, such as the command line's `dump-diagnostics`: plugins watching
+/// actions don't hear of those. Converted on delivery, so a session without
+/// such a plugin never pays for it.
+pub(crate) fn event_for_plugin(
+    event: Event,
+    keybinds: Option<&zellij_utils::data::KeybindsVec>,
+) -> std::result::Result<Option<ProtobufEvent>, &'static str> {
+    let is_action = matches!(event, Event::UserAction(..));
+    match event_to_protobuf_with_keybinds(event, keybinds) {
+        Ok(protobuf_event) => Ok(Some(protobuf_event)),
+        Err(_) if is_action => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub fn apply_event_to_plugin(
     plugin_id: PluginId,
     client_id: ClientId,
@@ -3938,7 +3954,11 @@ pub fn apply_event_to_plugin(
                 }
             }
             let is_permission_request_result = matches!(event, Event::PermissionRequestResult(..));
-            let protobuf_event = event_to_protobuf_with_keybinds(event, keybinds.as_deref());
+            let protobuf_event = match event_for_plugin(event, keybinds.as_deref()) {
+                Ok(Some(protobuf_event)) => Ok(protobuf_event),
+                Ok(None) => return Ok(()),
+                Err(error) => Err(error),
+            };
             let protobuf_event = match protobuf_event {
                 Ok(protobuf_event) if running_plugin.built_against_0_45 => {
                     match released_contract::event_for_0_45_plugin(protobuf_event) {
@@ -4034,6 +4054,8 @@ pub fn apply_event_to_plugin(
     Ok(())
 }
 
+/// A crash, from the error the plugin's call ended in: recorded in its
+/// error log, and shown in its pane.
 pub fn handle_plugin_crash(plugin_id: PluginId, message: String, senders: ThreadSenders) {
     super::error_log::report(
         &senders,
@@ -4043,6 +4065,11 @@ pub fn handle_plugin_crash(plugin_id: PluginId, message: String, senders: Thread
         None,
         super::error_log::crash_message(&message),
     );
+    show_plugin_crash(plugin_id, message, &senders);
+}
+
+/// Shows a crash in the plugin's pane, without recording it.
+pub fn show_plugin_crash(plugin_id: PluginId, message: String, senders: &ThreadSenders) {
     let mut loading_indication = LoadingIndication::new("Panic!".to_owned());
     loading_indication.indicate_loading_error(message);
     let _ = senders.send_to_screen(ScreenInstruction::UpdatePluginLoadingStage(

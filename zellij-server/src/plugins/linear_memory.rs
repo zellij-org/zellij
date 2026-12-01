@@ -16,27 +16,40 @@ use wasmi_core::LimiterError;
 
 use super::PluginId;
 
-/// A store's resource limits, plus a gauge of the linear memory it holds.
+/// A store's resource limits, plus gauges of the linear memory it holds.
 pub struct TrackedStoreLimits {
     limits: StoreLimits,
-    linear_memory: Arc<AtomicU64>,
+    memory: Arc<StoreMemory>,
     /// The growth approved last. wasmi can still fail a growth after the
     /// limiter allows it, and then calls `memory_grow_failed`.
     approved_growth: u64,
+    /// The largest memory before that growth.
+    largest_before: u64,
+}
+
+/// What a store's memories hold.
+#[derive(Debug, Default)]
+struct StoreMemory {
+    /// All of them together.
+    total: AtomicU64,
+    /// The largest one. The limit applies to each memory, so this is the one
+    /// that hits it first.
+    largest: AtomicU64,
 }
 
 impl TrackedStoreLimits {
     pub fn new(limits: StoreLimits) -> Self {
         TrackedStoreLimits {
             limits,
-            linear_memory: Arc::new(AtomicU64::new(0)),
+            memory: Arc::new(StoreMemory::default()),
             approved_growth: 0,
+            largest_before: 0,
         }
     }
 
-    /// A handle on the gauge that stops reading once the store is dropped.
+    /// A handle on the gauges that stops reading once the store is dropped.
     pub fn gauge(&self) -> LinearMemoryGauge {
-        LinearMemoryGauge(Arc::downgrade(&self.linear_memory))
+        LinearMemoryGauge(Arc::downgrade(&self.memory))
     }
 }
 
@@ -50,15 +63,24 @@ impl ResourceLimiter for TrackedStoreLimits {
         let allowed = self.limits.memory_growing(current, desired, maximum)?;
         if allowed {
             self.approved_growth = desired.saturating_sub(current) as u64;
-            self.linear_memory
+            self.memory
+                .total
                 .fetch_add(self.approved_growth, Ordering::Relaxed);
+            self.largest_before = self
+                .memory
+                .largest
+                .fetch_max(desired as u64, Ordering::Relaxed);
         }
         Ok(allowed)
     }
 
     fn memory_grow_failed(&mut self, error: &LimiterError) {
-        self.linear_memory
+        self.memory
+            .total
             .fetch_sub(self.approved_growth, Ordering::Relaxed);
+        self.memory
+            .largest
+            .store(self.largest_before, Ordering::Relaxed);
         self.approved_growth = 0;
         self.limits.memory_grow_failed(error);
     }
@@ -91,14 +113,21 @@ impl ResourceLimiter for TrackedStoreLimits {
 
 /// Reads one store's linear memory.
 #[derive(Debug, Clone)]
-pub struct LinearMemoryGauge(Weak<AtomicU64>);
+pub struct LinearMemoryGauge(Weak<StoreMemory>);
 
 impl LinearMemoryGauge {
-    /// `None` once the store is gone.
+    /// All its memories together; `None` once the store is gone.
     pub fn bytes(&self) -> Option<u64> {
         self.0
             .upgrade()
-            .map(|linear_memory| linear_memory.load(Ordering::Relaxed))
+            .map(|memory| memory.total.load(Ordering::Relaxed))
+    }
+
+    /// Its largest memory; `None` once the store is gone.
+    pub fn largest_memory_bytes(&self) -> Option<u64> {
+        self.0
+            .upgrade()
+            .map(|memory| memory.largest.load(Ordering::Relaxed))
     }
 }
 
@@ -115,6 +144,8 @@ pub struct PluginLinearMemory {
     pub instances: u32,
     pub workers: u32,
     pub total_bytes: u64,
+    /// The largest single memory of any of its stores: the one nearest the
+    /// limit, which applies to each memory.
     pub largest_bytes: u64,
 }
 
@@ -140,7 +171,7 @@ impl LinearMemoryGauges {
         self.prune();
         let mut by_plugin: BTreeMap<PluginId, PluginLinearMemory> = BTreeMap::new();
         for (plugin_id, role, gauge) in &self.gauges {
-            let Some(bytes) = gauge.bytes() else {
+            let (Some(bytes), Some(largest)) = (gauge.bytes(), gauge.largest_memory_bytes()) else {
                 continue;
             };
             let plugin = by_plugin.entry(*plugin_id).or_default();
@@ -149,7 +180,7 @@ impl LinearMemoryGauges {
                 StoreRole::Worker => plugin.workers += 1,
             }
             plugin.total_bytes += bytes;
-            plugin.largest_bytes = plugin.largest_bytes.max(bytes);
+            plugin.largest_bytes = plugin.largest_bytes.max(largest);
         }
         by_plugin
     }
@@ -192,6 +223,25 @@ mod tests {
         assert!(limits.memory_growing(2 * PAGE, 6 * PAGE, None).unwrap());
         limits.memory_grow_failed(&LimiterError::OutOfSystemMemory);
         assert_eq!(gauge.bytes(), Some(2 * PAGE as u64));
+    }
+
+    #[test]
+    fn the_largest_memory_is_one_memory_not_a_store_s_total() {
+        // Two memories of 8 pages: the store holds 16, but neither memory is
+        // near a 16-page limit.
+        let mut limits = limited_to(16 * PAGE);
+        let gauge = limits.gauge();
+        assert!(limits.memory_growing(0, 8 * PAGE, None).unwrap());
+        assert!(limits.memory_growing(0, 8 * PAGE, None).unwrap());
+        assert_eq!(gauge.bytes(), Some(16 * PAGE as u64));
+        assert_eq!(gauge.largest_memory_bytes(), Some(8 * PAGE as u64));
+        assert!(limits.memory_growing(8 * PAGE, 10 * PAGE, None).unwrap());
+        limits.memory_grow_failed(&LimiterError::OutOfSystemMemory);
+        assert_eq!(
+            gauge.largest_memory_bytes(),
+            Some(8 * PAGE as u64),
+            "a growth that failed is taken back"
+        );
     }
 
     #[test]

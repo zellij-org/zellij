@@ -26,7 +26,6 @@ use zellij_utils::data::{
 use zellij_utils::errors::prelude::*;
 use zellij_utils::input::command::TerminalAction;
 use zellij_utils::input::layout::RunPluginLocation;
-use zellij_utils::plugin_api::event::{event_to_protobuf_with_keybinds, ProtobufEvent};
 use zellij_utils::plugin_api::pipe_message::ProtobufPipeMessage;
 use zellij_utils::plugin_api::shared_plugin::{
     ProtobufEventContext, ProtobufRenderRequest, ProtobufSlot,
@@ -266,8 +265,11 @@ pub fn call_update(
     context: EventContext,
 ) -> Result<RenderResponse> {
     let protobuf_context: ProtobufEventContext = context.into();
-    let protobuf_event: ProtobufEvent = event_to_protobuf_with_keybinds(event.clone(), keybinds)
-        .map_err(|e| anyhow!("Failed to convert to protobuf: {:?}", e))?;
+    let Some(protobuf_event) = super::wasm_bridge::event_for_plugin(event.clone(), keybinds)
+        .map_err(|e| anyhow!("Failed to convert to protobuf: {:?}", e))?
+    else {
+        return Ok(RenderResponse::Nothing);
+    };
     wasi_write_object(
         running_plugin.store.data(),
         &protobuf_context.encode_to_vec(),

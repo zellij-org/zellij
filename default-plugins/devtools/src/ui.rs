@@ -945,7 +945,8 @@ pub fn plugin_summary(
     };
     let top = vec![
         Text::from(headline).color_substring(2, "plugins active"),
-        Text::from("Busy: time in update and render, as a share of one thread.").dim_all(),
+        Text::from("Busy: time handling events and render requests, as a share of one thread.")
+            .dim_all(),
     ];
     let (table_y, height) = top_lines(y, rows, cols, top);
     let rows = view
@@ -990,7 +991,7 @@ pub fn plugin_summary(
                 "Plugin",
                 "Busy",
                 "Events",
-                "Renders",
+                "Render reqs",
                 "Commands",
                 "Failures",
                 "Top events",
@@ -1014,7 +1015,7 @@ fn summary_details(row: &SummaryRow) -> Details {
     Details::new(&row.plugin)
         .field("Busy", format!("{:.1}% of one thread", row.busy_percent))
         .field("Events", rate(row.events_per_sec))
-        .field("Renders", rate(row.renders_per_sec))
+        .field("Render requests", rate(row.renders_per_sec))
         .field("Commands", rate(row.commands_per_sec))
         .field(
             "Failures",

@@ -345,6 +345,9 @@ pub fn outcome_name(outcome: ApiCommandOutcome) -> String {
 /// How far back the Summary view looks.
 pub const SUMMARY_WINDOW_US: u64 = 10_000_000;
 
+/// The shortest time rates are over.
+const MIN_RATE_WINDOW_US: u64 = 1_000_000;
+
 /// The trace's batches over the last `SUMMARY_WINDOW_US`, for the Summary
 /// view's per-plugin rates.
 ///
@@ -415,8 +418,11 @@ impl LoadLog {
             plugin.render_us += load.render_time_us as f64;
         }
         self.batches.push_back(tally);
-        // Keep the newest batches that fit in the window.
-        while self.batches.len() > 1 && self.batches_us() > SUMMARY_WINDOW_US {
+        // Keep the batches the window reaches: the oldest one can stick out
+        // of it, and counts in part.
+        while self.batches.len() > 1
+            && self.batches_us() - self.batches[0].window_us >= SUMMARY_WINDOW_US
+        {
             self.batches.pop_front();
         }
     }
@@ -460,14 +466,17 @@ impl LoadLog {
         (kept, covered_us)
     }
 
-    /// The time the Summary's rates are over at `now_ms`.
+    /// The time the Summary's rates are over at `now_ms`: at least
+    /// `MIN_RATE_WINDOW_US`, so a short first batch doesn't make a burst of
+    /// a rate, and rates only fade while the trace is quiet.
     pub fn window_us(&self, now_ms: u64) -> u64 {
-        self.covered(now_ms).1
+        self.covered(now_ms).1.max(MIN_RATE_WINDOW_US)
     }
 
     /// Busiest first.
     pub fn rows(&self, names: &BTreeMap<u32, String>, now_ms: u64) -> Vec<SummaryRow> {
-        let (batches, window_us) = self.covered(now_ms);
+        let (batches, covered_us) = self.covered(now_ms);
+        let window_us = covered_us.max(MIN_RATE_WINDOW_US);
         let mut totals: BTreeMap<u32, PluginTally> = BTreeMap::new();
         for (batch, weight) in batches {
             for (plugin_id, tally) in &batch.plugins {
@@ -527,7 +536,7 @@ impl LoadLog {
 pub struct SummaryRow {
     pub plugin_id: u32,
     pub plugin: String,
-    /// Time in `update` and render, as a share of one thread.
+    /// Time handling events and render requests, as a share of one thread.
     pub busy_percent: f64,
     pub events_per_sec: f64,
     pub renders_per_sec: f64,
@@ -686,6 +695,58 @@ mod tests {
         assert_eq!(rate_at(5_000), Some(10.0));
         assert_eq!(rate_at(6_000), Some(5.0), "a quiet second halves the rate");
         assert_eq!(rate_at(15_000), None, "quiet for the whole window");
+    }
+
+    #[test]
+    fn the_oldest_batch_counts_for_its_part_in_the_window() {
+        // Nine seconds, then two: eight of the nine are in the window.
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 9_000_000,
+                events: vec![load(1, &[("Timer", 90)], 0)],
+                ..Default::default()
+            },
+            9_000,
+        );
+        log.push(
+            &ApiTraceBatch {
+                window_us: 2_000_000,
+                events: vec![load(2, &[("Key", 20)], 0)],
+                ..Default::default()
+            },
+            11_000,
+        );
+        let rows = log.rows(&BTreeMap::new(), 11_000);
+        let rate_of = |plugin: &str| {
+            rows.iter()
+                .find(|row| row.plugin == plugin)
+                .map(|row| row.events_per_sec)
+        };
+        assert_eq!(rate_of("plugin_1"), Some(8.0));
+        assert_eq!(rate_of("plugin_2"), Some(2.0));
+    }
+
+    #[test]
+    fn a_batch_with_no_window_rates_over_a_second_and_then_fades() {
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 0,
+                events: vec![load(1, &[("Timer", 1)], 0)],
+                ..Default::default()
+            },
+            1_000,
+        );
+        let rate_at = |now_ms| {
+            log.rows(&BTreeMap::new(), now_ms)
+                .first()
+                .map_or(0.0, |row| row.events_per_sec)
+        };
+        assert_eq!(rate_at(1_000), 1.0);
+        assert_eq!(rate_at(1_500), 1.0, "no rise while quiet");
+        assert_eq!(rate_at(3_000), 0.5);
+        assert_eq!(log.window_us(1_000), MIN_RATE_WINDOW_US);
     }
 
     #[test]

@@ -67,34 +67,44 @@ impl PluginErrorLogs {
         }
     }
 
-    /// The same error as the newest one only bumps its count and time, so a
+    /// Errors go in by time: the mailboxes of a plugin's instances for
+    /// different clients can reach the plugin thread out of order. The same
+    /// error as the one before it only bumps that one's count and time, so a
     /// plugin retrying a denied command in a loop can't flush the log.
     pub fn record(&mut self, plugin_id: PluginId, report: ErrorReport) {
         let log = self.logs.entry(plugin_id).or_default();
-        let same_crash = log.reports.back().is_some_and(|newest| {
-            newest.record.kind == PluginErrorKind::Crashed
-                && report.record.kind == PluginErrorKind::Crashed
-                && report
-                    .record
-                    .unix_time_ms
-                    .saturating_sub(newest.record.unix_time_ms)
-                    < SAME_CRASH_WINDOW_MS
-        });
+        let at = log
+            .reports
+            .iter()
+            .rposition(|earlier| earlier.record.unix_time_ms <= report.record.unix_time_ms)
+            .map_or(0, |index| index + 1);
+        let before = at.checked_sub(1);
+        let same_crash = before
+            .and_then(|index| log.reports.get(index))
+            .is_some_and(|before| {
+                before.record.kind == PluginErrorKind::Crashed
+                    && report.record.kind == PluginErrorKind::Crashed
+                    && report
+                        .record
+                        .unix_time_ms
+                        .saturating_sub(before.record.unix_time_ms)
+                        < SAME_CRASH_WINDOW_MS
+            });
         if same_crash {
             // Keep the first report: it has the panic's own message.
             return;
         }
         log.total += u64::from(report.record.repeats.max(1));
-        match log.reports.back_mut() {
-            Some(newest) if newest.repeats_as(&report) => {
-                newest.record.repeats = newest
+        match before.and_then(|index| log.reports.get_mut(index)) {
+            Some(before) if before.repeats_as(&report) => {
+                before.record.repeats = before
                     .record
                     .repeats
                     .saturating_add(report.record.repeats.max(1));
-                newest.record.unix_time_ms = report.record.unix_time_ms;
+                before.record.unix_time_ms = report.record.unix_time_ms;
             },
             _ => {
-                log.reports.push_back(report);
+                log.reports.insert(at, report);
                 if log.reports.len() > PLUGIN_ERROR_LOG_SIZE {
                     log.reports.pop_front();
                 }
@@ -542,7 +552,10 @@ mod tests {
         let mut logs = PluginErrorLogs::default();
         logs.record(3, denied(10));
         logs.record(3, denied(20));
-        logs.record(3, failed("boom"));
+        logs.record(
+            3,
+            error(PluginErrorKind::Failed, 25, Message::fixed("boom")),
+        );
         logs.record(3, denied(30));
         let (plugin_id, total, records) = logs.logs(true).next().unwrap();
         assert_eq!((plugin_id, total), (3, 4));
@@ -602,10 +615,9 @@ mod tests {
     #[test]
     fn errors_differing_only_in_what_redaction_hides_are_one_row_redacted() {
         let mut logs = PluginErrorLogs::default();
-        logs.record(
-            1,
-            failure("Failed to read folder …", "Failed to read folder /a"),
-        );
+        let mut first = failure("Failed to read folder …", "Failed to read folder /a");
+        first.record.unix_time_ms = 10;
+        logs.record(1, first);
         let mut later = failure("Failed to read folder …", "Failed to read folder /b");
         later.record.unix_time_ms = 50;
         logs.record(1, later);
@@ -615,6 +627,23 @@ mod tests {
         assert_eq!((total, redacted.len()), (2, 1));
         assert_eq!(redacted[0].repeats, 2);
         assert_eq!(redacted[0].unix_time_ms, 50, "the time is the latest");
+    }
+
+    #[test]
+    fn errors_arriving_out_of_order_are_kept_by_time() {
+        let mut logs = PluginErrorLogs::default();
+        let failed_at = |at, message| error(PluginErrorKind::Failed, at, Message::fixed(message));
+        logs.record(1, failed_at(1, "a"));
+        logs.record(1, failed_at(5, "c"));
+        logs.record(1, failed_at(3, "b"));
+        logs.record(1, failed_at(2, "a"));
+        let (_, total, records) = logs.logs(true).next().unwrap();
+        let rows: Vec<(&str, u64, u32)> = records
+            .iter()
+            .map(|record| (record.message.as_str(), record.unix_time_ms, record.repeats))
+            .collect();
+        assert_eq!(rows, vec![("a", 2, 2), ("b", 3, 1), ("c", 5, 1)]);
+        assert_eq!(total, 4);
     }
 
     #[test]
