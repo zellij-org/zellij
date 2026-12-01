@@ -9618,9 +9618,11 @@ fn load_fixture_allowing_exec(
     ));
 }
 
-#[test]
-#[ignore]
-pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
+/// Loads the fixture as a trace subscriber (plugin 0, granted ReadDiagnostics)
+/// and beside it a second fixture configured with `second_plugin` (plugin 1,
+/// denied what it asks for), has each run a command, and returns the trace
+/// batch the subscriber rendered with plugin 1's denied OpenFile in it.
+fn trace_seen_by_a_subscriber(second_plugin: &[(&str, &str)]) -> String {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory
     let plugin_host_folder = PathBuf::from(temp_folder.path());
@@ -9696,7 +9698,7 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
         &[("diagnostics_fixture", "true"), ("trace_fixture", "true")],
     );
     std::thread::sleep(std::time::Duration::from_millis(500));
-    load_fixture_with(&plugin_thread_sender, client_id, &[]);
+    load_fixture_with(&plugin_thread_sender, client_id, second_plugin);
     std::thread::sleep(std::time::Duration::from_millis(500));
     let press = |plugin_id: u32, key: KeyWithModifier| {
         let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
@@ -9749,6 +9751,13 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
             &last[last.len().saturating_sub(3000)..]
         )
     });
+    rendered
+}
+
+#[test]
+#[ignore]
+pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
+    let rendered = trace_seen_by_a_subscriber(&[]);
     assert!(
         rendered.contains(
             "plugin_id: 1, command: Some(\"OpenFile\"), outcome: Denied, permission: Some(\"OpenFiles\")"
@@ -9775,6 +9784,21 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
         "{rendered}"
     );
     assert!(!rendered.contains("/path/to/my"), "{rendered}");
+}
+
+#[test]
+#[ignore]
+pub fn a_trace_subscriber_without_the_permission_is_still_traced() {
+    // Plugin 1 subscribes to the trace as well, but is denied ReadDiagnostics:
+    // it doesn't drop out of the trace, so it can't hide its commands from
+    // a plugin that may read it.
+    let rendered = trace_seen_by_a_subscriber(&[("trace_fixture", "true")]);
+    assert!(
+        rendered.contains(
+            "plugin_id: 1, command: Some(\"OpenFile\"), outcome: Denied, permission: Some(\"OpenFiles\")"
+        ),
+        "{rendered}"
+    );
 }
 
 fn load_diagnostics_fixture(

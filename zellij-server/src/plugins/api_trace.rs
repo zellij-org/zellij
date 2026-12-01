@@ -1,21 +1,29 @@
 //! The plugin API trace: a record of every plugin command, pushed in
 //! batches to plugins subscribed to `PluginApiTrace`.
 //!
-//! It runs only while some plugin subscribes; otherwise a command pays one
-//! relaxed atomic load. Records go into a bounded buffer and are flushed to
-//! the subscribers every `FLUSH_EVERY`, or sooner once `FLUSH_AT` are waiting.
-//! Alongside the commands, it counts the events each plugin receives and
-//! the time it spends on them, per batch.
-//! One `ApiTrace` per session, shared by every plugin's environment.
+//! It runs only while some plugin may read it: one subscribed with the
+//! ReadDiagnostics permission, or built in. Otherwise a command pays one
+//! relaxed atomic load. A subscriber's own commands and events stay out of
+//! the trace, from all its client instances and workers.
+//!
+//! Records go into a bounded buffer and are flushed to the subscribers every
+//! `FLUSH_EVERY`, or sooner once `FLUSH_AT` are waiting. A subscriber gets a
+//! new batch only once it has processed the previous one; until then records
+//! wait in the buffer, which counts what it drops. Alongside the commands,
+//! the trace counts the events each plugin receives and the time it spends on
+//! them, per batch. One `ApiTrace` per session, shared by every plugin's
+//! environment.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use std::path::Path;
 
-use zellij_utils::data::{CommandType, EventType, HttpVerb, PermissionType, PluginCommand};
+use zellij_utils::data::{
+    ClientId, CommandType, EventType, HttpVerb, PermissionType, PluginCommand,
+};
 use zellij_utils::diagnostics::{
     ApiCommandOutcome, ApiTraceBatch, ApiTraceRecord, EventCount, PluginErrorKind, PluginEventLoad,
 };
@@ -61,6 +69,11 @@ struct Inner {
     buffer: Mutex<Buffer>,
     flush_requested: AtomicBool,
     flusher_running: AtomicBool,
+    /// The plugins that may read the trace and subscribe to it, with the
+    /// clients they subscribe from.
+    subscribers: Mutex<BTreeMap<PluginId, BTreeSet<ClientId>>>,
+    /// Batches handed to subscribers that they haven't processed yet.
+    deliveries_pending: AtomicUsize,
 }
 
 #[derive(Debug, Clone)]
@@ -83,8 +96,24 @@ impl Default for ApiTrace {
                 buffer: Mutex::new(Buffer::default()),
                 flush_requested: AtomicBool::new(false),
                 flusher_running: AtomicBool::new(false),
+                subscribers: Mutex::new(BTreeMap::new()),
+                deliveries_pending: AtomicUsize::new(0),
             }),
         }
+    }
+}
+
+/// A batch on its way to a subscriber. Dropping it, once the subscriber's
+/// executor gets past the batch, lets the next one go.
+pub struct PendingDelivery {
+    inner: Arc<Inner>,
+}
+
+impl Drop for PendingDelivery {
+    fn drop(&mut self) {
+        self.inner
+            .deliveries_pending
+            .fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -292,10 +321,80 @@ impl ApiTrace {
         was_active != active
     }
 
-    /// Whether a plugin with these subscriptions has its events counted:
-    /// while the trace is on, unless it subscribes to the trace itself.
-    pub fn counts_events_of(&self, subscriptions: &HashSet<EventType>) -> bool {
-        self.is_active() && !subscriptions.contains(&EventType::PluginApiTrace)
+    /// Whether this plugin's events are counted: while the trace is on,
+    /// unless the plugin reads the trace itself.
+    pub fn counts_events_of(&self, plugin_id: PluginId) -> bool {
+        self.is_active() && !self.excludes(plugin_id)
+    }
+
+    /// Whether this plugin's commands and events stay out of the trace:
+    /// it reads the trace, from some client. Tracing a subscriber would feed
+    /// each batch into the next.
+    pub fn excludes(&self, plugin_id: PluginId) -> bool {
+        self.inner
+            .subscribers
+            .lock()
+            .map(|subscribers| subscribers.contains_key(&plugin_id))
+            .unwrap_or(false)
+    }
+
+    /// Whether this plugin instance subscribes to the trace and may read
+    /// it. Only such subscribers turn the trace on and are left out of it.
+    pub fn set_subscribed(&self, plugin_id: PluginId, client_id: ClientId, subscribed: bool) {
+        let Ok(mut subscribers) = self.inner.subscribers.lock() else {
+            return;
+        };
+        if subscribed {
+            subscribers.entry(plugin_id).or_default().insert(client_id);
+        } else if let Some(clients) = subscribers.get_mut(&plugin_id) {
+            clients.remove(&client_id);
+            if clients.is_empty() {
+                subscribers.remove(&plugin_id);
+            }
+        }
+    }
+
+    /// Keeps the subscribers `keep` approves of, such as those still loaded
+    /// and subscribed.
+    pub fn retain_subscribers(&self, keep: impl Fn(PluginId, ClientId) -> bool) {
+        if let Ok(mut subscribers) = self.inner.subscribers.lock() {
+            for (plugin_id, clients) in subscribers.iter_mut() {
+                clients.retain(|client_id| keep(*plugin_id, *client_id));
+            }
+            subscribers.retain(|_, clients| !clients.is_empty());
+        }
+    }
+
+    pub fn subscribers(&self) -> Vec<(PluginId, ClientId)> {
+        self.inner
+            .subscribers
+            .lock()
+            .map(|subscribers| {
+                subscribers
+                    .iter()
+                    .flat_map(|(plugin_id, clients)| {
+                        clients
+                            .iter()
+                            .map(move |client_id| (*plugin_id, *client_id))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Counts a batch handed to a subscriber until the returned guard drops.
+    pub fn delivery(&self) -> PendingDelivery {
+        self.inner
+            .deliveries_pending
+            .fetch_add(1, Ordering::Relaxed);
+        PendingDelivery {
+            inner: self.inner.clone(),
+        }
+    }
+
+    /// Whether a subscriber is still working through the previous batch.
+    pub fn deliveries_pending(&self) -> bool {
+        self.inner.deliveries_pending.load(Ordering::Relaxed) > 0
     }
 
     /// An event delivered to a plugin, and the time its `update` took.
@@ -326,8 +425,10 @@ impl ApiTrace {
     ) {
         let duration_us = started.elapsed().as_micros() as u64;
         let since_start = started.saturating_duration_since(self.inner.started_at);
-        let record = ApiTraceRecord {
-            seq: self.inner.next_seq.fetch_add(1, Ordering::Relaxed),
+        let mut record = ApiTraceRecord {
+            // Numbered under the buffer's lock below, so the numbers follow
+            // the buffer's order and a gap always means a dropped record.
+            seq: 0,
             unix_time_us: self.inner.started_at_unix_us + since_start.as_micros() as u64,
             plugin_id,
             command: command.map(|command| format!("{command:?}")),
@@ -341,6 +442,7 @@ impl ApiTrace {
             let Ok(mut buffer) = self.inner.buffer.lock() else {
                 return;
             };
+            record.seq = self.inner.next_seq.fetch_add(1, Ordering::Relaxed);
             buffer.records.push_back(record);
             if buffer.records.len() > CAPACITY {
                 buffer.records.pop_front();
@@ -358,15 +460,24 @@ impl ApiTrace {
     /// covers all the time its counts were gathered in.
     pub fn take_batch(&self) -> Option<ApiTraceBatch> {
         self.inner.flush_requested.store(false, Ordering::Relaxed);
+        // Records from before a plugin subscribed stay out too.
+        let excluded: BTreeSet<PluginId> = self
+            .inner
+            .subscribers
+            .lock()
+            .map(|subscribers| subscribers.keys().copied().collect())
+            .unwrap_or_default();
         let mut buffer = self.inner.buffer.lock().ok()?;
         if buffer.records.is_empty() && buffer.dropped == 0 && buffer.loads.is_empty() {
             return None;
         }
         let now = Instant::now();
         let window_started = buffer.window_started.replace(now).unwrap_or(now);
-        let records = std::mem::take(&mut buffer.records);
+        let mut records = std::mem::take(&mut buffer.records);
+        records.retain(|record| !excluded.contains(&record.plugin_id));
         let dropped = std::mem::take(&mut buffer.dropped);
-        let loads = std::mem::take(&mut buffer.loads);
+        let mut loads = std::mem::take(&mut buffer.loads);
+        loads.retain(|plugin_id, _| !excluded.contains(plugin_id));
         let mut events: Vec<PluginEventLoad> = loads
             .into_iter()
             .map(|(plugin_id, load)| {
@@ -399,23 +510,30 @@ impl ApiTrace {
 
     /// Asks for a flush every `FLUSH_EVERY` while the trace is on. At most
     /// one runs at a time; it stops on the first tick after the trace goes
-    /// off.
+    /// off, or once the plugin thread is gone with its session.
     pub fn start_flusher(&self, senders: ThreadSenders) {
         if self.inner.flusher_running.swap(true, Ordering::Relaxed) {
             return;
         }
         let trace = self.clone();
         crate::global_async_runtime::get_tokio_runtime().spawn(async move {
+            let mut plugin_thread_gone = false;
             loop {
                 tokio::time::sleep(FLUSH_EVERY).await;
                 if !trace.is_active() {
                     break;
                 }
-                let _ = senders.send_to_plugin(PluginInstruction::FlushApiTrace);
+                if senders
+                    .send_to_plugin(PluginInstruction::FlushApiTrace)
+                    .is_err()
+                {
+                    plugin_thread_gone = true;
+                    break;
+                }
             }
             trace.inner.flusher_running.store(false, Ordering::Relaxed);
             // Turned back on between the last check and now: keep flushing.
-            if trace.is_active() {
+            if !plugin_thread_gone && trace.is_active() {
                 trace.start_flusher(senders);
             }
         });
@@ -699,14 +817,126 @@ mod tests {
     }
 
     #[test]
-    fn a_trace_subscriber_has_no_events_counted() {
+    fn a_subscriber_stays_out_of_the_trace_from_every_client() {
         let trace = ApiTrace::default();
-        let plain: HashSet<EventType> = [EventType::Timer].into();
-        let subscriber: HashSet<EventType> = [EventType::PluginApiTrace].into();
-        assert!(!trace.counts_events_of(&plain), "the trace is off");
+        assert!(!trace.counts_events_of(7), "the trace is off");
         trace.set_active(true);
-        assert!(trace.counts_events_of(&plain));
-        assert!(!trace.counts_events_of(&subscriber));
+        assert!(trace.counts_events_of(7));
+        trace.set_subscribed(7, 1, true);
+        trace.set_subscribed(7, 2, true);
+        assert!(trace.excludes(7));
+        assert!(!trace.counts_events_of(7));
+        trace.set_subscribed(7, 1, false);
+        assert!(trace.excludes(7), "still subscribed from client 2");
+        trace.set_subscribed(7, 2, false);
+        assert!(!trace.excludes(7));
+        assert!(trace.subscribers().is_empty());
+    }
+
+    #[test]
+    fn a_subscriber_s_records_stay_out_even_from_before_it_subscribed() {
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let senders = ThreadSenders::default();
+        for plugin_id in [3, 4, 3] {
+            trace.record(
+                &senders,
+                plugin_id,
+                Some(CommandType::Subscribe),
+                ok(),
+                Instant::now(),
+            );
+            trace.record_event(plugin_id, EventType::Timer, Duration::from_micros(1));
+        }
+        trace.set_subscribed(3, 1, true);
+        let batch = trace.take_batch().unwrap();
+        let plugins: Vec<u32> = batch
+            .records
+            .iter()
+            .map(|record| record.plugin_id)
+            .collect();
+        assert_eq!(plugins, vec![4]);
+        let loads: Vec<u32> = batch.events.iter().map(|load| load.plugin_id).collect();
+        assert_eq!(loads, vec![4]);
+    }
+
+    #[test]
+    fn subscribers_that_left_are_dropped() {
+        let trace = ApiTrace::default();
+        trace.set_subscribed(1, 1, true);
+        trace.set_subscribed(2, 1, true);
+        trace.set_subscribed(2, 3, true);
+        trace.retain_subscribers(|plugin_id, client_id| plugin_id == 2 && client_id == 3);
+        assert_eq!(trace.subscribers(), vec![(2, 3)]);
+    }
+
+    #[test]
+    fn a_pending_delivery_holds_the_next_batch_back() {
+        let trace = ApiTrace::default();
+        assert!(!trace.deliveries_pending());
+        let first = trace.delivery();
+        let second = trace.delivery();
+        assert!(trace.deliveries_pending());
+        drop(first);
+        assert!(trace.deliveries_pending(), "one is still on its way");
+        drop(second);
+        assert!(!trace.deliveries_pending());
+    }
+
+    #[test]
+    fn sequence_numbers_follow_the_buffer_order_across_threads() {
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let threads: Vec<_> = (0..8)
+            .map(|plugin_id| {
+                let trace = trace.clone();
+                std::thread::spawn(move || {
+                    let senders = ThreadSenders::default();
+                    for _ in 0..500 {
+                        trace.record(
+                            &senders,
+                            plugin_id,
+                            Some(CommandType::Subscribe),
+                            ok(),
+                            Instant::now(),
+                        );
+                    }
+                })
+            })
+            .collect();
+        for thread in threads {
+            thread.join().unwrap();
+        }
+        let batch = trace.take_batch().unwrap();
+        assert_eq!(batch.dropped, 0);
+        let seqs: Vec<u64> = batch.records.iter().map(|record| record.seq).collect();
+        let expected: Vec<u64> = (0..4000).collect();
+        assert!(seqs == expected, "a gap or a swap in the sequence numbers");
+    }
+
+    #[test]
+    fn the_flusher_stops_once_the_plugin_thread_is_gone() {
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let (sender, receiver) = zellij_utils::channels::unbounded();
+        drop(receiver);
+        let senders = ThreadSenders {
+            to_plugin: Some(zellij_utils::channels::SenderWithContext::new(sender)),
+            ..ThreadSenders::default()
+        };
+        trace.start_flusher(senders);
+        let deadline = Instant::now() + FLUSH_EVERY * 20;
+        while trace.inner.flusher_running.load(Ordering::Relaxed) && Instant::now() < deadline {
+            std::thread::sleep(FLUSH_EVERY / 5);
+        }
+        assert!(
+            !trace.inner.flusher_running.load(Ordering::Relaxed),
+            "the flusher kept running with nobody to flush to"
+        );
+        assert!(
+            trace.is_active(),
+            "it stopped for the lost thread, not the trace"
+        );
     }
 
     #[test]

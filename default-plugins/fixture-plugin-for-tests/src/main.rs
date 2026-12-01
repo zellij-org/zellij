@@ -435,7 +435,7 @@ impl ZellijPlugin for State {
         if diagnostics_fixture {
             subscribe(&[EventType::Diagnostics]);
         }
-        if diagnostics_fixture && trace_fixture {
+        if trace_fixture {
             subscribe(&[EventType::PluginApiTrace]);
         }
         watch_filesystem();

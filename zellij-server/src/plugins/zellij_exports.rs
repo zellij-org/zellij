@@ -732,8 +732,8 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
     let mut summary: Option<String> = None;
     // The trace leaves out its subscribers' own commands: tracing them would
     // feed each batch into the next.
-    let trace_started =
-        (env.api_trace.is_active() && !subscribes_to_trace(env)).then(std::time::Instant::now);
+    let trace_started = (env.api_trace.is_active() && !env.api_trace.excludes(env.plugin_id))
+        .then(std::time::Instant::now);
     // The errors the command's handler logs instead of returning, with
     // non_fatal() or log_plugin_error!, are the plugin's errors too.
     let swallowed = zellij_utils::errors::collect_swallowed_errors();
@@ -1674,20 +1674,17 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
         .non_fatal();
 }
 
-fn subscribes_to_trace(env: &PluginEnv) -> bool {
-    env.subscriptions
-        .lock()
-        .map(|subscriptions| subscriptions.contains(&EventType::PluginApiTrace))
-        .unwrap_or(false)
-}
-
 fn subscribe(env: &PluginEnv, event_list: HashSet<EventType>) -> Result<()> {
     env.subscriptions
         .lock()
         .to_anyhow()?
         .extend(event_list.clone());
     if event_list.contains(&EventType::PluginApiTrace) {
-        // Subscribing to the trace turns it on.
+        // Subscribing turns the trace on if the plugin may read it. Without
+        // the permission, it neither turns the trace on nor drops out of it;
+        // a later grant counts it in.
+        env.api_trace
+            .set_subscribed(env.plugin_id, env.client_id, env.may_read_diagnostics());
         let _ = env
             .senders
             .send_to_plugin(PluginInstruction::ApiTraceSubscriptionsChanged);
@@ -1766,7 +1763,8 @@ fn unsubscribe(env: &PluginEnv, event_list: HashSet<EventType>) -> Result<()> {
             || subscriptions.contains(&EventType::FolderSessionsUpdate)
     };
     if event_list.contains(&EventType::PluginApiTrace) {
-        // After the change, so the plugin thread sees it when it recounts.
+        env.api_trace
+            .set_subscribed(env.plugin_id, env.client_id, false);
         let _ = env
             .senders
             .send_to_plugin(PluginInstruction::ApiTraceSubscriptionsChanged);

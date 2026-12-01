@@ -461,7 +461,7 @@ pub fn apply_events_job(
     let counter = {
         let api_trace = &running_plugin.store.data().api_trace;
         api_trace
-            .counts_events_of(&subscriptions)
+            .counts_events_of(running_plugin.store.data().plugin_id)
             .then(|| api_trace.clone())
     };
     for (mut event, context, mut keybinds) in events {

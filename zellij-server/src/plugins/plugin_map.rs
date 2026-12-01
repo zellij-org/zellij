@@ -339,13 +339,19 @@ impl PluginMap {
     pub fn linear_memory_by_plugin(&mut self) -> BTreeMap<PluginId, PluginLinearMemory> {
         self.linear_memory.by_plugin()
     }
-    /// Whether any plugin instance, shared ones included, subscribes to
-    /// `event_type`.
-    pub fn any_subscribed_to(&self, event_type: EventType) -> bool {
+    /// Whether this plugin instance is loaded and subscribes to
+    /// `event_type`. A shared plugin's instance answers for every client.
+    /// Takes no plugin's lock, only its subscriptions'.
+    pub fn subscribes_to(
+        &self,
+        plugin_id: PluginId,
+        client_id: ClientId,
+        event_type: EventType,
+    ) -> bool {
         self.plugin_assets
-            .values()
-            .chain(self.shared_assets.values())
-            .any(|(_, subscriptions, _)| {
+            .get(&(plugin_id, client_id))
+            .or_else(|| self.shared_assets.get(&plugin_id))
+            .is_some_and(|(_, subscriptions, _)| {
                 subscriptions
                     .lock()
                     .map(|subscriptions| subscriptions.contains(&event_type))
@@ -516,6 +522,21 @@ impl PluginEnv {
 
     pub fn set_permissions(&mut self, permissions: HashSet<PermissionType>) {
         self.permissions.lock().unwrap().replace(permissions);
+    }
+
+    /// Whether the plugin may read diagnostics and the API trace: it was
+    /// granted ReadDiagnostics, or it is built in.
+    pub fn may_read_diagnostics(&self) -> bool {
+        self.plugin.is_builtin()
+            || self
+                .permissions
+                .lock()
+                .map(|permissions| {
+                    permissions.as_ref().is_some_and(|permissions| {
+                        permissions.contains(&PermissionType::ReadDiagnostics)
+                    })
+                })
+                .unwrap_or(false)
     }
 }
 
