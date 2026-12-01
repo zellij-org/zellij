@@ -124,8 +124,10 @@ struct DevTools {
     /// aren't polled meanwhile, since nothing shows them; the trace keeps
     /// recording, so it covers what ran while DevTools was out of sight.
     hidden: bool,
-    /// A poll timer is set; one at a time.
-    timer_armed: bool,
+    /// When the poll timer set last is due, on `monotonic_ms`. A timer that
+    /// fires well before is a stale one, such as a previous instance's, and
+    /// is ignored: one poll chain at a time.
+    next_poll_ms: Option<u64>,
     events_received: u64,
     tables: Tables,
     /// The Overview table with the cursor: the health checks or the panes.
@@ -151,7 +153,7 @@ struct DevTools {
     /// Subscribed to `PluginApiTrace`: only while the Trace or Summary view
     /// is open.
     trace_subscribed: bool,
-    /// When the last render ran, in milliseconds since the Unix epoch.
+    /// When the last render ran, on `monotonic_ms`.
     rendered_at_ms: u64,
 }
 
@@ -196,7 +198,13 @@ impl ZellijPlugin for DevTools {
                 visible
             },
             Event::Timer(_) => {
-                self.timer_armed = false;
+                let stale = self
+                    .next_poll_ms
+                    .is_some_and(|due| monotonic_ms() + TIMER_SLACK_MS < due);
+                if stale || self.permission != Some(PermissionStatus::Granted) {
+                    return false;
+                }
+                self.next_poll_ms = None;
                 if !self.hidden {
                     self.poll_diagnostics();
                     self.arm_timer();
@@ -208,9 +216,12 @@ impl ZellijPlugin for DevTools {
                 true
             },
             Event::PluginApiTrace(batch) => {
-                self.load.push(&batch, now_ms());
+                self.load.push(&batch, monotonic_ms());
                 self.trace.push(batch);
-                self.watches_trace() && trace_redraw_due(now_ms(), self.rendered_at_ms)
+                // Hidden, it keeps the records, but draws nothing.
+                !self.hidden
+                    && self.watches_trace()
+                    && trace_redraw_due(monotonic_ms(), self.rendered_at_ms)
             },
             Event::Key(key) => self.handle_key(key),
             Event::Mouse(mouse) => self.handle_mouse(mouse),
@@ -219,7 +230,7 @@ impl ZellijPlugin for DevTools {
     }
 
     fn render(&mut self, rows: usize, cols: usize) {
-        self.rendered_at_ms = now_ms();
+        self.rendered_at_ms = monotonic_ms();
         match self.permission {
             None => return ui::message("Waiting for permission to read session state…", cols),
             Some(PermissionStatus::Denied) => {
@@ -661,9 +672,9 @@ impl DevTools {
 
     /// Sets the poll timer, unless one is set already.
     fn arm_timer(&mut self) {
-        if !self.timer_armed {
+        if self.next_poll_ms.is_none() {
             set_timeout(POLL_SECS);
-            self.timer_armed = true;
+            self.next_poll_ms = Some(monotonic_ms() + (POLL_SECS * 1_000.0) as u64);
         }
     }
 
@@ -789,10 +800,10 @@ impl DevTools {
 
     fn render_plugin_summary(&mut self, y: usize, rows: usize, cols: usize) {
         let names = plugins::plugin_names(self.diagnostics.as_ref());
-        let summary_rows = self.load.rows(&names, now_ms());
+        let summary_rows = self.load.rows(&names, monotonic_ms());
         let view = ui::SummaryView {
             rows: &summary_rows,
-            window_secs: self.load.window_us(now_ms()) as f64 / 1_000_000.0,
+            window_secs: self.load.window_us(monotonic_ms()) as f64 / 1_000_000.0,
         };
         ui::plugin_summary(&view, &mut self.tables.summary, self.details, y, rows, cols);
     }
@@ -873,6 +884,19 @@ fn now_ms() -> u64 {
         .map(|elapsed| elapsed.as_millis() as u64)
         .unwrap_or(0)
 }
+
+/// Milliseconds since DevTools started, on a clock that only moves forward:
+/// for timing, where a wall-clock change would freeze or skip it.
+fn monotonic_ms() -> u64 {
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    START
+        .get_or_init(std::time::Instant::now)
+        .elapsed()
+        .as_millis() as u64
+}
+
+/// How early a poll timer may fire and still be the one set last.
+const TIMER_SLACK_MS: u64 = 250;
 
 /// Whether a trace batch arriving at `now_ms` should redraw the live views.
 fn trace_redraw_due(now_ms: u64, rendered_at_ms: u64) -> bool {

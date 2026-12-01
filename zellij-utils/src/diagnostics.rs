@@ -171,7 +171,9 @@ pub struct PluginEventLoad {
     pub events: Vec<EventCount>,
     /// Time spent in the plugin's `update` for these events.
     pub update_time_us: u64,
-    /// Renders the events led to, and the time spent in them.
+    /// Render requests the events led to, and the time they took. A shared
+    /// plugin's one request can draw several slots, or none, and its time
+    /// includes handing the result to the screen.
     pub renders: u32,
     pub render_time_us: u64,
 }

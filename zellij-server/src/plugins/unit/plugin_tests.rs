@@ -9787,6 +9787,17 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
 }
 
 #[test]
+pub fn plugins_hear_only_of_the_actions_they_can_read() {
+    use zellij_utils::input::actions::Action;
+    assert!(super::plugins_can_receive(&Action::Detach));
+    assert!(!super::plugins_can_receive(&Action::ListClients));
+    assert!(!super::plugins_can_receive(&Action::DumpDiagnostics {
+        sections: vec![],
+        output_json: true,
+    }));
+}
+
+#[test]
 #[ignore]
 pub fn a_trace_subscriber_without_the_permission_is_still_traced() {
     // Plugin 1 subscribes to the trace as well, but is denied ReadDiagnostics:

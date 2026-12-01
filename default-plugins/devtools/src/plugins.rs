@@ -354,7 +354,7 @@ pub const SUMMARY_WINDOW_US: u64 = 10_000_000;
 pub struct LoadLog {
     /// Oldest first.
     batches: VecDeque<BatchTally>,
-    /// When the newest batch arrived, in milliseconds since the Unix epoch.
+    /// When the newest batch arrived, in milliseconds on a monotonic clock.
     newest_at_ms: Option<u64>,
 }
 
@@ -364,27 +364,29 @@ struct BatchTally {
     plugins: BTreeMap<u32, PluginTally>,
 }
 
+/// Counts, as floats: a batch only partly in the window counts in part.
 #[derive(Debug, Default, Clone)]
 struct PluginTally {
-    commands: u64,
+    commands: f64,
     /// Commands that didn't succeed: failed, denied, forbidden, unreadable.
-    failures: u64,
-    events: BTreeMap<String, u64>,
-    update_us: u64,
-    renders: u64,
-    render_us: u64,
+    failures: f64,
+    events: BTreeMap<String, f64>,
+    update_us: f64,
+    renders: f64,
+    render_us: f64,
 }
 
 impl PluginTally {
-    fn add(&mut self, other: &PluginTally) {
-        self.commands += other.commands;
-        self.failures += other.failures;
+    /// Adds `other`, the share `weight` of it.
+    fn add(&mut self, other: &PluginTally, weight: f64) {
+        self.commands += other.commands * weight;
+        self.failures += other.failures * weight;
         for (event, count) in &other.events {
-            *self.events.entry(event.clone()).or_default() += count;
+            *self.events.entry(event.clone()).or_default() += count * weight;
         }
-        self.update_us += other.update_us;
-        self.renders += other.renders;
-        self.render_us += other.render_us;
+        self.update_us += other.update_us * weight;
+        self.renders += other.renders * weight;
+        self.render_us += other.render_us * weight;
     }
 }
 
@@ -397,19 +399,19 @@ impl LoadLog {
         };
         for record in &batch.records {
             let plugin = tally.plugins.entry(record.plugin_id).or_default();
-            plugin.commands += 1;
+            plugin.commands += 1.0;
             if record.outcome != ApiCommandOutcome::Ok {
-                plugin.failures += 1;
+                plugin.failures += 1.0;
             }
         }
         for load in &batch.events {
             let plugin = tally.plugins.entry(load.plugin_id).or_default();
             for count in &load.events {
-                *plugin.events.entry(count.event.clone()).or_default() += u64::from(count.count);
+                *plugin.events.entry(count.event.clone()).or_default() += f64::from(count.count);
             }
-            plugin.update_us += load.update_time_us;
-            plugin.renders += u64::from(load.renders);
-            plugin.render_us += load.render_time_us;
+            plugin.update_us += load.update_time_us as f64;
+            plugin.renders += f64::from(load.renders);
+            plugin.render_us += load.render_time_us as f64;
         }
         self.batches.push_back(tally);
         // Keep the newest batches that fit in the window.
@@ -427,10 +429,12 @@ impl LoadLog {
         self.batches.iter().map(|batch| batch.window_us).sum()
     }
 
-    /// The batches the window holds at `now_ms`, newest first, and the time
-    /// it covers: theirs, and the quiet time since. The newest batch counts
-    /// even if it's longer than the window, unless the quiet time fills it.
-    fn covered(&self, now_ms: u64) -> (Vec<&BatchTally>, u64) {
+    /// The batches the window holds at `now_ms`, newest first, each with the
+    /// share of it inside the window, and the time the window covers: the
+    /// quiet time since the newest batch, then the batches back to where the
+    /// window starts. A batch the window's start cuts through counts in
+    /// part, so rates fade smoothly as quiet time pushes old batches out.
+    fn covered(&self, now_ms: u64) -> (Vec<(&BatchTally, f64)>, u64) {
         let quiet_us = self
             .newest_at_ms
             .map_or(0, |at| now_ms.saturating_sub(at).saturating_mul(1_000));
@@ -440,11 +444,17 @@ impl LoadLog {
         let mut kept = vec![];
         let mut covered_us = quiet_us;
         for batch in self.batches.iter().rev() {
-            if !kept.is_empty() && covered_us + batch.window_us > SUMMARY_WINDOW_US {
+            let room_us = SUMMARY_WINDOW_US - covered_us;
+            if room_us == 0 {
                 break;
             }
-            covered_us += batch.window_us;
-            kept.push(batch);
+            if batch.window_us <= room_us {
+                covered_us += batch.window_us;
+                kept.push((batch, 1.0));
+            } else {
+                covered_us = SUMMARY_WINDOW_US;
+                kept.push((batch, room_us as f64 / batch.window_us as f64));
+            }
         }
         (kept, covered_us)
     }
@@ -458,18 +468,18 @@ impl LoadLog {
     pub fn rows(&self, names: &BTreeMap<u32, String>, now_ms: u64) -> Vec<SummaryRow> {
         let (batches, window_us) = self.covered(now_ms);
         let mut totals: BTreeMap<u32, PluginTally> = BTreeMap::new();
-        for batch in batches {
+        for (batch, weight) in batches {
             for (plugin_id, tally) in &batch.plugins {
-                totals.entry(*plugin_id).or_default().add(tally);
+                totals.entry(*plugin_id).or_default().add(tally, weight);
             }
         }
         let secs = window_us as f64 / 1_000_000.0;
-        let per_sec = |n: u64| if secs > 0.0 { n as f64 / secs } else { 0.0 };
+        let per_sec = |n: f64| if secs > 0.0 { n / secs } else { 0.0 };
         let mut rows: Vec<SummaryRow> = totals
             .into_iter()
             .map(|(plugin_id, tally)| {
-                let mut events: Vec<(String, u64)> = tally.events.clone().into_iter().collect();
-                events.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+                let mut events: Vec<(String, f64)> = tally.events.clone().into_iter().collect();
+                events.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
                 let events: Vec<(String, f64)> = events
                     .into_iter()
                     .map(|(event, count)| (event, per_sec(count)))
@@ -488,14 +498,14 @@ impl LoadLog {
                         .cloned()
                         .unwrap_or_else(|| format!("plugin_{plugin_id}")),
                     busy_percent: if secs > 0.0 {
-                        busy_us as f64 / (secs * 1_000_000.0) * 100.0
+                        busy_us / (secs * 1_000_000.0) * 100.0
                     } else {
                         0.0
                     },
                     events_per_sec: per_sec(tally.events.values().sum()),
                     renders_per_sec: per_sec(tally.renders),
                     commands_per_sec: per_sec(tally.commands),
-                    failures: tally.failures,
+                    failures: tally.failures.round() as u64,
                     top_events,
                     events,
                 }
@@ -675,6 +685,41 @@ mod tests {
         assert_eq!(rate_at(5_000), Some(10.0));
         assert_eq!(rate_at(6_000), Some(5.0), "a quiet second halves the rate");
         assert_eq!(rate_at(15_000), None, "quiet for the whole window");
+    }
+
+    #[test]
+    fn rates_only_fade_while_quiet() {
+        // One event over nine seconds, then a hundred in one.
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 9_000_000,
+                events: vec![load(1, &[("Timer", 1)], 0)],
+                ..Default::default()
+            },
+            9_000,
+        );
+        log.push(
+            &ApiTraceBatch {
+                window_us: 1_000_000,
+                events: vec![load(1, &[("Timer", 100)], 0)],
+                ..Default::default()
+            },
+            10_000,
+        );
+        let rate_at = |now_ms| {
+            log.rows(&BTreeMap::new(), now_ms)
+                .first()
+                .map_or(0.0, |row| row.events_per_sec)
+        };
+        assert!((rate_at(10_000) - 10.1).abs() < 1e-9);
+        let mut previous = rate_at(10_000);
+        for now_ms in (10_500..=20_000).step_by(500) {
+            let rate = rate_at(now_ms);
+            assert!(rate <= previous, "{rate} after {previous} at {now_ms} ms");
+            previous = rate;
+        }
+        assert_eq!(previous, 0.0);
     }
 
     #[test]

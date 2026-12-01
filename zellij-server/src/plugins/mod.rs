@@ -66,6 +66,13 @@ pub struct DumpSessionLayoutResponse {
     pub metadata: Option<zellij_utils::data::LayoutMetadata>,
 }
 
+/// Whether plugins can be told about `action`: some, such as the command
+/// line's `dump-layout` or `dump-diagnostics`, have no form a plugin can
+/// read, and sending them would fail every plugin that watches actions.
+pub(crate) fn plugins_can_receive(action: &Action) -> bool {
+    zellij_utils::plugin_api::action::ProtobufAction::try_from(action.clone()).is_ok()
+}
+
 #[derive(Clone, Debug)]
 pub enum PluginInstruction {
     Load(
@@ -1656,12 +1663,14 @@ pub(crate) fn plugin_thread_main(
                 cli_client_id,
             } => {
                 // Fire Event::UserAction to all subscribed plugins with InterceptInput permission
-                let updates = vec![(
-                    None,
-                    None,
-                    Event::UserAction(action, client_id, terminal_id, cli_client_id),
-                )];
-                wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                if plugins_can_receive(&action) {
+                    let updates = vec![(
+                        None,
+                        None,
+                        Event::UserAction(action, client_id, terminal_id, cli_client_id),
+                    )];
+                    wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                }
             },
             PluginInstruction::LayoutListUpdate(layouts, errors) => {
                 wasm_bridge.update_available_layouts(layouts, errors);
