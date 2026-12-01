@@ -7,6 +7,7 @@
 //! logs.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use zellij_utils::data::{CommandType, PermissionType};
@@ -27,6 +28,14 @@ const SAME_CRASH_WINDOW_MS: u64 = 1_000;
 /// The longest message kept, in characters.
 const MESSAGE_MAX_CHARS: usize = 300;
 
+/// The most of a message that is looked at: past the cap, the rest can't
+/// show, so it isn't copied around.
+const MESSAGE_READ_CHARS: usize = 4 * MESSAGE_MAX_CHARS;
+
+/// A format string with fewer letters than this outside its arguments says
+/// too little on its own, such as `"{}: {:?}"`.
+const FORMAT_MIN_LETTERS: usize = 12;
+
 #[derive(Debug, Default)]
 struct Log {
     total: u64,
@@ -40,6 +49,13 @@ pub struct PluginErrorLogs {
 }
 
 impl PluginErrorLogs {
+    /// Errors that never made it into the log: counted in its total.
+    pub fn count_lost(&mut self, plugin_id: PluginId, lost: u64) {
+        if lost > 0 {
+            self.logs.entry(plugin_id).or_default().total += lost;
+        }
+    }
+
     /// The same error as the newest one only bumps its count and time, so a
     /// plugin retrying a denied command in a loop can't flush the log.
     pub fn record(&mut self, plugin_id: PluginId, record: PluginErrorRecord) {
@@ -90,18 +106,143 @@ pub fn report(
     permission: Option<PermissionType>,
     message: String,
 ) {
-    let record = PluginErrorRecord {
+    let record = record_of(kind, command, permission, &message);
+    let _ = senders.send_to_plugin(PluginInstruction::RecordPluginError(plugin_id, record));
+}
+
+fn record_of(
+    kind: PluginErrorKind,
+    command: Option<CommandType>,
+    permission: Option<PermissionType>,
+    message: &str,
+) -> PluginErrorRecord {
+    PluginErrorRecord {
         unix_time_ms: unix_time_ms(),
         kind,
         command: command.map(|command| format!("{command:?}")),
         permission: permission.map(|permission| permission.to_string()),
         message: match kind {
-            PluginErrorKind::Crashed => crash_message(&message),
-            _ => redacted_message(&message),
+            PluginErrorKind::Crashed => crash_message(message),
+            _ => redacted_message(message),
         },
         repeats: 1,
-    };
-    let _ = senders.send_to_plugin(PluginInstruction::RecordPluginError(plugin_id, record));
+    }
+}
+
+/// The errors one plugin instance's commands run into, on their way to the
+/// plugin thread. A plugin retrying a failing command in a loop would queue
+/// a message per try. Instead, errors gather here, the same one again only
+/// counted, and one message at a time asks the plugin thread to take them
+/// all: nothing is lost, and the queue holds at most one per instance.
+#[derive(Debug, Clone, Default)]
+pub struct ErrorReports {
+    pending: Arc<Mutex<PendingErrors>>,
+}
+
+#[derive(Debug, Default)]
+struct PendingErrors {
+    records: VecDeque<PluginErrorRecord>,
+    /// Errors pushed out of `records` before the plugin thread took them,
+    /// repeats included.
+    lost: u64,
+    /// A message asking the plugin thread to take them is on its way.
+    queued: bool,
+}
+
+impl ErrorReports {
+    pub fn report(
+        &self,
+        senders: &ThreadSenders,
+        plugin_id: PluginId,
+        kind: PluginErrorKind,
+        command: Option<CommandType>,
+        permission: Option<PermissionType>,
+        message: &str,
+    ) {
+        if self.add(record_of(kind, command, permission, message)) {
+            let _ = senders.send_to_plugin(PluginInstruction::RecordPluginErrors(
+                plugin_id,
+                self.clone(),
+            ));
+        }
+    }
+
+    /// Gathers `record`. Returns whether the plugin thread needs telling: no
+    /// message is on its way yet.
+    fn add(&self, record: PluginErrorRecord) -> bool {
+        let Ok(mut pending) = self.pending.lock() else {
+            return false;
+        };
+        match pending.records.back_mut() {
+            Some(newest) if newest.repeats_as(&record) => {
+                newest.repeats = newest.repeats.saturating_add(1);
+                newest.unix_time_ms = record.unix_time_ms;
+            },
+            _ => {
+                pending.records.push_back(record);
+                if pending.records.len() > PLUGIN_ERROR_LOG_SIZE {
+                    if let Some(oldest) = pending.records.pop_front() {
+                        pending.lost += u64::from(oldest.repeats.max(1));
+                    }
+                }
+            },
+        }
+        !std::mem::replace(&mut pending.queued, true)
+    }
+
+    /// For the plugin thread: everything gathered, oldest first, and how
+    /// many errors were pushed out before it got here.
+    pub fn take(&self) -> (Vec<PluginErrorRecord>, u64) {
+        let Ok(mut pending) = self.pending.lock() else {
+            return (vec![], 0);
+        };
+        pending.queued = false;
+        let records = std::mem::take(&mut pending.records).into();
+        (records, std::mem::take(&mut pending.lost))
+    }
+}
+
+/// What diagnostics keep of a message a command handler logs: its format
+/// string, each argument shown as `…`, so no argument can show however it
+/// looks. The full message goes to Zellij's log. A format string that is
+/// mostly arguments says too little; its message is redacted instead.
+pub(crate) fn logged_message(format: &str, message: &str) -> String {
+    let fixed = without_arguments(format);
+    let letters = fixed.chars().filter(|c| c.is_alphabetic()).count();
+    if letters < FORMAT_MIN_LETTERS {
+        redacted_message(message)
+    } else {
+        fixed
+    }
+}
+
+/// A format string with `…` for each `{…}` argument, and `{{`, `}}` as the
+/// braces they stand for.
+fn without_arguments(format: &str) -> String {
+    let mut out = String::with_capacity(format.len());
+    let mut chars = format.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '{' if chars.peek() == Some(&'{') => {
+                chars.next();
+                out.push('{');
+            },
+            '}' if chars.peek() == Some(&'}') => {
+                chars.next();
+                out.push('}');
+            },
+            '{' => {
+                for skipped in chars.by_ref() {
+                    if skipped == '}' {
+                        break;
+                    }
+                }
+                out.push('…');
+            },
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 /// A crash's message as the plugin wrote it: it's the plugin's own, and
@@ -118,7 +259,8 @@ fn crash_message(message: &str) -> String {
 /// words that look like paths or URLs. The message is also put on one line,
 /// without control characters, and cut to `MESSAGE_MAX_CHARS`.
 pub(crate) fn redacted_message(message: &str) -> String {
-    let unquoted = without_quoted_text(&printable(&one_line(message)));
+    let read: String = message.chars().take(MESSAGE_READ_CHARS).collect();
+    let unquoted = without_quoted_text(&printable(&one_line(&read)));
     let words: Vec<String> = unquoted.split(' ').map(redacted_word).collect();
     capped(&words.join(" "))
 }
@@ -132,7 +274,9 @@ fn printable(text: &str) -> String {
 
 /// Text between quotes becomes `…`, unless it's a single character, like the
 /// `'/'` a session name can't hold. A quote counts only at a word's edge, so
-/// the apostrophe in "isn't" opens nothing; an unclosed quote hides the rest.
+/// the apostrophe in "isn't" opens nothing, and an escaped one (`\"`, as
+/// debug output writes quotes inside text) closes nothing; an unclosed quote
+/// hides the rest.
 fn without_quoted_text(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
@@ -146,7 +290,9 @@ fn without_quoted_text(text: &str) -> String {
             continue;
         }
         let close = (i + 1..chars.len()).find(|&j| {
-            chars[j] == c && chars.get(j + 1).is_none_or(|next| !next.is_alphanumeric())
+            chars[j] == c
+                && chars[j - 1] != '\\'
+                && chars.get(j + 1).is_none_or(|next| !next.is_alphanumeric())
         });
         match close {
             Some(j) if j - i <= 2 => out.extend(&chars[i..=j]),
@@ -366,6 +512,80 @@ mod tests {
         for (message, expected) in cases {
             assert_eq!(redacted_message(message), expected, "{message}");
         }
+    }
+
+    #[test]
+    fn a_logged_message_keeps_its_format_string_not_its_arguments() {
+        assert_eq!(
+            logged_message(
+                "Can only scan files in the /host filesystem, found: {}",
+                "Can only scan files in the /host filesystem, found: release-candidate",
+            ),
+            "Can only scan files in the /host filesystem, found: …"
+        );
+        assert_eq!(
+            logged_message(
+                "Failed to read folder {}: {e}",
+                "Failed to read folder x: denied"
+            ),
+            "Failed to read folder …: …"
+        );
+        assert_eq!(
+            logged_message(
+                "{{literal}} braces stay, {:?} goes",
+                "{literal} braces stay, 1 goes"
+            ),
+            "{literal} braces stay, … goes"
+        );
+        assert_eq!(
+            logged_message("{}: {:?}", "Failed to switch tab: '/a/b' not found"),
+            "Failed to switch tab: '…' not found",
+            "too little fixed text: the message, redacted"
+        );
+    }
+
+    #[test]
+    fn an_escaped_quote_closes_nothing() {
+        assert_eq!(
+            redacted_message(r#"Os { message: "say \"hi\" to secret" }"#),
+            r#"Os { message: "…" }"#
+        );
+    }
+
+    #[test]
+    fn errors_wait_for_one_message_with_their_repeats_counted() {
+        let reports = ErrorReports::default();
+        let denied = || record_of(PluginErrorKind::Denied, None, None, "denied");
+        assert!(reports.add(denied()), "the first asks the plugin thread");
+        assert!(!reports.add(denied()), "one message at a time");
+        assert!(!reports.add(record_of(PluginErrorKind::Failed, None, None, "boom")));
+        let (records, lost) = reports.take();
+        let gathered: Vec<(&str, u32)> = records
+            .iter()
+            .map(|record| (record.message.as_str(), record.repeats))
+            .collect();
+        assert_eq!(gathered, vec![("denied", 2), ("boom", 1)]);
+        assert_eq!(lost, 0);
+        assert!(reports.add(denied()), "taken: the next one asks again");
+    }
+
+    #[test]
+    fn errors_pushed_out_while_waiting_are_still_counted() {
+        let reports = ErrorReports::default();
+        for n in 0..PLUGIN_ERROR_LOG_SIZE + 5 {
+            let message = format!("error {n}");
+            reports.add(record_of(PluginErrorKind::Failed, None, None, &message));
+        }
+        let (records, lost) = reports.take();
+        assert_eq!(records.len(), PLUGIN_ERROR_LOG_SIZE);
+        assert_eq!(lost, 5);
+        let mut logs = PluginErrorLogs::default();
+        for record in records {
+            logs.record(1, record);
+        }
+        logs.count_lost(1, lost);
+        let (_, total, _) = logs.logs().next().unwrap();
+        assert_eq!(total, PLUGIN_ERROR_LOG_SIZE as u64 + 5);
     }
 
     #[test]

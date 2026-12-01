@@ -850,7 +850,7 @@ pub fn start_instance_job(
                     &senders,
                     *slot_id,
                     &mut loading_indication,
-                    format!("{:?}", e),
+                    &e,
                     None,
                 );
             }

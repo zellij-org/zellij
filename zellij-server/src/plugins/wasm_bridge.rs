@@ -1424,10 +1424,16 @@ impl WasmBridge {
         }
         Ok(())
     }
-    /// An error a plugin ran into, from whichever thread hit it. A slot of
-    /// a shared plugin is recorded under its instance; an error that arrives
-    /// after its plugin unloaded is dropped.
-    pub fn record_plugin_error(&mut self, plugin_id: PluginId, record: PluginErrorRecord) {
+    /// Errors a plugin ran into, from whichever thread hit them, and how
+    /// many never made it here. A slot of a shared plugin is recorded under
+    /// its instance; errors that arrive after their plugin unloaded are
+    /// dropped.
+    pub fn record_plugin_errors(
+        &mut self,
+        plugin_id: PluginId,
+        records: Vec<PluginErrorRecord>,
+        lost: u64,
+    ) {
         let plugin_id = self
             .shared_slot_owner
             .get(&plugin_id)
@@ -1445,7 +1451,10 @@ impl WasmBridge {
             // which forgets its errors.
             || self.location_of_loading_plugin(plugin_id).is_some();
         if is_loaded {
-            self.plugin_errors.record(plugin_id, record);
+            for record in records {
+                self.plugin_errors.record(plugin_id, record);
+            }
+            self.plugin_errors.count_lost(plugin_id, lost);
         }
     }
     /// Where a plugin that is still loading, or failed to, comes from, as

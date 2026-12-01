@@ -337,6 +337,7 @@ impl<'a> PluginLoader<'a> {
             shared: None,
             api_trace: self.api_trace.clone(),
             is_worker: false,
+            error_reports: Default::default(),
         };
         let mut store = Store::new(&self.engine, plugin_env);
 
@@ -452,6 +453,7 @@ impl<'a> PluginLoader<'a> {
             shared: None,
             api_trace: self.api_trace.clone(),
             is_worker: true,
+            error_reports: Default::default(),
         };
         let mut store = Store::new(&self.engine, plugin_env);
 

@@ -244,6 +244,8 @@ pub enum PluginInstruction {
     ListClientsToPlugin(SessionLayoutMetadata, PluginId, ClientId),
     DeliverDiagnostics(DiagnosticsReport, DiagnosticsReplyTo),
     RecordPluginError(PluginId, zellij_utils::diagnostics::PluginErrorRecord),
+    /// A plugin instance's commands ran into errors: take all it gathered.
+    RecordPluginErrors(PluginId, error_log::ErrorReports),
     /// A plugin subscribed to or unsubscribed from `PluginApiTrace`.
     ApiTraceSubscriptionsChanged,
     /// Send the trace records waiting to the trace's subscribers.
@@ -363,7 +365,8 @@ impl From<&PluginInstruction> for PluginContext {
             },
             PluginInstruction::ListClientsToPlugin(..) => PluginContext::ListClientsToPlugin,
             PluginInstruction::DeliverDiagnostics(..) => PluginContext::DeliverDiagnostics,
-            PluginInstruction::RecordPluginError(..) => PluginContext::RecordPluginError,
+            PluginInstruction::RecordPluginError(..)
+            | PluginInstruction::RecordPluginErrors(..) => PluginContext::RecordPluginError,
             PluginInstruction::ApiTraceSubscriptionsChanged => {
                 PluginContext::ApiTraceSubscriptionsChanged
             },
@@ -1136,7 +1139,11 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::RecordPluginError(plugin_id, record) => {
-                wasm_bridge.record_plugin_error(plugin_id, record);
+                wasm_bridge.record_plugin_errors(plugin_id, vec![record], 0);
+            },
+            PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
+                let (records, lost) = reports.take();
+                wasm_bridge.record_plugin_errors(plugin_id, records, lost);
             },
             PluginInstruction::ApiTraceSubscriptionsChanged => {
                 wasm_bridge.refresh_api_trace();

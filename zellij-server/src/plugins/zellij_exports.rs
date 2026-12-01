@@ -133,20 +133,26 @@ use zellij_utils::plugin_api::plugin_command::{
 /// for code that runs on the command's own thread; a spawned thread's
 /// errors would never be collected.
 macro_rules! log_plugin_error {
-    ($($arg:tt)+) => {{
-        let message = format!($($arg)+);
+    ($format:literal $($arg:tt)*) => {{
+        let message = format!($format $($arg)*);
         log::error!("{}", message);
-        zellij_utils::errors::note_swallowed_error(&message);
+        // Diagnostics keep the format string, not the arguments: those are
+        // the plugin's, such as paths and command lines.
+        zellij_utils::errors::note_swallowed_error(&super::error_log::logged_message(
+            $format, &message,
+        ));
     }};
 }
 
 /// Like `log_plugin_error`, at warning level: for a command the host
 /// refuses or skips without telling the plugin.
 macro_rules! log_plugin_warning {
-    ($($arg:tt)+) => {{
-        let message = format!($($arg)+);
+    ($format:literal $($arg:tt)*) => {{
+        let message = format!($format $($arg)*);
         log::warn!("{}", message);
-        zellij_utils::errors::note_swallowed_error(&message);
+        zellij_utils::errors::note_swallowed_error(&super::error_log::logged_message(
+            $format, &message,
+        ));
     }};
 }
 
@@ -1602,13 +1608,13 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                             .unwrap_or("UNKNOWN".to_owned()),
                         CommandType::from_str(&command.to_string()).with_context(err_context)?
                     );
-                    super::error_log::report(
+                    env.error_reports.report(
                         &env.senders,
                         env.plugin_id,
                         zellij_utils::diagnostics::PluginErrorKind::Denied,
                         command_type,
                         permission,
-                        "the plugin doesn't have the permission this command needs".to_owned(),
+                        "the plugin doesn't have the permission this command needs",
                     );
                 },
             };
@@ -1629,23 +1635,23 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
         (kind, format!("{error:#}"))
     });
     if let Some((kind, message)) = &failure {
-        super::error_log::report(
+        env.error_reports.report(
             &env.senders,
             env.plugin_id,
             *kind,
             command_type,
             None,
-            message.clone(),
+            message,
         );
     }
     for message in &swallowed {
-        super::error_log::report(
+        env.error_reports.report(
             &env.senders,
             env.plugin_id,
             PluginErrorKind::Failed,
             command_type,
             None,
-            message.clone(),
+            message,
         );
     }
     if let Some(started) = trace_started {

@@ -274,23 +274,38 @@ fn file_name(path: &Path) -> String {
 
 /// A plugin URL by its name and no more: `zellij:tab-bar` and an alias
 /// stay, a file keeps its name, and a remote plugin its host (never its
-/// user, path or query).
+/// user, path or query). Read as a URL first, as Zellij reads plugin
+/// locations, so `https:example.org/p.wasm` is the remote plugin it is.
 fn plugin_name(url: &str) -> String {
-    if let Some(tag) = url.strip_prefix("zellij:") {
-        let tag: String = tag
-            .chars()
-            .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
-            .collect();
-        return format!("zellij:{tag}");
+    match url::Url::parse(url) {
+        Ok(parsed) => match parsed.scheme() {
+            "zellij" => {
+                let tag: String = parsed
+                    .path()
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+                    .collect();
+                format!("zellij:{tag}")
+            },
+            "file" => file_name(Path::new(parsed.path())),
+            "http" | "https" => parsed
+                .host_str()
+                .map(str::to_string)
+                .unwrap_or_else(|| "(no host)".to_string()),
+            // A Windows path such as C:\plugins\p.wasm.
+            scheme if scheme.len() == 1 => file_name(Path::new(url)),
+            _ => "(other URL)".to_string(),
+        },
+        // An alias, or a path without a scheme.
+        Err(_) => {
+            let name = file_name(Path::new(url.split(['?', '#']).next().unwrap_or(url)));
+            if name.contains(['@', ':']) {
+                "(unreadable name)".to_string()
+            } else {
+                name
+            }
+        },
     }
-    let path = url.split(['?', '#']).next().unwrap_or(url);
-    if let Some(path) = path.strip_prefix("file:") {
-        return file_name(Path::new(path));
-    }
-    if url.contains("://") {
-        return host(url);
-    }
-    file_name(Path::new(path))
 }
 
 fn byte_count(n: usize) -> String {
@@ -702,6 +717,9 @@ mod tests {
             ("zellij:tab-bar?anything=else", "zellij:tab-bar"),
             ("file:///home/me/plugins/notes.wasm", "notes.wasm"),
             ("session-manager", "session-manager"),
+            ("https:example.org/internal/plugin.wasm", "example.org"),
+            ("user:secret@example.org", "(other URL)"),
+            (r"C:\plugins\notes.wasm", "notes.wasm"),
         ] {
             assert_eq!(plugin_name(url), name, "{url}");
         }

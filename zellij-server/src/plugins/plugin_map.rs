@@ -402,6 +402,9 @@ pub struct PluginEnv {
     /// A worker's environment: it shares its plugin's id and client, but
     /// receives no events.
     pub is_worker: bool,
+    /// The errors this instance's commands run into, on their way to the
+    /// plugin thread.
+    pub error_reports: crate::plugins::error_log::ErrorReports,
     /// The session's plugin API trace, shared by every plugin.
     pub api_trace: super::api_trace::ApiTrace,
 }
