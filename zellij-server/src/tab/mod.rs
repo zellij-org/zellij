@@ -5796,6 +5796,7 @@ impl Tab {
                             permissions,
                             status,
                             None,
+                            false,
                         ))
                         .with_context(err_context)?;
                     should_update_ui = true;
