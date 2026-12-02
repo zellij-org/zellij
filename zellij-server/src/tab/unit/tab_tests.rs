@@ -15,7 +15,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::path::PathBuf;
 use tokio::sync::oneshot;
 use zellij_utils::channels::{unbounded, ChannelWithContext, Receiver, SenderWithContext};
-use zellij_utils::data::{Direction, Event, NewPanePlacement, Resize, ResizeStrategy, WebSharing};
+use zellij_utils::data::{
+    Direction, Event, FloatingPaneCoordinates, NewPanePlacement, Resize, ResizeStrategy, WebSharing,
+};
 use zellij_utils::errors::prelude::*;
 use zellij_utils::errors::ErrorContext;
 use zellij_utils::input::layout::{SplitDirection, SplitSize, TiledPaneLayout};
@@ -2208,6 +2210,50 @@ pub fn adding_floating_pane_while_fullscreen_unsets_fullscreen() {
         !tab.floating_panes.fullscreen_is_active(),
         "Adding a floating pane breaks out of floating fullscreen"
     );
+}
+
+#[test]
+pub fn opening_an_unfocused_floating_plugin_preserves_floating_fullscreen() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let (mut tab, _plugin_receiver) = create_new_tab_with_plugin_receiver(size, false);
+    let terminal = PaneId::Terminal(2);
+    tab.new_floating_pane(terminal, None, None, false, true, None, None)
+        .unwrap();
+    tab.toggle_active_pane_fullscreen(1);
+    let fullscreen_geom = floating_pane_geom(&tab, terminal);
+
+    let tooltip = PaneId::Plugin(1);
+    let coordinates = FloatingPaneCoordinates::new(
+        Some("2".to_owned()),
+        Some("10".to_owned()),
+        Some("40".to_owned()),
+        Some("8".to_owned()),
+        Some(true),
+        Some(false),
+    )
+    .unwrap();
+    tab.new_pane(
+        tooltip,
+        None,
+        None,
+        false,
+        false,
+        NewPanePlacement::Floating(Some(coordinates)),
+        Some(1),
+        None,
+    )
+    .unwrap();
+
+    assert!(tab.floating_panes.panes_contain(&tooltip));
+    assert_eq!(tab.floating_panes.fullscreen_pane_id(), Some(terminal));
+    assert_eq!(tab.floating_panes.active_pane_id(1), Some(terminal));
+    assert_eq!(floating_pane_geom(&tab, terminal), fullscreen_geom);
+
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(!tab.floating_panes.fullscreen_is_active());
 }
 
 #[test]

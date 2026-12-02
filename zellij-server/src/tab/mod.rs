@@ -8905,7 +8905,8 @@ impl Tab {
         client_id: Option<ClientId>,
     ) -> Result<Option<Box<dyn Pane>>> {
         let err_context = || format!("failed to add floating pane");
-        if self.floating_panes.fullscreen_is_active() {
+        let unfocused_plugin = matches!(pane_id, PaneId::Plugin(_)) && !should_focus_new_pane;
+        if self.floating_panes.fullscreen_is_active() && !unfocused_plugin {
             self.floating_panes.unset_fullscreen();
         }
         if let Some(mut new_pane_geom) = self.floating_panes.find_room_for_new_pane() {
@@ -8948,7 +8949,9 @@ impl Tab {
             // confusing and not what the user intends
             self.swap_layouts.set_is_floating_damaged(); // we do this so that we won't skip to the
                                                          // next layout
-            self.relayout_floating_panes(false)?;
+            if !self.floating_panes.fullscreen_is_active() {
+                self.relayout_floating_panes(false)?;
+            }
         }
         Ok(None)
     }
