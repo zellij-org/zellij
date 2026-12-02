@@ -28,11 +28,6 @@ use crate::thread_bus::ThreadSenders;
 /// counted in the total.
 pub const PLUGIN_ERROR_LOG_SIZE: usize = 64;
 
-/// One panic reaches us twice: zellij-tile's panic hook reports the panic's
-/// message, then the trap it causes fails the call that was running. A crash
-/// this close to another, before or after it, is the same one.
-const SAME_CRASH_WINDOW_MS: u64 = 1_000;
-
 /// The longest message kept, in characters.
 const MESSAGE_MAX_CHARS: usize = 300;
 
@@ -98,15 +93,15 @@ impl History {
     }
 }
 
-/// Errors on their way to a plugin's log: crashes in both forms together,
-/// and the rest as each form gathered them.
+/// Errors on their way to a plugin's log, as each form gathered them.
+///
+/// A panic reaches the log once: the panic hook reports it, and the trap it
+/// causes, in the same call of the same store, isn't reported again (see
+/// `PluginEnv::panic_reported`). Crashes are counted like any error.
 #[derive(Debug, Default)]
 pub struct Arrivals {
     full: Vec<PluginErrorRecord>,
     redacted: Vec<PluginErrorRecord>,
-    /// Whether a crash is one counted already is decided once, for both
-    /// forms and the total: so crashes go apart, each with both its forms.
-    crashes: Vec<ErrorReport>,
     /// Errors pushed out before they got here, repeats included, as the
     /// full form counts them.
     lost: u64,
@@ -114,33 +109,20 @@ pub struct Arrivals {
 
 impl Arrivals {
     fn is_empty(&self) -> bool {
-        self.full.is_empty()
-            && self.redacted.is_empty()
-            && self.crashes.is_empty()
-            && self.lost == 0
+        self.full.is_empty() && self.redacted.is_empty() && self.lost == 0
     }
 }
 
 impl From<ErrorReport> for Arrivals {
     fn from(report: ErrorReport) -> Self {
-        if report.is_crash() {
-            return Arrivals {
-                crashes: vec![report],
-                ..Default::default()
-            };
-        }
         let (full, redacted) = report.into_records();
         Arrivals {
             full: vec![full],
             redacted: vec![redacted],
-            ..Default::default()
+            lost: 0,
         }
     }
 }
-
-/// The most crashes a log remembers the times of, to tell a crash it
-/// counted already.
-const CRASH_TIMES_KEPT: usize = 16;
 
 #[derive(Debug, Default)]
 struct Log {
@@ -148,33 +130,6 @@ struct Log {
     total: u64,
     full: History,
     redacted: History,
-    /// When the latest crashes counted happened.
-    crash_times: VecDeque<u64>,
-}
-
-impl Log {
-    /// One panic reaches us twice: see `SAME_CRASH_WINDOW_MS`. A crash that
-    /// close to one counted already, before or after it, is that one, in
-    /// both histories and the total alike. Keeping the first to arrive
-    /// keeps the panic's own message: the trap it caused comes after.
-    fn take_crash(&mut self, report: ErrorReport) {
-        let at = report.record.unix_time_ms;
-        if self
-            .crash_times
-            .iter()
-            .any(|counted| counted.abs_diff(at) < SAME_CRASH_WINDOW_MS)
-        {
-            return;
-        }
-        self.crash_times.push_back(at);
-        if self.crash_times.len() > CRASH_TIMES_KEPT {
-            self.crash_times.pop_front();
-        }
-        let (full, redacted) = report.into_records();
-        self.total += u64::from(full.repeats.max(1));
-        self.full.take(full);
-        self.redacted.take(redacted);
-    }
 }
 
 /// Every plugin's log, by plugin id (for a shared plugin, its instance id).
@@ -200,9 +155,6 @@ impl PluginErrorLogs {
         }
         for record in arrivals.redacted {
             log.redacted.take(record);
-        }
-        for crash in arrivals.crashes {
-            log.take_crash(crash);
         }
     }
 
@@ -275,10 +227,6 @@ pub struct ErrorReport {
 }
 
 impl ErrorReport {
-    fn is_crash(&self) -> bool {
-        self.record.kind == PluginErrorKind::Crashed
-    }
-
     /// Whether the plugin couldn't load: its load is over.
     pub fn is_load_failure(&self) -> bool {
         self.record.kind == PluginErrorKind::LoadFailed
@@ -345,8 +293,6 @@ pub struct ErrorReports {
 struct PendingErrors {
     full: History,
     redacted: History,
-    /// Each with both its forms: see `Arrivals::crashes`.
-    crashes: VecDeque<ErrorReport>,
     /// Errors pushed out of `full` before the plugin thread took them,
     /// repeats included.
     lost: u64,
@@ -378,18 +324,10 @@ impl ErrorReports {
         let Ok(mut pending) = self.pending.lock() else {
             return false;
         };
-        if report.is_crash() {
-            pending.crashes.push_back(report);
-            if pending.crashes.len() > PLUGIN_ERROR_LOG_SIZE {
-                pending.crashes.pop_front();
-                pending.lost += 1;
-            }
-        } else {
-            let (full, redacted) = report.into_records();
-            let pushed_out = pending.full.take(full);
-            pending.lost += pushed_out;
-            pending.redacted.take(redacted);
-        }
+        let (full, redacted) = report.into_records();
+        let pushed_out = pending.full.take(full);
+        pending.lost += pushed_out;
+        pending.redacted.take(redacted);
         !std::mem::replace(&mut pending.queued, true)
     }
 
@@ -403,7 +341,6 @@ impl ErrorReports {
         Arrivals {
             full: pending.full.take_all(),
             redacted: pending.redacted.take_all(),
-            crashes: std::mem::take(&mut pending.crashes).into(),
             lost: std::mem::take(&mut pending.lost),
         }
     }
@@ -675,24 +612,6 @@ mod tests {
         );
     }
 
-    fn crash(at: u64, message: &str) -> ErrorReport {
-        error(PluginErrorKind::Crashed, at, Message::fixed(message))
-    }
-
-    #[test]
-    fn a_panic_and_the_trap_it_causes_are_one_crash() {
-        let mut logs = PluginErrorLogs::default();
-        logs.record(8, crash(1_000, "devtools-chaos: panic mode"));
-        logs.record(8, crash(1_000, "Failed to apply event: wasm unreachable"));
-        logs.record(8, crash(9_000, "devtools-chaos: panic mode"));
-        let (_, total, records) = logs.logs(true).next().unwrap();
-        assert_eq!(total, 2, "the trap isn't counted");
-        assert_eq!(records.len(), 1);
-        assert_eq!(records[0].message, "devtools-chaos: panic mode");
-        assert_eq!(records[0].repeats, 2, "a later crash counts again");
-        assert_eq!(records[0].unix_time_ms, 9_000);
-    }
-
     #[test]
     fn errors_arriving_latest_first_still_fold_into_one_row() {
         // A cause, then warnings that look the same once redacted, as two
@@ -725,9 +644,9 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_is_counted_once_in_the_total_and_both_histories() {
-        // Two panics with different messages, then a late report dated
-        // between them, close to the first: the same crash as it.
+    fn crashes_close_together_are_each_counted_in_both_histories_alike() {
+        // Two instances, or a worker and its plugin, crashing within a
+        // second of each other: two crashes, however close.
         let mut logs = PluginErrorLogs::default();
         let panic_at = |at, full: &str| {
             let mut report = failure("the plugin panicked; …", full);
@@ -743,8 +662,8 @@ mod tests {
             let shown = records.iter().map(|record| u64::from(record.repeats)).sum();
             (total, shown)
         };
-        assert_eq!(occurrences(false), (2, 2));
-        assert_eq!(occurrences(true), (2, 2), "the redacted rows agree");
+        assert_eq!(occurrences(false), (3, 3));
+        assert_eq!(occurrences(true), (3, 3), "the redacted rows agree");
     }
 
     #[test]

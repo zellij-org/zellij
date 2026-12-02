@@ -291,6 +291,9 @@ pub struct WasmBridge {
     // message,
     // payload>
     loading_plugins: HashSet<(PluginId, RunPlugin)>, // tracks loading plugins without handles
+    /// Plugins asked for by an alias that resolved to nothing, by the alias:
+    /// each still has a pane showing why, and an error log, until it closes.
+    unresolved_aliases: HashMap<PluginId, String>,
     plugins_to_unload_once_loaded: HashSet<PluginId>,
     pending_plugin_reloads: HashSet<RunPlugin>,
     path_to_default_shell: PathBuf,
@@ -372,6 +375,7 @@ impl WasmBridge {
             cached_resizes_for_pending_plugins: HashMap::new(),
             cached_worker_messages: HashMap::new(),
             loading_plugins: HashSet::new(),
+            unresolved_aliases: HashMap::new(),
             plugins_to_unload_once_loaded: HashSet::new(),
             pending_plugin_reloads: HashSet::new(),
             zellij_cwd,
@@ -666,17 +670,63 @@ impl WasmBridge {
         Ok((plugin_id, client_id))
     }
     /// The events and size kept for a plugin while it loads, dropped once
-    /// its load failed or its pane closed: nothing would get them. Kept,
-    /// they would keep the plugin's instances for other clients from
-    /// hearing events, and have every action converted for a replay that
-    /// never comes.
+    /// its pane closed: nothing would get them. Kept, they would keep the
+    /// plugin's instances for other clients from hearing events, and have
+    /// every action converted for a replay that never comes.
     pub fn forget_pending_events(&mut self, plugin_id: PluginId) {
         self.cached_events_for_pending_plugins.remove(&plugin_id);
         self.cached_resizes_for_pending_plugins.remove(&plugin_id);
     }
+    /// A load that failed. What waited for it goes to the plugin's instances
+    /// that still run, such as the previous one of a reload or the plugin's
+    /// for other clients, which can then hear events again. A CLI pipe left
+    /// waiting on a client with no instance to answer it is released. The
+    /// plugin stays listed as loading, for its error log, until its pane
+    /// closes or the load that failed says it's done.
+    pub fn load_failed(&mut self, plugin_id: PluginId, shutdown_sender: Sender<()>) -> Result<()> {
+        self.apply_cached_events_and_resizes_for_plugin(plugin_id, shutdown_sender)?;
+        let running_for: HashSet<ClientId> = self
+            .plugin_map
+            .lock()
+            .unwrap()
+            .all_plugin_ids()
+            .into_iter()
+            .filter(|(running_plugin_id, _)| *running_plugin_id == plugin_id)
+            .map(|(_, client_id)| client_id)
+            .collect();
+        let pipes_to_release = if running_for.is_empty() {
+            self.pending_pipes.unload_plugin(&plugin_id)
+        } else {
+            let clients: Vec<ClientId> = self.connected_clients.lock().unwrap().clone();
+            clients
+                .into_iter()
+                .filter(|client_id| !running_for.contains(client_id))
+                .flat_map(|client_id| {
+                    self.pending_pipes
+                        .unload_plugin_client(&plugin_id, &client_id)
+                })
+                .collect()
+        };
+        self.send_pipe_releases(pipes_to_release);
+        Ok(())
+    }
+    /// After a load: a plugin asked for by an alias that resolved to
+    /// nothing failed under that alias, and its error log says so.
+    pub fn remember_unresolved_alias(
+        &mut self,
+        plugin_id: PluginId,
+        run_plugin: &Option<RunPlugin>,
+        run_plugin_or_alias: &RunPluginOrAlias,
+    ) {
+        if run_plugin.is_none() {
+            self.unresolved_aliases
+                .insert(plugin_id, run_plugin_or_alias.location_string());
+        }
+    }
     pub fn unload_plugin(&mut self, pid: PluginId) -> Result<()> {
         info!("Bye from plugin {}", &pid);
         self.plugin_errors.forget(pid);
+        self.unresolved_aliases.remove(&pid);
         let _ = self
             .senders
             .send_to_screen(ScreenInstruction::ClearLiveViewsOfPlugin(pid));
@@ -740,7 +790,12 @@ impl WasmBridge {
                             Err(e) => {
                                 log::error!("{:?}", e);
                                 let stringified_error = format!("{:?}", e).replace("\n", "\n\r");
-                                handle_plugin_crash(plugin_id, stringified_error, senders.clone());
+                                handle_plugin_crash(
+                                    plugin_id,
+                                    stringified_error,
+                                    senders.clone(),
+                                    took_reported_panic(&rp),
+                                );
                             },
                         }
                         let cache_dir = rp.store.data().plugin_own_data_dir.clone();
@@ -1016,6 +1071,24 @@ impl WasmBridge {
                         },
                         Err(e) => {
                             log::error!("Failed to load plugin for new client: {}", e);
+                            // Its log, and what waited for it, as any failed
+                            // load's; then it's done loading, so later
+                            // reloads of the plugin aren't held back.
+                            super::error_log::report(
+                                &senders,
+                                plugin_id,
+                                zellij_utils::diagnostics::PluginErrorKind::LoadFailed,
+                                None,
+                                None,
+                                super::error_log::Message::new(
+                                    &super::error_log::LoadFailure::redacted_reason(&e),
+                                    &format!("{e:?}"),
+                                ),
+                            );
+                            let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
+                                plugin_ids: vec![plugin_id],
+                                done_receiving_permissions: false,
+                            });
                         },
                     }
                 },
@@ -1240,6 +1313,7 @@ impl WasmBridge {
                                             plugin_id,
                                             stringified_error,
                                             senders.clone(),
+                                            took_reported_panic(&running_plugin),
                                         );
                                     },
                                 }
@@ -1483,7 +1557,8 @@ impl WasmBridge {
             || self
                 .loading_plugins
                 .iter()
-                .any(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id);
+                .any(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
+            || self.unresolved_aliases.contains_key(&plugin_id);
         if is_loaded {
             self.plugin_errors.take(plugin_id, arrivals);
         }
@@ -1496,6 +1571,14 @@ impl WasmBridge {
             .find(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
             .map(|(_, run_plugin)| {
                 crate::diagnostics::location_for_report(&run_plugin.location, redact)
+            })
+            .or_else(|| {
+                let alias = self.unresolved_aliases.get(&plugin_id)?;
+                Some(if redact {
+                    zellij_utils::diagnostics::redacted_plugin_location(alias)
+                } else {
+                    alias.clone()
+                })
             })
     }
     pub fn get_plugin_cwd(&self, plugin_id: PluginId, client_id: ClientId) -> Option<PathBuf> {
@@ -1748,6 +1831,7 @@ impl WasmBridge {
                                         plugin_id,
                                         stringified_error,
                                         senders.clone(),
+                                        took_reported_panic(&running_plugin),
                                     );
                                 },
                             }
@@ -2341,6 +2425,7 @@ impl WasmBridge {
                                                     plugin_id,
                                                     stringified_error,
                                                     senders.clone(),
+                                                    took_reported_panic(&running_plugin),
                                                 );
                                             },
                                         }
@@ -4113,18 +4198,36 @@ pub fn apply_event_to_plugin(
     Ok(delivered)
 }
 
-/// A crash, from the error the plugin's call ended in: recorded in its
-/// error log, and shown in its pane.
-pub fn handle_plugin_crash(plugin_id: PluginId, message: String, senders: ThreadSenders) {
-    super::error_log::report(
-        &senders,
-        plugin_id,
-        zellij_utils::diagnostics::PluginErrorKind::Crashed,
-        None,
-        None,
-        super::error_log::crash_message(&message),
-    );
+/// A crash, from the error the plugin's call ended in: shown in its pane,
+/// and recorded in its error log unless `panic_reported`, when the panic
+/// that caused it was.
+pub fn handle_plugin_crash(
+    plugin_id: PluginId,
+    message: String,
+    senders: ThreadSenders,
+    panic_reported: bool,
+) {
+    if !panic_reported {
+        super::error_log::report(
+            &senders,
+            plugin_id,
+            zellij_utils::diagnostics::PluginErrorKind::Crashed,
+            None,
+            None,
+            super::error_log::crash_message(&message),
+        );
+    }
     show_plugin_crash(plugin_id, message, &senders);
+}
+
+/// Whether the plugin's panic hook reported a panic during the call that
+/// just ended: then the call's trap is that panic. Taking it clears it.
+pub fn took_reported_panic(running_plugin: &RunningPlugin) -> bool {
+    running_plugin
+        .store
+        .data()
+        .panic_reported
+        .swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Shows a crash in the plugin's pane, without recording it.

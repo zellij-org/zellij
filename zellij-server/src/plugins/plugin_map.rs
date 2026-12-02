@@ -407,6 +407,10 @@ pub struct PluginEnv {
     pub error_reports: crate::plugins::error_log::ErrorReports,
     /// The session's plugin API trace, shared by every plugin.
     pub api_trace: super::api_trace::ApiTrace,
+    /// The plugin's panic hook reported a panic during the call running:
+    /// the trap it causes is that panic, recorded once already. Each store
+    /// has its own, so a panic tells only its own trap.
+    pub panic_reported: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone)]

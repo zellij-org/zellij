@@ -61,12 +61,18 @@ impl RunningWorker {
             .call(&mut self.store, ())
             .with_context(err_context)
         {
-            // A panic in the worker reported itself already; this is the
-            // trap it caused, the same crash.
-            self.report(
-                PluginErrorKind::Crashed,
-                crash_message(&format!("{error:?}")),
-            );
+            // Unless the worker's panic, reported already, caused the trap.
+            let panic_reported = self
+                .store
+                .data()
+                .panic_reported
+                .swap(false, std::sync::atomic::Ordering::Relaxed);
+            if !panic_reported {
+                self.report(
+                    PluginErrorKind::Crashed,
+                    crash_message(&format!("{error:?}")),
+                );
+            }
             return Err(error);
         }
         Ok(())

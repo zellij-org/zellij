@@ -10331,6 +10331,78 @@ pub fn a_plugin_panic_lands_once_in_its_error_log() {
 
 #[test]
 #[ignore]
+pub fn each_instance_s_crash_lands_in_its_plugin_s_error_log() {
+    // Both clients' instances panic on the same pipe, within a second of
+    // each other: two crashes. Each panic's own trap isn't a third.
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let temp_folder = tempdir().unwrap();
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(&plugin_thread_sender, client_id, &[], false);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(2));
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "panic_while_handling_pipe".to_owned(),
+        payload: None,
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        DiagnosticsReport {
+            sections: vec![DiagnosticsSection::PluginErrors],
+            ..Default::default()
+        },
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let report = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers");
+    teardown();
+    screen_thread.join().unwrap();
+    let crashes: Vec<_> = report
+        .plugin_errors
+        .iter()
+        .flat_map(|log| log.records.iter())
+        .filter(|record| record.kind == PluginErrorKind::Crashed)
+        .collect();
+    let occurrences: u32 = crashes.iter().map(|record| record.repeats).sum();
+    assert_eq!(occurrences, 2, "{:?}", report.plugin_errors);
+    let total: u64 = report.plugin_errors.iter().map(|log| log.total).sum();
+    assert_eq!(total, 2, "{:?}", report.plugin_errors);
+}
+
+#[test]
+#[ignore]
 pub fn turning_redaction_off_shows_errors_logged_before_in_full() {
     let record = exec_cmd_error_record(true, false);
     assert!(
@@ -10395,22 +10467,222 @@ pub fn a_plugin_whose_download_fails_lands_in_its_error_log() {
     assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
 }
 
+#[test]
+#[ignore]
+pub fn a_plugin_asked_for_by_an_alias_that_resolves_to_nothing_lands_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    use zellij_utils::input::layout::PluginAlias;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let log = load_failure_log_of(
+        temp_folder.path(),
+        RunPluginOrAlias::Alias(PluginAlias::new("no-such-alias", &None, None)),
+    );
+    assert_eq!(log.location, "no-such-alias", "{log:?}");
+    assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let plugin_copy = plugin_host_folder.join("fixture-copy.wasm");
+    std::fs::copy(&*PLUGIN_FIXTURE, &plugin_copy).unwrap();
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("fixture".to_owned()),
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::File(plugin_copy.clone()),
+            ..Default::default()
+        }),
+        Some(1),
+        None,
+        client_id,
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    // The reload reads the file again, and fails: the instance running
+    // stays, and gets what came for the plugin meanwhile.
+    std::fs::write(&plugin_copy, b"not a wasm module").unwrap();
+    let _ = plugin_thread_sender.send(PluginInstruction::ReloadPluginWithId(0));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "message_name".to_owned(),
+        payload: Some("message_payload".to_owned()),
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let answered = || {
+        received_screen_instructions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|instruction| {
+                matches!(instruction, ScreenInstruction::PluginBytes(..))
+                    && format!("{instruction:?}").contains("input_pipe_id")
+            })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !answered() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let answered = answered();
+    teardown();
+    screen_thread.join().unwrap();
+    assert!(
+        answered,
+        "the previous instance never got the pipe sent while its reload failed, \
+         so its `zellij pipe` client waits until the pane closes"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_waiting_on_a_plugin_that_fails_to_load_is_released() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let client_id = 1;
+    // A download nothing answers: the plugin is loading, its pipes waiting
+    // on it, until the download fails.
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let missing_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::Remote(missing_url.to_owned()),
+        ..Default::default()
+    });
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("missing".to_owned()),
+        missing_plugin,
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    // Queued right after the load, and sent to that plugin, it reaches it
+    // while it's still loading: it waits on it, and the failure comes after.
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "to_a_plugin_still_loading".to_owned(),
+        payload: None,
+        plugin: Some(missing_url.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let released = || {
+        received_server_instruction.lock().unwrap().iter().any(|i| {
+            matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == "input_pipe_id")
+        })
+    };
+    while !released() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let released = released();
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "the `zellij pipe` client stays blocked on a plugin whose load failed, \
+         until its pane closes"
+    );
+}
+
 /// Loads a plugin from `location`, which fails, and returns the error log
 /// a report shows for it.
 fn load_failure_log(
     folder: &std::path::Path,
     location: RunPluginLocation,
 ) -> zellij_utils::diagnostics::PluginErrorLog {
+    load_failure_log_of(
+        folder,
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location,
+            ..Default::default()
+        }),
+    )
+}
+
+fn load_failure_log_of(
+    folder: &std::path::Path,
+    run_plugin: RunPluginOrAlias,
+) -> zellij_utils::diagnostics::PluginErrorLog {
     use crate::diagnostics::DiagnosticsReplyTo;
     use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
     let (plugin_thread_sender, _screen_receiver, teardown) =
         create_plugin_thread(Some(PathBuf::from(folder)), None);
     let client_id = 1;
-    let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
-        _allow_exec_host_cmd: false,
-        location,
-        ..Default::default()
-    });
     let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
     let _ = plugin_thread_sender.send(PluginInstruction::Load(
         Some(false),
@@ -14830,6 +15102,7 @@ fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
         api_trace: Default::default(),
         is_worker: false,
         error_reports: Default::default(),
+        panic_reported: Default::default(),
     }
 }
 

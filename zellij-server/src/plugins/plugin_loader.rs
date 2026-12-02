@@ -338,6 +338,7 @@ impl<'a> PluginLoader<'a> {
             api_trace: self.api_trace.clone(),
             is_worker: false,
             error_reports: Default::default(),
+            panic_reported: Default::default(),
         };
         let mut store = Store::new(&self.engine, plugin_env);
 
@@ -454,6 +455,7 @@ impl<'a> PluginLoader<'a> {
             api_trace: self.api_trace.clone(),
             is_worker: true,
             error_reports: Default::default(),
+            panic_reported: Default::default(),
         };
         let mut store = Store::new(&self.engine, plugin_env);
 

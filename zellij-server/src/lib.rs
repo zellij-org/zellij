@@ -371,6 +371,25 @@ fn settings_without_keybinds(first: &Config, second: &Config) -> BTreeSet<Settin
         .collect()
 }
 
+/// An attaching client's options: its own over the session's saved ones.
+/// But a client whose configuration doesn't say whether to redact
+/// diagnostics gets the default, redacted, rather than another
+/// configuration's opt-out: turning redaction off is each client's own
+/// choice.
+fn options_for_attaching_client(saved: &Options, client: Option<Options>) -> Options {
+    let says_whether_to_redact = client
+        .as_ref()
+        .is_some_and(|options| options.redact_diagnostics.is_some());
+    let mut options = match client {
+        Some(client) => saved.merge(client),
+        None => saved.clone(),
+    };
+    if !says_whether_to_redact && options.redact_diagnostics == Some(false) {
+        options.redact_diagnostics = Some(true);
+    }
+    options
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SessionConfiguration {
     command_line_keybinds: HashMap<ClientId, Options>,
@@ -3096,6 +3115,27 @@ theme \"first\"
     }
 
     #[test]
+    fn an_attaching_client_that_doesn_t_say_gets_redaction_not_another_s_opt_out() {
+        let with = |redact: Option<bool>| Options {
+            redact_diagnostics: redact,
+            ..Default::default()
+        };
+        let attaching = |saved: Option<bool>, client: Option<Option<bool>>| {
+            options_for_attaching_client(&with(saved), client.map(with)).redact_diagnostics
+        };
+        // The session started with it off; a stock configuration attaches.
+        assert_eq!(attaching(Some(false), Some(None)), Some(true));
+        assert_eq!(attaching(Some(false), None), Some(true));
+        // A client's own say stands.
+        assert_eq!(attaching(Some(false), Some(Some(false))), Some(false));
+        assert_eq!(attaching(Some(true), Some(Some(false))), Some(false));
+        assert_eq!(attaching(None, Some(Some(true))), Some(true));
+        // Nothing to override: left as it was, on by default.
+        assert_eq!(attaching(None, Some(None)), None);
+        assert_eq!(attaching(Some(true), Some(None)), Some(true));
+    }
+
+    #[test]
     fn diagnostics_are_redacted_while_any_attached_client_wants_it() {
         let mut session_configuration = session_configuration_with_one_client("");
         // Client 2 attached with redaction off; client 1 has it on.
@@ -4393,10 +4433,8 @@ pub fn start_server_impl(
                         ExitReason::KickedByHost,
                     ));
                 }
-                let runtime_config_options = match cli_assets.configuration_options {
-                    Some(configuration_options) => config.options.merge(configuration_options),
-                    None => config.options.clone(),
-                };
+                let runtime_config_options =
+                    options_for_attaching_client(&config.options, cli_assets.configuration_options);
 
                 let client_attributes = ClientAttributes {
                     size: cli_assets.terminal_window_size,

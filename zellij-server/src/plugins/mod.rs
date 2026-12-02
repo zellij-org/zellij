@@ -504,6 +504,11 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
+                        wasm_bridge.remember_unresolved_alias(
+                            plugin_id,
+                            &run_plugin,
+                            &run_plugin_or_alias,
+                        );
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPlugin(
                             should_float,
                             should_be_open_in_place,
@@ -814,6 +819,11 @@ pub(crate) fn plugin_thread_main(
                             Some(client_id),
                         ) {
                             Ok((plugin_id, _client_id)) => {
+                                wasm_bridge.remember_unresolved_alias(
+                                    plugin_id,
+                                    &run_plugin,
+                                    &run_plugin_or_alias,
+                                );
                                 plugin_ids
                                     .entry(run_plugin_or_alias.clone())
                                     .or_default()
@@ -906,6 +916,11 @@ pub(crate) fn plugin_thread_main(
                                 Some(client_id),
                             ) {
                                 Ok((plugin_id, _client_id)) => {
+                                    wasm_bridge.remember_unresolved_alias(
+                                        plugin_id,
+                                        &run_plugin,
+                                        &run_plugin_or_alias,
+                                    );
                                     plugin_ids
                                         .entry(run_plugin_or_alias.clone())
                                         .or_default()
@@ -1145,10 +1160,11 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::RecordPluginError(plugin_id, report) => {
-                if report.is_load_failure() {
-                    wasm_bridge.forget_pending_events(plugin_id);
-                }
+                let load_failed = report.is_load_failure();
                 wasm_bridge.record_plugin_errors(plugin_id, report.into());
+                if load_failed {
+                    wasm_bridge.load_failed(plugin_id, shutdown_send.clone())?;
+                }
             },
             PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
                 wasm_bridge.record_plugin_errors(plugin_id, reports.take());
@@ -1931,6 +1947,7 @@ fn load_background_plugin(
         is_background,
     ) {
         Ok((plugin_id, client_id)) => {
+            wasm_bridge.remember_unresolved_alias(plugin_id, &run_plugin, &run_plugin_or_alias);
             let should_float = None;
             let should_be_open_in_place = false;
             let pane_title = None;

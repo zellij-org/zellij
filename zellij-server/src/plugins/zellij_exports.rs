@@ -6817,6 +6817,10 @@ fn report_panic(env: &PluginEnv, msg: &str) {
             .senders
             .send_to_plugin(PluginInstruction::UnregisterSettingsEntry(env.plugin_id));
     }
+    // The trap this panic causes ends the call: it's this crash, not
+    // another.
+    env.panic_reported
+        .store(true, std::sync::atomic::Ordering::Relaxed);
     // Recorded once for the instance, however many panes show it, and
     // gathered with its commands' errors: a plugin can report a panic as
     // often as it likes.

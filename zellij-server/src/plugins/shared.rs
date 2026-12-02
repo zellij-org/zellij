@@ -6,7 +6,8 @@ use crate::plugins::plugin_map::{PluginMap, RunningPlugin, SharedSlot, Subscript
 use crate::plugins::plugin_worker::MessageToWorker;
 use crate::plugins::wasm_bridge::{
     check_event_permission, handle_plugin_loading_failure, handle_plugin_successful_loading,
-    show_plugin_crash, subscription_event_type, LoadingContext, PluginCache, PluginRenderAsset,
+    show_plugin_crash, subscription_event_type, took_reported_panic, LoadingContext, PluginCache,
+    PluginRenderAsset,
 };
 use crate::plugins::zellij_exports::{wasi_read_bytes, wasi_read_string, wasi_write_object};
 use crate::plugins::PluginInstruction;
@@ -393,28 +394,38 @@ fn report_instance_error(
 ) {
     let instance_id = running_plugin.store.data().plugin_id;
     let _ = senders.send_to_plugin(PluginInstruction::UnregisterSettingsEntry(instance_id));
-    report_crash(senders, instance_id, pane_slot_ids(running_plugin), error);
+    report_crash(
+        senders,
+        instance_id,
+        pane_slot_ids(running_plugin),
+        error,
+        took_reported_panic(running_plugin),
+    );
 }
 
 /// A crash, recorded once under `recorded_as` however many panes show it,
-/// and shown in each of `pane_slots`: an instance with only background
-/// slots has none, and its crash is still recorded.
+/// unless the panic that caused it was already, and shown in each of
+/// `pane_slots`: an instance with only background slots has none, and its
+/// crash is still recorded.
 fn report_crash(
     senders: &ThreadSenders,
     recorded_as: PluginId,
     pane_slots: Vec<PluginId>,
     error: anyhow::Error,
+    panic_reported: bool,
 ) {
     log::error!("{:?}", error);
     let message = format!("{:?}", error).replace("\n", "\n\r");
-    super::error_log::report(
-        senders,
-        recorded_as,
-        zellij_utils::diagnostics::PluginErrorKind::Crashed,
-        None,
-        None,
-        super::error_log::crash_message(&message),
-    );
+    if !panic_reported {
+        super::error_log::report(
+            senders,
+            recorded_as,
+            zellij_utils::diagnostics::PluginErrorKind::Crashed,
+            None,
+            None,
+            super::error_log::crash_message(&message),
+        );
+    }
     for slot_id in pane_slots {
         show_plugin_crash(slot_id, message.clone(), senders);
     }
@@ -649,7 +660,8 @@ pub fn add_slot_job(
                 senders.send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(slot_id));
             // Under the instance, which serves other slots: by the time
             // the plugin thread takes the record, this slot may be gone.
-            report_crash(&senders, instance_id, vec![slot_id], e);
+            let panic_reported = took_reported_panic(&running_plugin);
+            report_crash(&senders, instance_id, vec![slot_id], e, panic_reported);
         },
     }
 }
@@ -959,7 +971,12 @@ mod tests {
     #[test]
     fn a_crash_is_recorded_once_however_many_panes_show_it() {
         use zellij_utils::channels::{self, SenderWithContext};
-        for pane_slots in [vec![], vec![4], vec![4, 5, 6]] {
+        for (pane_slots, panic_reported) in [
+            (vec![], false),
+            (vec![4], false),
+            (vec![4, 5, 6], false),
+            (vec![4, 5], true),
+        ] {
             let (to_plugin, plugin_receiver) = channels::unbounded();
             let (to_screen, screen_receiver) = channels::unbounded();
             let senders = ThreadSenders {
@@ -968,7 +985,13 @@ mod tests {
                 should_silently_fail: true,
                 ..Default::default()
             };
-            report_crash(&senders, 3, pane_slots.clone(), anyhow!("wasm trap"));
+            report_crash(
+                &senders,
+                3,
+                pane_slots.clone(),
+                anyhow!("wasm trap"),
+                panic_reported,
+            );
             let recorded: Vec<PluginId> = plugin_receiver
                 .try_iter()
                 .filter_map(|(instruction, _)| match instruction {
@@ -976,7 +999,11 @@ mod tests {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(recorded, vec![3], "panes: {pane_slots:?}");
+            let expected: Vec<PluginId> = if panic_reported { vec![] } else { vec![3] };
+            assert_eq!(
+                recorded, expected,
+                "panes: {pane_slots:?}; the panic recorded already: {panic_reported}"
+            );
             let shown: Vec<PluginId> = screen_receiver
                 .try_iter()
                 .filter_map(|(instruction, _)| match instruction {

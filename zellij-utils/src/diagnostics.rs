@@ -39,7 +39,9 @@
 //! clients attach and detach, and as one changes its own setting, in its
 //! configuration file or the Configuration plugin. With no client attached,
 //! it stays as it was. So a client whose own setting says on always gets
-//! redacted reports, and no client can turn it off for another.
+//! redacted reports, and no client can turn it off for another. A client
+//! whose configuration doesn't say attaches with it on, the default, rather
+//! than with the setting of the configuration the session started from.
 //!
 //! A change applies at once:
 //!
