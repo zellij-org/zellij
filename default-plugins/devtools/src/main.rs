@@ -145,6 +145,9 @@ struct DevTools {
     tab_hits: Vec<(Tab, Range<usize>)>,
     page_hits: Vec<(PluginsPage, Range<usize>)>,
     diagnostics: Option<DiagnosticsReport>,
+    /// The latest report or trace batch said `redact_diagnostics` is off.
+    /// Until one does, DevTools shows the session as it is redacted.
+    unredacted: bool,
     trace: plugins::TraceLog,
     load: plugins::LoadLog,
     /// Subscribed to `PluginApiTrace`: only while the Trace or Summary view
@@ -207,10 +210,12 @@ impl ZellijPlugin for DevTools {
                 false
             },
             Event::Diagnostics(report) => {
+                self.follow_redaction(report.redacted);
                 self.diagnostics = Some(report);
                 !self.hidden
             },
             Event::PluginApiTrace(batch) => {
+                self.follow_redaction(batch.redacted);
                 self.load.push(&batch, monotonic_ms());
                 self.trace.push(batch);
                 // Hidden, it keeps the records, but draws nothing.
@@ -677,6 +682,17 @@ impl DevTools {
         }
     }
 
+    /// The session's `redact_diagnostics`, as a report or a trace batch
+    /// tells it. When redaction comes back on, the trace records kept from
+    /// before, which can be full, go.
+    fn follow_redaction(&mut self, redacted: bool) {
+        if redacted && self.unredacted {
+            self.trace.clear();
+            self.tables.trace = TableState::default();
+        }
+        self.unredacted = !redacted;
+    }
+
     /// Asks for the report the open tab shows. Called on the poll timer and
     /// when switching tabs, so a tab never waits a full period.
     fn poll_diagnostics(&self) {
@@ -686,7 +702,7 @@ impl DevTools {
     }
 
     fn render_overview(&mut self, y: usize, rows: usize, cols: usize) {
-        let panes = session::pane_rows(&self.tabs, &self.panes);
+        let panes = session::pane_rows(&self.tabs, &self.panes, !self.unredacted);
         let checks = self.health_checks();
         let report = report_for(self.diagnostics.as_ref(), Tab::Overview);
         let unsupported = report.and_then(memory::unsupported_sections);
@@ -704,6 +720,7 @@ impl DevTools {
                     .count()
             }),
             events_received: self.events_received,
+            redacted: !self.unredacted,
             panes: &panes,
             health: &checks,
             waiting_for_report: report.is_none(),
@@ -995,6 +1012,34 @@ fn sections_for(tab: Tab) -> &'static [DiagnosticsSection] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn records_kept_from_before_redaction_came_back_on_go() {
+        let mut devtools = DevTools::default();
+        let batch = |seq, redacted| ApiTraceBatch {
+            records: vec![ApiTraceRecord {
+                seq,
+                ..Default::default()
+            }],
+            redacted,
+            ..Default::default()
+        };
+        devtools.update(Event::PluginApiTrace(batch(1, true)));
+        assert!(!devtools.unredacted, "redacted until told otherwise");
+        devtools.update(Event::PluginApiTrace(batch(2, false)));
+        devtools.update(Event::PluginApiTrace(batch(3, false)));
+        assert!(devtools.unredacted);
+        assert_eq!(devtools.trace.len(), 3, "kept while it stays off");
+        devtools.update(Event::PluginApiTrace(batch(4, true)));
+        assert_eq!(devtools.trace.len(), 1, "only the redacted batch's");
+        assert!(!devtools.unredacted);
+        devtools.update(Event::PluginApiTrace(batch(5, false)));
+        devtools.update(Event::Diagnostics(DiagnosticsReport {
+            redacted: true,
+            ..Default::default()
+        }));
+        assert_eq!(devtools.trace.len(), 0, "a report tells it too");
+    }
 
     #[test]
     fn one_poll_timer_is_pending_at_a_time() {

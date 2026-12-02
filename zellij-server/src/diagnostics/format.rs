@@ -16,8 +16,8 @@ use zellij_utils::diagnostics::{
 const UNREDACTED_NOTE: &str = "Not redacted (redact_diagnostics is off): this report can hold plugins' arguments, paths, URLs and error details. Check it before sharing.";
 
 /// The report, with what a bug report also needs: which server made it, and
-/// when, and whether it is redacted.
-pub(crate) fn as_json(report: &DiagnosticsReport, redacted: bool) -> Vec<String> {
+/// when. Whether it is redacted is the report's own `redacted`.
+pub(crate) fn as_json(report: &DiagnosticsReport) -> Vec<String> {
     let unix_time_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
@@ -25,7 +25,6 @@ pub(crate) fn as_json(report: &DiagnosticsReport, redacted: bool) -> Vec<String>
     let document = serde_json::json!({
         "zellij_version": VERSION,
         "unix_time_ms": unix_time_ms,
-        "redacted": redacted,
         "report": report,
     });
     let text = serde_json::to_string_pretty(&document)
@@ -34,9 +33,9 @@ pub(crate) fn as_json(report: &DiagnosticsReport, redacted: bool) -> Vec<String>
 }
 
 /// One block per section, in report order.
-pub(crate) fn as_text(report: &DiagnosticsReport, redacted: bool) -> Vec<String> {
+pub(crate) fn as_text(report: &DiagnosticsReport) -> Vec<String> {
     let mut lines = vec![format!("Zellij {VERSION} diagnostics")];
-    if !redacted {
+    if !report.redacted {
         lines.push(UNREDACTED_NOTE.to_string());
     }
     if !report.unsupported_sections.is_empty() {
@@ -511,13 +510,14 @@ mod tests {
                     repeats: 3,
                 }],
             }],
+            redacted: true,
             ..Default::default()
         }
     }
 
     #[test]
     fn the_text_summary_has_a_block_per_section() {
-        let text = as_text(&sample(), true).join("\n");
+        let text = as_text(&sample()).join("\n");
         assert!(
             text.contains("This server can't report: section 9"),
             "{text}"
@@ -555,7 +555,7 @@ mod tests {
     fn tables_split_on_runs_of_spaces() {
         let mut report = sample();
         report.plugins[0].location = "file:/my  plugins/tab\tbar.wasm".to_string();
-        let text = as_text(&report, true).join("\n");
+        let text = as_text(&report).join("\n");
         let split = |line: &str| -> Vec<String> {
             line.trim()
                 .split("  ")
@@ -589,26 +589,23 @@ mod tests {
 
     #[test]
     fn json_wraps_the_report_with_the_server_version() {
-        let json = as_json(&sample(), true).join("\n");
+        let json = as_json(&sample()).join("\n");
         let value: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(value["zellij_version"], VERSION);
         assert!(value["unix_time_ms"].as_u64().unwrap() > 0);
         let report: DiagnosticsReport = serde_json::from_value(value["report"].clone()).unwrap();
         assert_eq!(report, sample());
-        assert_eq!(value["redacted"], true);
-        let unredacted = as_json(&sample(), false).join(
-            "
-",
-        );
-        let value: serde_json::Value = serde_json::from_str(&unredacted).unwrap();
-        assert_eq!(value["redacted"], false);
+        assert_eq!(value["report"]["redacted"], true);
     }
 
     #[test]
     fn text_says_when_a_report_is_not_redacted() {
-        let redacted = as_text(&sample(), true);
+        let redacted = as_text(&sample());
         assert!(!redacted.iter().any(|line| line == UNREDACTED_NOTE));
-        let unredacted = as_text(&sample(), false);
+        let unredacted = as_text(&DiagnosticsReport {
+            redacted: false,
+            ..sample()
+        });
         assert_eq!(unredacted[1], UNREDACTED_NOTE, "right under the title");
     }
 
@@ -618,7 +615,7 @@ mod tests {
         report.plugin_errors[0].location = "file:/p\u{1b}]0;owned\u{7}.wasm".to_string();
         report.plugin_errors[0].records[0].message = "boom\u{1b}[2J".to_string();
         report.plugins[0].location = "zellij:\u{1b}[31mred".to_string();
-        let text = as_text(&report, true).join("\n");
+        let text = as_text(&report).join("\n");
         assert!(
             !text.chars().any(|c| c.is_control() && c != '\n'),
             "{text:?}"

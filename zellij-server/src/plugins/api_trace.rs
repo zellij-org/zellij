@@ -16,6 +16,12 @@
 //! trace counts the events each plugin receives and the time it spends on
 //! them, per batch. One `ApiTrace` per session, shared by every plugin's
 //! environment.
+//!
+//! A record takes the `redact_diagnostics` policy its command started
+//! under, for its summary and its message alike. When redaction comes on,
+//! the full records still waiting are dropped, as are those of commands
+//! that started before and finish after, and counted as dropped: no reader
+//! gets a full record once it's on.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -163,10 +169,13 @@ impl Drop for PendingDelivery {
 pub struct CommandOutcome {
     pub outcome: ApiCommandOutcome,
     pub permission: Option<PermissionType>,
-    /// The record shows the form `redact_diagnostics` asks for.
+    /// The record shows the form `redacted` asks for.
     pub message: Option<super::error_log::Message>,
-    /// From `summarize`.
+    /// From `summarize`, with `redacted`.
     pub summary: Option<String>,
+    /// Whether `redact_diagnostics` was on when the command started: read
+    /// once, so its summary and message agree.
+    pub redacted: bool,
 }
 
 /// How a command ended, for its record: how it failed if it did, else
@@ -194,12 +203,13 @@ const FULL_SUMMARY_MAX_CHARS: usize = 300;
 /// A short description of a command, for the few whose arguments are the
 /// point. Everything else gets none.
 ///
-/// Redacted, as diagnostics are by default (`redact_diagnostics`), it never
-/// includes command arguments (they may hold secrets), directories, or URLs
-/// beyond their host: it names programs and files alone, and other plugins
-/// by their name. In full, it has those too. Either way, it never includes
-/// headers or bodies, written bytes or keys, or message payloads: only their
-/// sizes. Add a command here only with the same care.
+/// Redacted, as diagnostics are by default (`redact_diagnostics`), it holds
+/// no text from outside Zellij but programs by name and other plugins by
+/// kind and file name: never arguments (they may hold secrets), paths, file
+/// names, URLs, hosts or pipe names. It keeps the names a plugin gives its
+/// own workers and messages. In full, it has all of those. Either way, it
+/// never includes headers or bodies, written bytes or keys, or message
+/// payloads: only their sizes. Add a command here only with the same care.
 pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
     let summary = match command {
         PluginCommand::RunCommand(argv, ..) | PluginCommand::ExecCmd(argv) => {
@@ -209,17 +219,29 @@ pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
                 command_line(argv)
             }
         },
-        PluginCommand::WebRequest(url, verb, ..) => {
-            let target = if redact { host(url) } else { url.clone() };
-            format!("{} {target}", verb_name(verb))
+        PluginCommand::WebRequest(_, verb, ..) if redact => verb_name(verb).to_string(),
+        PluginCommand::WebRequest(url, verb, ..) => format!("{} {url}", verb_name(verb)),
+        // Redacted, a path says nothing the command's type doesn't.
+        PluginCommand::OpenFile(..)
+        | PluginCommand::OpenFileFloating(..)
+        | PluginCommand::OpenFileInPlace(..)
+        | PluginCommand::OpenFileNearPlugin(..)
+        | PluginCommand::OpenFileFloatingNearPlugin(..)
+        | PluginCommand::OpenFileInPlaceOfPlugin(..)
+        | PluginCommand::ScanHostFolder(..)
+            if redact =>
+        {
+            return None
         },
         PluginCommand::OpenFile(file, _)
         | PluginCommand::OpenFileFloating(file, ..)
         | PluginCommand::OpenFileInPlace(file, _)
         | PluginCommand::OpenFileNearPlugin(file, _)
         | PluginCommand::OpenFileFloatingNearPlugin(file, ..)
-        | PluginCommand::OpenFileInPlaceOfPlugin(file, ..) => path_shown(&file.path, redact),
-        PluginCommand::ScanHostFolder(folder) => path_shown(folder, redact),
+        | PluginCommand::OpenFileInPlaceOfPlugin(file, ..) => {
+            file.path.to_string_lossy().into_owned()
+        },
+        PluginCommand::ScanHostFolder(folder) => folder.to_string_lossy().into_owned(),
         PluginCommand::Write(bytes) | PluginCommand::WriteToPaneId(bytes, _) => {
             byte_count(bytes.len())
         },
@@ -231,7 +253,9 @@ pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
         PluginCommand::MessageToPlugin(message) => {
             let target = match (&message.destination_plugin_id, &message.plugin_url) {
                 (Some(plugin_id), _) => format!("plugin_{plugin_id}"),
-                (None, Some(url)) if redact => plugin_name(url),
+                (None, Some(url)) if redact => {
+                    zellij_utils::diagnostics::redacted_plugin_location(url)
+                },
                 (None, Some(url)) => url.clone(),
                 (None, None) => "any plugin".to_string(),
             };
@@ -251,6 +275,7 @@ pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
         PluginCommand::PostMessageToPlugin(message) => {
             format!("{} · {}", message.name, byte_count(message.payload.len()))
         },
+        PluginCommand::CliPipeOutput(_, output) if redact => byte_count(output.len()),
         PluginCommand::CliPipeOutput(pipe_name, output) => {
             format!("{pipe_name} · {}", byte_count(output.len()))
         },
@@ -304,32 +329,12 @@ fn command_line(argv: &[String]) -> String {
     words.join(" ")
 }
 
-/// A path: redacted, its last part; in full, as it is.
-fn path_shown(path: &Path, redact: bool) -> String {
-    if redact {
-        file_name(path)
-    } else {
-        path.to_string_lossy().into_owned()
-    }
-}
-
 fn verb_name(verb: &HttpVerb) -> &'static str {
     match verb {
         HttpVerb::Get => "GET",
         HttpVerb::Post => "POST",
         HttpVerb::Put => "PUT",
         HttpVerb::Delete => "DELETE",
-    }
-}
-
-/// The URL's host alone: no scheme, user, path, query or fragment.
-fn host(url: &str) -> String {
-    match url::Url::parse(url) {
-        Ok(url) => url
-            .host_str()
-            .map(str::to_string)
-            .unwrap_or_else(|| "(no host)".to_string()),
-        Err(_) => "(unreadable URL)".to_string(),
     }
 }
 
@@ -345,59 +350,6 @@ fn file_name(path: &Path) -> String {
     } else {
         name.to_string()
     }
-}
-
-/// A plugin URL by its name and no more: `zellij:tab-bar` and an alias
-/// stay, a file keeps its name, and a remote plugin its host (never its
-/// user, path or query). Read as a URL first, as Zellij reads plugin
-/// locations, so `https:example.org/p.wasm` is the remote plugin it is; but
-/// a Windows path would read as a URL with a one-letter scheme, so it is
-/// told apart first.
-fn plugin_name(url: &str) -> String {
-    if is_windows_path(url) {
-        return file_name(Path::new(without_query(url)));
-    }
-    match url::Url::parse(url) {
-        Ok(parsed) => match parsed.scheme() {
-            "zellij" => {
-                let tag: String = parsed
-                    .path()
-                    .chars()
-                    .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
-                    .collect();
-                format!("zellij:{tag}")
-            },
-            "file" => file_name(Path::new(parsed.path())),
-            "http" | "https" => parsed
-                .host_str()
-                .map(str::to_string)
-                .unwrap_or_else(|| "(no host)".to_string()),
-            _ => "(other URL)".to_string(),
-        },
-        // An alias, or a path without a scheme.
-        Err(_) => {
-            let name = file_name(Path::new(without_query(url)));
-            if name.contains(['@', ':']) {
-                "(unreadable name)".to_string()
-            } else {
-                name
-            }
-        },
-    }
-}
-
-/// `C:\plugins` or `C:/plugins`, but not `c://host`, which is a URL.
-fn is_windows_path(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() >= 3
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes[2] == b'\\' || (bytes[2] == b'/' && bytes.get(3) != Some(&b'/')))
-}
-
-/// Up to a query or fragment, which can hold credentials.
-fn without_query(text: &str) -> &str {
-    text.split(['?', '#']).next().unwrap_or(text)
 }
 
 fn byte_count(n: usize) -> String {
@@ -445,8 +397,21 @@ impl ApiTrace {
         self.inner.redacting.load(Ordering::Relaxed)
     }
 
+    /// Turning redaction on drops the full records still waiting, and
+    /// counts them as dropped: they would reach readers that subscribe
+    /// after. Readers that got full records before learn of the change
+    /// from the next batch's `redacted`.
     pub fn set_redacting(&self, redacting: bool) {
-        self.inner.redacting.store(redacting, Ordering::Relaxed);
+        let was_redacting = self.inner.redacting.swap(redacting, Ordering::Relaxed);
+        if redacting && !was_redacting {
+            // After the swap, under the lock `record` checks the policy
+            // under: a full record is either waiting now, or meets the new
+            // policy there.
+            if let Ok(mut buffer) = self.inner.buffer.lock() {
+                buffer.dropped += buffer.records.len() as u64;
+                buffer.records.clear();
+            }
+        }
     }
 
     /// Turns the trace on or off. Turning it off drops what is waiting.
@@ -601,7 +566,7 @@ impl ApiTrace {
             permission: outcome.permission.map(|permission| permission.to_string()),
             message: outcome
                 .message
-                .map(|message| message.into_shown(self.redacts())),
+                .map(|message| message.into_shown(outcome.redacted)),
             duration_us,
             summary: outcome.summary,
         };
@@ -609,6 +574,11 @@ impl ApiTrace {
             let Ok(mut buffer) = self.inner.buffer.lock() else {
                 return;
             };
+            if !outcome.redacted && self.redacts() {
+                // Redaction came on while the command ran.
+                buffer.dropped += 1;
+                return;
+            }
             record.seq = self.inner.next_seq.fetch_add(1, Ordering::Relaxed);
             buffer.records.push_back(record);
             if buffer.records.len() > CAPACITY {
@@ -668,6 +638,7 @@ impl ApiTrace {
             window_us: now.saturating_duration_since(window_started).as_micros() as u64,
             records: records.into(),
             events,
+            redacted: self.redacts(),
         })
     }
 
@@ -713,6 +684,7 @@ mod tests {
             permission: None,
             message: None,
             summary: None,
+            redacted: true,
         }
     }
 
@@ -765,56 +737,42 @@ mod tests {
     }
 
     #[test]
-    fn a_web_request_shows_only_its_method_and_host() {
+    fn a_web_request_shows_only_its_method() {
         let request = PluginCommand::WebRequest(
-            "https://user:pass@api.github.com/repos/me/private?token=abc#frag".to_string(),
+            "https://user:pass@api.customer-x.com/repos/me/private?token=abc#frag".to_string(),
             HttpVerb::Post,
             BTreeMap::from([("Authorization".to_string(), "Bearer abc".to_string())]),
             b"secret body".to_vec(),
             BTreeMap::new(),
         );
-        assert_eq!(redacted(&request).as_deref(), Some("POST api.github.com"));
-        let unreadable = PluginCommand::WebRequest(
-            "not a url".to_string(),
-            HttpVerb::Get,
-            BTreeMap::new(),
-            vec![],
-            BTreeMap::new(),
-        );
-        assert_eq!(
-            redacted(&unreadable).as_deref(),
-            Some("GET (unreadable URL)")
-        );
+        assert_eq!(redacted(&request).as_deref(), Some("POST"));
     }
 
     #[test]
-    fn files_are_named_without_their_directories() {
+    fn paths_and_file_names_are_left_out() {
         let file = |path: &str| FileToOpen {
             path: PathBuf::from(path),
             ..Default::default()
         };
         assert_eq!(
             redacted(&PluginCommand::OpenFile(
-                file("/home/me/notes.md"),
+                file("/home/me/customer-x-invoice.pdf"),
                 BTreeMap::new()
-            ))
-            .as_deref(),
-            Some("notes.md")
+            )),
+            None
         );
         assert_eq!(
             redacted(&PluginCommand::OpenFileInPlace(
                 file(r"C:\Users\me\notes.md"),
                 BTreeMap::new()
-            ))
-            .as_deref(),
-            Some("notes.md")
+            )),
+            None
         );
         assert_eq!(
             redacted(&PluginCommand::ScanHostFolder(PathBuf::from(
-                "/home/me/src/"
-            )))
-            .as_deref(),
-            Some("src")
+                "/home/me/customer-x/"
+            ))),
+            None
         );
     }
 
@@ -836,29 +794,18 @@ mod tests {
         });
         assert_eq!(
             redacted(&message).as_deref(),
-            Some("to notes.wasm · save · 25 bytes")
+            Some("to file:…/notes.wasm · save · 25 bytes"),
+            "another plugin by its kind and file name"
         );
-        for (url, name) in [
-            ("https://me:secret@example.com", "example.com"),
-            (
-                "https://example.com/private/team/plugin.wasm?token=1",
-                "example.com",
-            ),
-            ("zellij:tab-bar?anything=else", "zellij:tab-bar"),
-            ("file:///home/me/plugins/notes.wasm", "notes.wasm"),
-            ("session-manager", "session-manager"),
-            ("https:example.org/internal/plugin.wasm", "example.org"),
-            ("user:secret@example.org", "(other URL)"),
-            (r"C:\plugins\notes.wasm", "notes.wasm"),
-            (r"D:\plugins\notes.wasm#frag", "notes.wasm"),
-            ("C:/plugins/notes.wasm?token=1", "notes.wasm"),
-            (
-                "c://me:secret@example.com/notes.wasm?token=1",
-                "(other URL)",
-            ),
-        ] {
-            assert_eq!(plugin_name(url), name, "{url}");
-        }
+        let remote = PluginCommand::MessageToPlugin(MessageToPlugin {
+            plugin_url: Some("https://me:secret@example.com/customer-x/p.wasm?t=1".to_string()),
+            message_name: "save".to_string(),
+            ..Default::default()
+        });
+        assert_eq!(
+            redacted(&remote).as_deref(),
+            Some("to https://…/p.wasm · save · 0 bytes")
+        );
         let to_worker = PluginCommand::PostMessageTo(PluginMessage {
             name: "index".to_string(),
             payload: "secret".to_string(),
@@ -870,11 +817,12 @@ mod tests {
         );
         assert_eq!(
             redacted(&PluginCommand::CliPipeOutput(
-                "my-pipe".to_string(),
+                "customer-x-report".to_string(),
                 "secret".to_string()
             ))
             .as_deref(),
-            Some("my-pipe · 6 bytes")
+            Some("6 bytes"),
+            "a pipe's name comes from whoever piped"
         );
     }
 
@@ -939,6 +887,7 @@ mod tests {
                 permission: Some(PermissionType::RunCommands),
                 message: None,
                 summary: None,
+                redacted: true,
             },
             first + Duration::from_millis(5),
         );
@@ -959,11 +908,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_failure_message_shows_the_form_redact_diagnostics_asks_for() {
-        let trace = ApiTrace::default();
-        trace.set_active(true);
-        let failed = || CommandOutcome {
+    fn failed(redacted: bool) -> CommandOutcome {
+        CommandOutcome {
             outcome: ApiCommandOutcome::Failed,
             permission: None,
             message: Some(Message::new(
@@ -971,14 +917,21 @@ mod tests {
                 "skip running this command: curl -u me:secret https://x.y/z",
             )),
             summary: None,
-        };
+            redacted,
+        }
+    }
+
+    #[test]
+    fn a_failure_message_shows_the_form_its_command_started_under() {
+        let trace = ApiTrace::default();
+        trace.set_active(true);
         let senders = ThreadSenders::default();
         assert!(trace.redacts(), "redacted unless configured otherwise");
         trace.record(
             &senders,
             1,
             Some(CommandType::RunCommand),
-            failed(),
+            failed(trace.redacts()),
             Instant::now(),
         );
         trace.set_redacting(false);
@@ -986,7 +939,14 @@ mod tests {
             &senders,
             1,
             Some(CommandType::RunCommand),
-            failed(),
+            failed(true),
+            Instant::now(),
+        );
+        trace.record(
+            &senders,
+            1,
+            Some(CommandType::RunCommand),
+            failed(trace.redacts()),
             Instant::now(),
         );
         let batch = trace.take_batch(&BTreeSet::new()).unwrap();
@@ -999,9 +959,79 @@ mod tests {
             messages,
             vec![
                 Some("skip running this command: …"),
+                Some("skip running this command: …"),
                 Some("skip running this command: curl -u me:secret https://x.y/z"),
             ]
         );
+        assert!(!batch.redacted);
+    }
+
+    #[test]
+    fn turning_redaction_on_drops_the_full_records_still_waiting() {
+        // A reader that subscribes after redaction comes back on never
+        // gets a full record, though they were recorded before.
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        trace.set_redacting(false);
+        let senders = ThreadSenders::default();
+        for _ in 0..2 {
+            trace.record(
+                &senders,
+                1,
+                Some(CommandType::RunCommand),
+                failed(false),
+                Instant::now(),
+            );
+        }
+        trace.set_redacting(true);
+        trace.record(
+            &senders,
+            1,
+            Some(CommandType::RunCommand),
+            failed(true),
+            Instant::now(),
+        );
+        let reader = (7, Some(1));
+        trace.set_subscribed(reader, true);
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        let (batch, _delivery) = trace.batch_for(reader, &batch).unwrap();
+        assert!(batch.redacted);
+        assert_eq!(batch.dropped, 2);
+        let messages: Vec<Option<&str>> = batch
+            .records
+            .iter()
+            .map(|record| record.message.as_deref())
+            .collect();
+        assert_eq!(messages, vec![Some("skip running this command: …")]);
+    }
+
+    #[test]
+    fn a_full_record_of_a_command_that_ran_into_redaction_is_dropped() {
+        // Started while redaction was off, finished after it came on.
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let senders = ThreadSenders::default();
+        trace.record(
+            &senders,
+            1,
+            Some(CommandType::RunCommand),
+            failed(false),
+            Instant::now(),
+        );
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        assert!(batch.records.is_empty());
+        assert_eq!(batch.dropped, 1);
+        // Turning it on again changes nothing, and drops nothing more.
+        trace.record(
+            &senders,
+            1,
+            Some(CommandType::RunCommand),
+            failed(true),
+            Instant::now(),
+        );
+        trace.set_redacting(true);
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        assert_eq!((batch.records.len(), batch.dropped), (1, 0));
     }
 
     #[test]
@@ -1175,7 +1205,7 @@ mod tests {
             dropped,
             window_us,
             records: vec![ApiTraceRecord::default(); records],
-            events: vec![],
+            ..Default::default()
         }
     }
 

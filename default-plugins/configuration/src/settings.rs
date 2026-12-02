@@ -1089,7 +1089,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::RedactDiagnostics => info(
             "Redact diagnostics",
-            "Leave plugins' arguments, paths, URLs and error details out of diagnostics (DevTools, dump-diagnostics); they stay in Zellij's log",
+            "Leave text from outside Zellij out of diagnostics (DevTools, dump-diagnostics): plugins' arguments, paths, URLs and error details, which stay in Zellij's log, and pane titles. For the whole session",
             Toggle,
             "true",
             Everyone,

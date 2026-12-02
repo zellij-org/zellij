@@ -1926,7 +1926,7 @@ impl PermissionType {
                 "Manage remote servers and the machines connected to this one".to_owned()
             },
             PermissionType::ReadDiagnostics => {
-                "Read diagnostics about this session: performance, memory, other plugins' activity"
+                "Read diagnostics about this session: performance, memory, other plugins' activity and errors"
                     .to_owned()
             },
         }

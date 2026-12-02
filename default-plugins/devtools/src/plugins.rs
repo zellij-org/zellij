@@ -247,7 +247,7 @@ impl TraceLog {
     }
 
     #[cfg(test)]
-    fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.records.len()
     }
 

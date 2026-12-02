@@ -35,9 +35,8 @@ pub enum DiagnosticsReplyTo {
         client_id: ClientId,
     },
     /// A caller waiting on the other end, such as the connection running
-    /// `zellij action dump-diagnostics`: the report, and whether it was
-    /// redacted (`redact_diagnostics`).
-    Channel(crossbeam::channel::Sender<(DiagnosticsReport, bool)>),
+    /// `zellij action dump-diagnostics`.
+    Channel(crossbeam::channel::Sender<DiagnosticsReport>),
 }
 
 /// Every pane of a tab: tiled, floating and suppressed. A suppressed pane is
@@ -202,22 +201,14 @@ fn queue(name: String, depth: usize, capacity: Option<usize>) -> QueueDiagnostic
     }
 }
 
-/// A plugin's location as a report shows it. Redacted, a remote URL loses
-/// its user, password, query and fragment, which can hold credentials:
-/// reports end up in bug reports.
+/// A plugin's location as a report shows it. Redacted, its kind and file
+/// name: the rest can name people, customers and credentials, a plugin can
+/// load others from where it likes, and reports end up in bug reports.
 pub(crate) fn location_for_report(location: &RunPluginLocation, redact: bool) -> String {
-    match location {
-        RunPluginLocation::Remote(url) if redact => match url::Url::parse(url) {
-            Ok(mut url) => {
-                let _ = url.set_username("");
-                let _ = url.set_password(None);
-                url.set_query(None);
-                url.set_fragment(None);
-                url.to_string()
-            },
-            Err(_) => "(unreadable URL)".to_string(),
-        },
-        location => location.display(),
+    if redact {
+        zellij_utils::diagnostics::redacted_plugin_location(&location.display())
+    } else {
+        location.display()
     }
 }
 
@@ -317,17 +308,18 @@ mod tests {
     }
 
     #[test]
-    fn a_remote_location_loses_what_can_hold_credentials() {
+    fn a_redacted_location_keeps_only_the_plugin_s_kind_and_file_name() {
         let remote = RunPluginLocation::Remote(
-            "https://me:secret@example.com/plugins/p.wasm?token=1#top".to_string(),
+            "https://me:secret@example.com/customer-x/tok_123/p.wasm?token=1#top".to_string(),
         );
-        assert_eq!(
-            location_for_report(&remote, true),
-            "https://example.com/plugins/p.wasm"
-        );
+        assert_eq!(location_for_report(&remote, true), "https://…/p.wasm");
         assert_eq!(location_for_report(&remote, false), remote.display());
-        let local = RunPluginLocation::File(std::path::PathBuf::from("/plugins/p.wasm"));
-        assert_eq!(location_for_report(&local, true), local.display());
+        // A plugin can load another from any path it likes.
+        let local = RunPluginLocation::File(std::path::PathBuf::from("/home/me/customer-x/p.wasm"));
+        assert_eq!(location_for_report(&local, true), "file:…/p.wasm");
+        assert_eq!(location_for_report(&local, false), local.display());
+        let built_in = RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new("tab-bar"));
+        assert_eq!(location_for_report(&built_in, true), "zellij:tab-bar");
     }
 
     #[test]

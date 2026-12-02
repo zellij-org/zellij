@@ -232,8 +232,9 @@ pub enum PluginInstruction {
         default_mode: Option<InputMode>,
         default_shell: Option<TerminalAction>,
         layout_dir: Option<PathBuf>,
-        /// `redact_diagnostics`, on unless the configuration turns it off.
-        redact_diagnostics: bool,
+        /// The client's `redact_diagnostics`, if it changed: the policy is
+        /// the session's, and only a change to it changes it.
+        redact_diagnostics: Option<bool>,
         was_written_to_disk: bool,
     },
     FailedToWriteConfigToDisk {
@@ -1168,7 +1169,7 @@ pub(crate) fn plugin_thread_main(
                     },
                     DiagnosticsReplyTo::Channel(sender) => {
                         // The caller may have given up waiting.
-                        let _ = sender.send((report, wasm_bridge.redacts_diagnostics()));
+                        let _ = sender.send(report);
                     },
                 }
             },
@@ -1575,7 +1576,9 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge
                     .reconfigure(client_id, keybinds, default_mode, default_shell, layout_dir)
                     .non_fatal();
-                wasm_bridge.set_redacting_diagnostics(redact_diagnostics);
+                if let Some(redact) = redact_diagnostics {
+                    wasm_bridge.set_redacting_diagnostics(redact);
+                }
                 // TODO: notify plugins that this happened so that they can eg. rebind temporary keys that
                 // were lost
                 if was_written_to_disk {

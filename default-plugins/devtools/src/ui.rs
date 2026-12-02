@@ -216,6 +216,8 @@ pub struct Overview<'a> {
     /// Attached clients, once a report has arrived.
     pub client_count: Option<usize>,
     pub events_received: u64,
+    /// As `redact_diagnostics` is, as far as DevTools knows.
+    pub redacted: bool,
     pub panes: &'a [PaneRow],
     /// The health checks from the latest report.
     pub health: &'a [Check],
@@ -260,8 +262,13 @@ pub fn overview(
                 .unwrap_or_default()
         )),
         Text::from(format!(
-            "DevTools is {plugin} · {} events received",
-            o.events_received
+            "DevTools is {plugin} · {} events received · {}",
+            o.events_received,
+            if o.redacted {
+                "redacted"
+            } else {
+                "not redacted (redact_diagnostics is off)"
+            }
         ))
         .dim_all(),
     ];

@@ -377,6 +377,9 @@ pub(crate) struct SessionConfiguration {
     command_line_settings: HashMap<ClientId, CommandLineSettings>,
     layout_settings: Option<LayoutSettings>,
     base_modes: HashMap<ClientId, InputMode>,
+    /// Each client's own `redact_diagnostics`. The policy is the session's:
+    /// only a change to one of these changes it.
+    redact_diagnostics: HashMap<ClientId, bool>,
     runtime_config: HashMap<ClientId, Config>, // if present, overrides the saved_config
     saved_config: Config,                      // the config as it is on disk (not guaranteed),
                                                // when changed, this resets the runtime config to
@@ -484,6 +487,20 @@ impl SessionConfiguration {
         match self.base_modes.insert(client_id, base_mode) {
             Some(previous_base_mode) => previous_base_mode != base_mode,
             None => false,
+        }
+    }
+    /// The client's new `redact_diagnostics`, if it changed: the session's
+    /// policy follows a client only when it changes its own, so a client
+    /// that changes another setting, or attaches with another value, never
+    /// changes it for the others.
+    pub fn take_redact_diagnostics_change(
+        &mut self,
+        client_id: ClientId,
+        redact: bool,
+    ) -> Option<bool> {
+        match self.redact_diagnostics.insert(client_id, redact) {
+            Some(previous) if previous != redact => Some(redact),
+            _ => None,
         }
     }
     pub fn client_ids(&self) -> Vec<ClientId> {
@@ -827,6 +844,10 @@ impl SessionConfiguration {
             client_id,
             client_config.options.default_mode.unwrap_or_default(),
         );
+        self.redact_diagnostics.insert(
+            client_id,
+            client_config.options.redact_diagnostics.unwrap_or(true),
+        );
         self.runtime_config.insert(client_id, client_config);
     }
     fn share_keybinds(&self, config: &mut Config) {
@@ -843,6 +864,7 @@ impl SessionConfiguration {
         self.command_line_keybinds.remove(client_id);
         self.command_line_settings.remove(client_id);
         self.base_modes.remove(client_id);
+        self.redact_diagnostics.remove(client_id);
         self.runtime_config.remove(client_id);
     }
     pub fn get_client_keybinds(&self, client_id: &ClientId) -> &Keybinds {
@@ -1246,6 +1268,11 @@ impl SessionMetaData {
             let base_mode_changed = self
                 .session_configuration
                 .take_base_mode_change(client_id, base_mode);
+            let redact_diagnostics_change =
+                self.session_configuration.take_redact_diagnostics_change(
+                    client_id,
+                    new_config.options.redact_diagnostics.unwrap_or(true),
+                );
             if new_plugin_config.is_none() {
                 new_plugin_config = Some(new_config.plugins.clone());
             }
@@ -1441,7 +1468,7 @@ impl SessionMetaData {
                     default_mode: new_config.options.default_mode,
                     default_shell: self.default_shell.clone(),
                     layout_dir: new_config.options.layout_dir,
-                    redact_diagnostics: new_config.options.redact_diagnostics.unwrap_or(true),
+                    redact_diagnostics: redact_diagnostics_change,
                     was_written_to_disk: config_was_written_to_disk,
                 })
                 .unwrap();
@@ -3050,6 +3077,48 @@ theme \"first\"
             })
             .collect();
         assert_eq!(notified, vec![1, 2]);
+    }
+
+    #[test]
+    fn only_a_client_s_own_change_to_redact_diagnostics_changes_the_policy() {
+        let mut session_configuration = session_configuration_with_one_client("");
+        // Client 2 attached with redaction off, the session's on: that
+        // leaves the session's as it is.
+        let mut off = session_configuration.saved_config.clone();
+        off.options.redact_diagnostics = Some(false);
+        session_configuration.set_client_runtime_configuration(2, off);
+        let (session_data, _screen_receiver, plugin_receiver) =
+            test_session(session_configuration, None);
+        let policy_changes = || -> Vec<(ClientId, Option<bool>)> {
+            plugin_receiver
+                .try_iter()
+                .filter_map(|(instruction, _)| match instruction {
+                    PluginInstruction::Reconfigure {
+                        client_id,
+                        redact_diagnostics,
+                        ..
+                    } => Some((client_id, redact_diagnostics)),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        reconfigure_session(&session_data, 2, "simplified_ui true", false);
+        assert_eq!(
+            policy_changes(),
+            vec![(2, None)],
+            "another setting: client 2's own value doesn't spread"
+        );
+        reconfigure_session(&session_data, 1, "redact_diagnostics false", false);
+        assert_eq!(policy_changes(), vec![(1, Some(false))]);
+        reconfigure_session(&session_data, 2, "redact_diagnostics true", false);
+        assert_eq!(
+            policy_changes(),
+            vec![(2, Some(true))],
+            "the last change wins"
+        );
+        reconfigure_session(&session_data, 1, "simplified_ui true", false);
+        assert_eq!(policy_changes(), vec![(1, None)]);
     }
 
     #[test]

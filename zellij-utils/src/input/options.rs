@@ -483,8 +483,10 @@ pub struct Options {
     pub show_startup_tips: Option<bool>,
 
     /// Whether diagnostics (DevTools, `zellij action dump-diagnostics`) leave
-    /// out what plugins pass to their commands: arguments, paths and URLs,
-    /// and error details, which stay in Zellij's log
+    /// out text from outside Zellij: plugins' arguments, paths, URLs, file
+    /// names and error details, which stay in Zellij's log, and in DevTools
+    /// pane titles and tab names. It is the session's: the last client to
+    /// change it decides, for every report made after
     /// default is true
     #[clap(long, value_parser)]
     #[serde(default)]

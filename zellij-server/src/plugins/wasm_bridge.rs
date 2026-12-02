@@ -1276,9 +1276,10 @@ impl WasmBridge {
     pub fn redacts_diagnostics(&self) -> bool {
         self.api_trace.redacts()
     }
-    /// From the configuration, at startup and when it changes. Error logs
-    /// and plugin locations follow it in every report made after; trace
-    /// records, in those recorded after.
+    /// From the configuration, at startup and when a client changes it.
+    /// Error logs and plugin locations follow it in every report made
+    /// after; trace records, in those recorded after, and those waiting
+    /// are dropped when it comes on.
     pub fn set_redacting_diagnostics(&self, redact: bool) {
         self.api_trace.set_redacting(redact);
     }
@@ -1286,6 +1287,9 @@ impl WasmBridge {
     /// PluginErrors sections, and the process and plugin totals of the
     /// Memory section.
     pub fn fill_diagnostics(&self, report: &mut DiagnosticsReport) {
+        // Read once, so the whole report follows one policy and says which.
+        let redact = self.redacts_diagnostics();
+        report.redacted = redact;
         let wants_plugins = report.sections.contains(&DiagnosticsSection::Plugins);
         let wants_errors = report.sections.contains(&DiagnosticsSection::PluginErrors);
         if !wants_plugins && !wants_errors && report.memory.is_none() {
@@ -1310,17 +1314,17 @@ impl WasmBridge {
         if !wants_plugins && !wants_errors {
             return;
         }
-        let identities = self.diagnostics_identities(listed);
+        let identities = self.diagnostics_identities(listed, redact);
         if wants_errors {
             report.plugin_errors = self
                 .plugin_errors
-                .logs(self.redacts_diagnostics())
+                .logs(redact)
                 .map(|(plugin_id, total, records)| PluginErrorLog {
                     plugin_id,
                     location: identities
                         .get(&plugin_id)
                         .map(|identity| identity.location.clone())
-                        .or_else(|| self.location_of_loading_plugin(plugin_id))
+                        .or_else(|| self.location_of_loading_plugin(plugin_id, redact))
                         .unwrap_or_default(),
                     total,
                     records,
@@ -1343,16 +1347,14 @@ impl WasmBridge {
     fn diagnostics_identities(
         &self,
         listed: BTreeMap<PluginId, RunPlugin>,
+        redact: bool,
     ) -> BTreeMap<PluginId, crate::diagnostics::PluginIdentity> {
         let mut identities: BTreeMap<PluginId, crate::diagnostics::PluginIdentity> = listed
             .into_iter()
             .filter(|(plugin_id, _)| !self.shared_slot_owner.contains_key(plugin_id))
             .map(|(plugin_id, run_plugin)| {
                 let identity = crate::diagnostics::PluginIdentity {
-                    location: crate::diagnostics::location_for_report(
-                        &run_plugin.location,
-                        self.redacts_diagnostics(),
-                    ),
+                    location: crate::diagnostics::location_for_report(&run_plugin.location, redact),
                     shared_slots: None,
                 };
                 (plugin_id, identity)
@@ -1362,7 +1364,7 @@ impl WasmBridge {
             let identity = crate::diagnostics::PluginIdentity {
                 location: crate::diagnostics::location_for_report(
                     &info.loading_context.plugin_config.location,
-                    self.redacts_diagnostics(),
+                    redact,
                 ),
                 shared_slots: Some(info.slots.iter().copied().collect()),
             };
@@ -1466,7 +1468,10 @@ impl WasmBridge {
             // One that failed before it was registered, such as a download
             // that failed: it stays listed as loading until its pane closes,
             // which forgets its errors.
-            || self.location_of_loading_plugin(plugin_id).is_some();
+            || self
+                .loading_plugins
+                .iter()
+                .any(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id);
         if is_loaded {
             for report in reports {
                 self.plugin_errors.record(plugin_id, report);
@@ -1476,15 +1481,12 @@ impl WasmBridge {
     }
     /// Where a plugin that is still loading, or failed to, comes from, as
     /// reports show it.
-    fn location_of_loading_plugin(&self, plugin_id: PluginId) -> Option<String> {
+    fn location_of_loading_plugin(&self, plugin_id: PluginId, redact: bool) -> Option<String> {
         self.loading_plugins
             .iter()
             .find(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
             .map(|(_, run_plugin)| {
-                crate::diagnostics::location_for_report(
-                    &run_plugin.location,
-                    self.redacts_diagnostics(),
-                )
+                crate::diagnostics::location_for_report(&run_plugin.location, redact)
             })
     }
     pub fn get_plugin_cwd(&self, plugin_id: PluginId, client_id: ClientId) -> Option<PathBuf> {

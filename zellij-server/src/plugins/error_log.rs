@@ -311,8 +311,9 @@ pub trait LoadFailure: std::fmt::Debug {
     fn redacted_reason(&self) -> String;
 }
 
-/// Zellij's own words, about no argument.
-impl LoadFailure for &str {
+/// Zellij's own words, about no argument: a literal, never text built at
+/// run time, which could hold the plugin's.
+impl LoadFailure for &'static str {
     fn redacted_reason(&self) -> String {
         self.to_string()
     }
@@ -410,13 +411,14 @@ fn without_arguments(format: &str) -> String {
 }
 
 /// A crash's message. In full, the panic's own message and where it
-/// happened: what the plugin's author needs. Redacted, only where, since a
-/// plugin can put anything in a panic message.
+/// happened: what the plugin's author needs. Redacted, only that it
+/// panicked: the plugin writes the whole report, where it happened too, and
+/// can put anything in it.
 pub(crate) fn crash_message(message: &str) -> Message {
     match condensed_panic(message) {
         Some(panic) => Message::new(
-            &format!("panicked at {}; {DETAILS_IN_LOG}", panic.location(true)),
-            &format!("{} (at {})", panic.message, panic.location(false)),
+            &format!("the plugin panicked; {DETAILS_IN_LOG}"),
+            &format!("{} (at {})", panic.message, panic.location()),
         ),
         None => Message::new(&format!("the plugin crashed; {DETAILS_IN_LOG}"), message),
     }
@@ -431,15 +433,9 @@ struct Panic {
 }
 
 impl Panic {
-    /// `file:line:column`. Redacted, an absolute path, which names the
-    /// directories the plugin was built in, keeps only its file name.
-    fn location(&self, redact: bool) -> String {
-        let file = if redact && is_absolute(&self.file) {
-            last_part(&self.file)
-        } else {
-            &self.file
-        };
-        format!("{file}:{}:{}", self.line, self.column)
+    /// `file:line:column`.
+    fn location(&self) -> String {
+        format!("{}:{}:{}", self.file, self.line, self.column)
     }
 }
 
@@ -449,9 +445,16 @@ impl Panic {
 fn condensed_panic(message: &str) -> Option<Panic> {
     let (payload, info) = message.split_once("PanicHookInfo")?;
     let file = info.split_once("file: \"")?.1.split_once('"')?.0;
+    // The plugin writes the report: past what a row shows, nothing of it is
+    // copied.
+    let file: String = file.chars().take(MESSAGE_READ_CHARS).collect();
     let number_after = |label: &str| -> Option<String> {
         let rest = info.split_once(label)?.1;
-        let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let digits: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .take(10)
+            .collect();
         (!digits.is_empty()).then_some(digits)
     };
     let line = number_after("line: ")?;
@@ -464,20 +467,6 @@ fn condensed_panic(message: &str) -> Option<Panic> {
         line,
         column,
     })
-}
-
-/// A Unix or Windows absolute path, or one under the home directory.
-fn is_absolute(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    path.starts_with(['/', '\\', '~'])
-        || (bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
-}
-
-/// The last part of a path, on either platform's separators.
-fn last_part(path: &str) -> &str {
-    path.rsplit(['/', '\\'])
-        .find(|part| !part.is_empty())
-        .unwrap_or(path)
 }
 
 /// On one line, without control characters, and cut to `MESSAGE_MAX_CHARS`.
@@ -660,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn a_crash_shows_its_panic_and_location_in_full_and_only_where_redacted() {
+    fn a_crash_shows_its_panic_and_location_in_full_and_neither_redacted() {
         let reported = panic_report(
             "devtools-chaos: bad value 'secret'",
             r"fixtures\\chaos\\src\\main.rs",
@@ -669,24 +658,20 @@ mod tests {
             crash_message(&reported).into_shown(false),
             r"devtools-chaos: bad value 'secret' (at fixtures\chaos\src\main.rs:102:28)"
         );
-        assert_eq!(
-            crash_message(&reported).into_shown(true),
-            format!(r"panicked at fixtures\chaos\src\main.rs:102:28; {DETAILS_IN_LOG}"),
-            "a path relative to the crate names no directory of the build's"
-        );
-        let in_a_dependency = panic_report(
-            "boom",
+        // The plugin writes where it happened too: a relative path can name
+        // a private repository, and a plugin can report any text as one.
+        for file in [
+            r"customer-x\\billing\\src\\main.rs",
             r"C:\\Users\\me\\.cargo\\registry\\src\\serde\\de.rs",
-        );
-        assert_eq!(
-            crash_message(&in_a_dependency).into_shown(true),
-            format!("panicked at de.rs:102:28; {DETAILS_IN_LOG}")
-        );
-        let unix = panic_report("boom", "/home/me/src/main.rs");
-        assert_eq!(
-            crash_message(&unix).into_shown(true),
-            format!("panicked at main.rs:102:28; {DETAILS_IN_LOG}")
-        );
+            "/home/me/src/main.rs",
+            "the user's clipboard",
+        ] {
+            assert_eq!(
+                crash_message(&panic_report("boom", file)).into_shown(true),
+                format!("the plugin panicked; {DETAILS_IN_LOG}"),
+                "{file}"
+            );
+        }
     }
 
     #[test]

@@ -101,6 +101,7 @@ impl TryFrom<ProtobufDiagnosticsReport> for DiagnosticsReport {
             queues: report.queues.into_iter().map(Into::into).collect(),
             clients: report.clients.into_iter().map(Into::into).collect(),
             plugin_errors: report.plugin_errors.into_iter().map(Into::into).collect(),
+            redacted: report.redacted,
         })
     }
 }
@@ -121,6 +122,7 @@ impl From<DiagnosticsReport> for ProtobufDiagnosticsReport {
             queues: report.queues.into_iter().map(Into::into).collect(),
             clients: report.clients.into_iter().map(Into::into).collect(),
             plugin_errors: report.plugin_errors.into_iter().map(Into::into).collect(),
+            redacted: report.redacted,
         }
     }
 }
@@ -366,6 +368,7 @@ impl From<ProtobufApiTraceBatch> for ApiTraceBatch {
             window_us: batch.window_us,
             records: batch.records.into_iter().map(Into::into).collect(),
             events: batch.events.into_iter().map(Into::into).collect(),
+            redacted: batch.redacted,
         }
     }
 }
@@ -377,6 +380,7 @@ impl From<ApiTraceBatch> for ProtobufApiTraceBatch {
             window_us: batch.window_us,
             records: batch.records.into_iter().map(Into::into).collect(),
             events: batch.events.into_iter().map(Into::into).collect(),
+            redacted: batch.redacted,
         }
     }
 }
@@ -677,6 +681,7 @@ mod tests {
                     },
                 ],
             }],
+            redacted: true,
         }
     }
 
@@ -817,6 +822,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            redacted: true,
         };
         let bytes = ProtobufApiTraceBatch::from(batch.clone()).encode_to_vec();
         let decoded = ProtobufApiTraceBatch::decode(bytes.as_slice()).unwrap();

@@ -9782,11 +9782,13 @@ pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
         !rendered.contains("PluginEventLoad { plugin_id: 0,"),
         "the subscriber's own events were tallied: {rendered}"
     );
-    // The fixture opens /path/to/my/file.rs: the record names the file only.
+    // The fixture opens /path/to/my/file.rs: redacted, the record has no
+    // summary, since a file's name can be private too.
     assert!(
-        rendered.contains("summary: Some(\"file.rs\")"),
+        rendered.contains("command: Some(\"OpenFile\")"),
         "{rendered}"
     );
+    assert!(!rendered.contains("file.rs"), "{rendered}");
     assert!(!rendered.contains("/path/to/my"), "{rendered}");
 }
 
@@ -10002,11 +10004,14 @@ pub fn a_report_for_a_waiting_caller_is_filled_in_and_sent_back() {
         report,
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let (delivered, redacted) = receiver
+    let delivered = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers the caller");
     teardown();
-    assert!(redacted, "redacted unless the configuration says otherwise");
+    assert!(
+        delivered.redacted,
+        "redacted unless the configuration says otherwise"
+    );
     let memory = delivered.memory.expect("the Memory section stays");
     assert!(
         memory.process_rss_bytes.is_some(),
@@ -10062,7 +10067,7 @@ pub fn a_denied_command_lands_in_the_plugins_error_log() {
         },
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let (report, _) = receiver
+    let report = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers");
     teardown();
@@ -10129,7 +10134,7 @@ fn exec_cmd_error_record(
             default_mode: None,
             default_shell: None,
             layout_dir: None,
-            redact_diagnostics: false,
+            redact_diagnostics: Some(false),
             was_written_to_disk: false,
         });
     }
@@ -10141,12 +10146,12 @@ fn exec_cmd_error_record(
         },
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let (report, redacted) = receiver
+    let report = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers");
     teardown();
     screen_thread.join().unwrap();
-    assert_eq!(redacted, redact, "the caller learns which form it got");
+    assert_eq!(report.redacted, redact, "the report says which form it has");
     let log = report
         .plugin_errors
         .iter()
@@ -10242,7 +10247,7 @@ pub fn a_plugin_panic_lands_once_in_its_error_log() {
         },
         DiagnosticsReplyTo::Channel(sender),
     ));
-    let (report, _) = receiver
+    let report = receiver
         .recv_timeout(std::time::Duration::from_secs(10))
         .expect("the plugin thread answers");
     teardown();
@@ -10260,8 +10265,9 @@ pub fn a_plugin_panic_lands_once_in_its_error_log() {
         crashes[0]
     );
     assert!(
-        crashes[0].message.starts_with("panicked at ") && crashes[0].message.contains("main.rs:"),
-        "redacted to where it happened: {:?}",
+        crashes[0].message.starts_with("the plugin panicked; ")
+            && !crashes[0].message.contains("main.rs"),
+        "redacted to the fact, not where: the plugin writes that too: {:?}",
         crashes[0]
     );
     assert!(
@@ -10302,7 +10308,10 @@ pub fn a_plugin_that_fails_to_load_lands_in_its_error_log() {
                                           // destructor removes the directory
     let missing_plugin = temp_folder.path().join("no-such-plugin.wasm");
     let log = load_failure_log(temp_folder.path(), RunPluginLocation::File(missing_plugin));
-    assert!(log.location.contains("no-such-plugin.wasm"), "{log:?}");
+    assert_eq!(
+        log.location, "file:…/no-such-plugin.wasm",
+        "redacted, as the command line's dump gets it: no directories"
+    );
     let record = &log.records[0];
     assert_eq!(record.kind, PluginErrorKind::LoadFailed);
     assert!(record.command.is_none());
@@ -10322,11 +10331,14 @@ pub fn a_plugin_whose_download_fails_lands_in_its_error_log() {
                                           // registered anywhere but among the plugins loading.
     let log = load_failure_log(
         temp_folder.path(),
-        RunPluginLocation::Remote("http://127.0.0.1:9/devtools-test.wasm?token=secret".to_owned()),
+        RunPluginLocation::Remote(
+            "http://me:pw@127.0.0.1:9/customer-x/tok_123/devtools-test.wasm?token=secret"
+                .to_owned(),
+        ),
     );
     assert_eq!(
-        log.location, "http://127.0.0.1:9/devtools-test.wasm",
-        "{log:?}"
+        log.location, "http://…/devtools-test.wasm",
+        "redacted: no user, host, path, query or token: {log:?}"
     );
     assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
 }
@@ -10376,7 +10388,7 @@ fn load_failure_log(
             },
             DiagnosticsReplyTo::Channel(sender),
         ));
-        let (report, _) = receiver
+        let report = receiver
             .recv_timeout(std::time::Duration::from_secs(10))
             .expect("the plugin thread answers");
         if !report.plugin_errors.is_empty() || std::time::Instant::now() >= deadline {
@@ -14001,7 +14013,7 @@ pub fn mode_update_payload_is_lightweight_for_opted_in_plugins() {
         default_mode: None,
         default_shell: None,
         layout_dir: None,
-        redact_diagnostics: true,
+        redact_diagnostics: None,
         was_written_to_disk: false,
     });
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -14156,7 +14168,7 @@ pub fn reconfiguration_resends_keybinds_to_opted_in_plugins() {
         default_mode: None,
         default_shell: None,
         layout_dir: None,
-        redact_diagnostics: true,
+        redact_diagnostics: None,
         was_written_to_disk: false,
     });
     std::thread::sleep(std::time::Duration::from_millis(500));

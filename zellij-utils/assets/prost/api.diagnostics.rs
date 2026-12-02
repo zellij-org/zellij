@@ -28,6 +28,9 @@ pub struct DiagnosticsReport {
     pub clients: ::prost::alloc::vec::Vec<ClientDiagnostics>,
     #[prost(message, repeated, tag="9")]
     pub plugin_errors: ::prost::alloc::vec::Vec<PluginErrorLog>,
+    /// Made while redact_diagnostics was on.
+    #[prost(bool, tag="10")]
+    pub redacted: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -40,6 +43,9 @@ pub struct ApiTraceBatch {
     pub window_us: u64,
     #[prost(message, repeated, tag="4")]
     pub events: ::prost::alloc::vec::Vec<PluginEventLoad>,
+    /// Made while redact_diagnostics was on.
+    #[prost(bool, tag="5")]
+    pub redacted: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

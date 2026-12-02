@@ -8,6 +8,48 @@
 //! In JSON (`zellij action dump-diagnostics --json`), names are snake_case
 //! and pane ids read `terminal_1`, as in `zellij events` and on the command
 //! line.
+//!
+//! # Redaction
+//!
+//! While `redact_diagnostics` is on, as it is by default, reports and the
+//! plugin API trace hold no text that came from outside Zellij, so they can
+//! be shared. They keep:
+//!
+//! - Zellij's own words, and numbers: ids, sizes, counts and times;
+//! - the names of commands, events and permissions;
+//! - a plugin's kind and file name (`zellij:tab-bar`, `file:…/zjstatus.wasm`,
+//!   `https://…/plugin.wasm`), or its alias: see [`redacted_plugin_location`];
+//! - a program's name, with how many arguments it got (`git (+3 args)`);
+//! - the names a plugin gives its own workers and messages.
+//!
+//! They leave out command arguments, directories and paths, file names,
+//! URLs and hosts, pipe names, error details and panics' messages and
+//! locations. Zellij's log keeps those. DevTools, while it shows a
+//! redacted report, also leaves out pane titles and tab names, which can
+//! hold a command line.
+//!
+//! The policy is the session's, for every client and every reader. It
+//! starts from the configuration the session started with, command-line
+//! options included. After that, only a change to a client's own
+//! `redact_diagnostics` value changes it, for every client: in the
+//! client's configuration file, or in the Configuration plugin. The last
+//! such change wins. A client that attaches with another value, or changes
+//! any other setting, leaves the policy as it is.
+//!
+//! A change applies at once:
+//!
+//! - Every report made after it follows it, whichever client asks for it,
+//!   `zellij action dump-diagnostics` included. Error logs keep each
+//!   message in both forms, so a report made after redaction comes back on
+//!   leaves out the details of errors logged while it was off, and one
+//!   made after it goes off shows the details of errors logged while it
+//!   was on.
+//! - Trace records take the policy their command ran under. When redaction
+//!   comes on, records still waiting on the server are dropped, as are
+//!   full records of commands still running, and counted in `dropped`.
+//!   Batches already delivered stay with their readers, but each batch
+//!   says which policy it was made under (`redacted`), so a reader can
+//!   clear what it holds; DevTools does.
 
 use crate::data::{ClientId, PaneId};
 use serde::{Deserialize, Serialize};
@@ -141,6 +183,9 @@ pub struct DiagnosticsReport {
     pub clients: Vec<ClientDiagnostics>,
     /// Plugins that have had errors since they loaded, ordered by plugin id.
     pub plugin_errors: Vec<PluginErrorLog>,
+    /// Made while `redact_diagnostics` was on: see the module's docs for
+    /// what that leaves out.
+    pub redacted: bool,
 }
 
 /// A batch of the plugin API trace, pushed to plugins subscribed to
@@ -165,6 +210,10 @@ pub struct ApiTraceBatch {
     /// The events each plugin received during the window, and the time it
     /// spent on them. Ordered by plugin id.
     pub events: Vec<PluginEventLoad>,
+    /// Made while `redact_diagnostics` was on. Its records are redacted
+    /// then, and a reader that holds records from earlier batches that
+    /// weren't may want to clear them.
+    pub redacted: bool,
 }
 
 /// The events one plugin received during a trace batch's window.
@@ -214,10 +263,11 @@ pub struct ApiTraceRecord {
     /// other threads isn't included.
     pub duration_us: u64,
     /// For the few commands whose arguments are the point, a short
-    /// description: `git (+3 args)`, `GET api.github.com`, `notes.md`,
-    /// `12 bytes`. While `redact_diagnostics` is on: never command
-    /// arguments or URL paths, and files only by name. Never written content
-    /// or message payloads, only their sizes.
+    /// description: `git (+3 args)`, `GET`, `12 bytes`. While
+    /// `redact_diagnostics` is on: programs by name, other plugins by kind
+    /// and file name, and never arguments, paths, file names, URLs, hosts
+    /// or pipe names. In full: those too. Never written content or message
+    /// payloads, only their sizes.
     pub summary: Option<String>,
 }
 
@@ -269,8 +319,8 @@ pub struct PluginErrorRecord {
     /// For a denial, the permission the command needs.
     pub permission: Option<String>,
     /// What went wrong, on one line. While `redact_diagnostics` is on, as
-    /// it is by default, only Zellij's own words, and for a panic where it
-    /// happened; otherwise the full message, and for a panic its own.
+    /// it is by default, only Zellij's own words; otherwise the full
+    /// message, and for a panic its own message and where it happened.
     pub message: String,
     /// How many times in a row this same error happened.
     pub repeats: u32,
@@ -326,7 +376,8 @@ pub struct PluginDiagnostics {
     /// into have ids of their own: `slot_ids`.
     pub plugin_id: u32,
     /// Where the plugin was loaded from, as a URL: `zellij:tab-bar`,
-    /// `file:/path/to/plugin.wasm` or `https://…`.
+    /// `file:/path/to/plugin.wasm` or `https://…`. Redacted, its kind and
+    /// file name: [`redacted_plugin_location`].
     pub location: String,
     pub is_shared: bool,
     /// For a shared plugin, the plugin ids of the panes and background slots
@@ -456,9 +507,154 @@ pub struct GridDiagnostics {
     pub in_alternate_screen: bool,
 }
 
+/// A plugin's location as redacted diagnostics show it: its kind and file
+/// name, without the directories, host, user, query or fragment, which can
+/// name people, customers and credentials. `zellij:tab-bar` and an alias
+/// such as `filepicker` stay; `file:/home/me/plugins/zjstatus.wasm` is
+/// `file:…/zjstatus.wasm`, and `https://me:pw@host/a/b.wasm?t=1` is
+/// `https://…/b.wasm`. Takes any location a plugin can name: Windows paths,
+/// and URLs without `//`, as Zellij reads them.
+pub fn redacted_plugin_location(location: &str) -> String {
+    let location = location.split(['?', '#']).next().unwrap_or(location);
+    if let Some(tag) = location.strip_prefix("zellij:") {
+        let tag: String = tag
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            .collect();
+        return format!("zellij:{}", shown_name(&tag));
+    }
+    // A Windows path would read as a URL with a one-letter scheme.
+    if is_windows_path(location) {
+        return by_file_name("", location);
+    }
+    match scheme_of(location) {
+        Some((scheme, rest)) => match scheme.to_ascii_lowercase().as_str() {
+            "file" => by_file_name("file:", rest),
+            scheme @ ("http" | "https") => {
+                let rest = rest.trim_start_matches(['/', '\\']);
+                let name = rest
+                    .split_once(['/', '\\'])
+                    .and_then(|(_authority, path)| last_part(path));
+                match name {
+                    Some(name) => format!("{scheme}://…/{}", shown_name(name)),
+                    None => format!("{scheme}://…"),
+                }
+            },
+            _ => "(other location)".to_string(),
+        },
+        // An alias, or a path without a scheme.
+        None if location.contains(['/', '\\']) => by_file_name("", location),
+        None if location.contains(['@', ':']) => "(unreadable name)".to_string(),
+        None => shown_name(location),
+    }
+}
+
+/// `C:\plugins` or `C:/plugins`, but not `c://host`, which is a URL.
+fn is_windows_path(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || (bytes[2] == b'/' && bytes.get(3) != Some(&b'/')))
+}
+
+/// A URL's scheme, as URLs spell one, and the rest after its `:`.
+fn scheme_of(text: &str) -> Option<(&str, &str)> {
+    let (scheme, rest) = text.split_once(':')?;
+    let mut chars = scheme.chars();
+    let starts_well = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
+    let rest_well = chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+    (starts_well && rest_well).then_some((scheme, rest))
+}
+
+/// The last part of a path, on either platform's separators.
+fn last_part(path: &str) -> Option<&str> {
+    path.rsplit(['/', '\\']).find(|part| !part.is_empty())
+}
+
+/// `prefix` and the path's file name, after `…/` if it had directories.
+fn by_file_name(prefix: &str, path: &str) -> String {
+    let Some(name) = last_part(path) else {
+        return format!("{prefix}(no name)");
+    };
+    let has_directories = path.trim_end_matches(['/', '\\']).contains(['/', '\\']);
+    if has_directories {
+        format!("{prefix}…/{}", shown_name(name))
+    } else {
+        format!("{prefix}{}", shown_name(name))
+    }
+}
+
+/// A name fit to show: no control characters, such as terminal escapes,
+/// and at most `NAME_MAX_CHARS`.
+fn shown_name(name: &str) -> String {
+    const NAME_MAX_CHARS: usize = 64;
+    let printable: String = name
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(NAME_MAX_CHARS + 1)
+        .collect();
+    if printable.is_empty() {
+        "(no name)".to_string()
+    } else if printable.chars().count() > NAME_MAX_CHARS {
+        let mut cut: String = printable.chars().take(NAME_MAX_CHARS - 1).collect();
+        cut.push('…');
+        cut
+    } else {
+        printable
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_redacted_plugin_location_keeps_its_kind_and_file_name() {
+        for (location, shown) in [
+            ("zellij:tab-bar", "zellij:tab-bar"),
+            ("zellij:tab-bar?anything=else", "zellij:tab-bar"),
+            ("file:/home/me/customer-x/notes.wasm", "file:…/notes.wasm"),
+            ("file:///home/me/customer-x/notes.wasm", "file:…/notes.wasm"),
+            ("file:notes.wasm", "file:notes.wasm"),
+            (
+                r"file:C:\Users\me\customer-x\notes.wasm",
+                "file:…/notes.wasm",
+            ),
+            ("https://me:secret@example.com", "https://…"),
+            (
+                "https://registry.example.com/customer-x/tok_123/plugin.wasm?token=1",
+                "https://…/plugin.wasm",
+            ),
+            (
+                "https:example.org/customer-x/plugin.wasm",
+                "https://…/plugin.wasm",
+            ),
+            (
+                "HTTP://example.org/plugin.wasm#frag",
+                "http://…/plugin.wasm",
+            ),
+            ("session-manager", "session-manager"),
+            ("user:secret@example.org", "(other location)"),
+            ("me@example.org", "(unreadable name)"),
+            (r"C:\Users\me\customer-x\notes.wasm", "…/notes.wasm"),
+            (r"D:\customer-x\notes.wasm#frag", "…/notes.wasm"),
+            ("C:/customer-x/notes.wasm?token=1", "…/notes.wasm"),
+            (
+                "c://me:secret@example.com/notes.wasm?token=1",
+                "(other location)",
+            ),
+            ("../customer-x/notes.wasm", "…/notes.wasm"),
+            ("zellij:\u{1b}[2J", "zellij:(no name)"),
+        ] {
+            assert_eq!(redacted_plugin_location(location), shown, "{location}");
+        }
+        let long = format!("file:/p/{}.wasm", "x".repeat(200));
+        assert_eq!(
+            redacted_plugin_location(&long).chars().count(),
+            "file:…/".chars().count() + 64
+        );
+    }
 
     #[test]
     fn an_empty_request_covers_every_section() {

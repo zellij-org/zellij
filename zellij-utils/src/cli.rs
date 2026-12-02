@@ -2158,8 +2158,10 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     /// Returns: A text summary, or the full report as JSON, to stdout. The
     /// text is the compact one: columns are two or more spaces apart, and `-`
     /// marks an empty cell. JSON has exact numbers; attach it to bug reports.
-    /// Plugins' arguments, paths, URLs and error details are left out unless
-    /// `redact_diagnostics false` is set in the configuration.
+    /// Plugins' arguments, paths, URLs and error details are left out while
+    /// the session's `redact_diagnostics` is on, as it is by default,
+    /// whichever client asks: the text says when they aren't, and the JSON
+    /// report's `redacted` field says which.
     DumpDiagnostics {
         /// Only these sections, comma-separated: panes, memory, plugins,
         /// queues, clients, plugin_errors. All of them by default. Ask only

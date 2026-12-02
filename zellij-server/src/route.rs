@@ -2367,11 +2367,11 @@ fn route_action_with_origin(
             output_json,
         } => {
             match request_diagnostics_from_screen(&senders, &sections).with_context(err_context)? {
-                Some((report, redacted)) => {
+                Some(report) => {
                     let output_lines = if output_json {
-                        crate::diagnostics::format::as_json(&report, redacted)
+                        crate::diagnostics::format::as_json(&report)
                     } else {
-                        crate::diagnostics::format::as_text(&report, redacted)
+                        crate::diagnostics::format::as_text(&report)
                     };
                     send_output_to_client(cli_client_id, os_input.as_ref(), output_lines);
                 },
@@ -3984,7 +3984,7 @@ const DIAGNOSTICS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 fn request_diagnostics_from_screen(
     senders: &ThreadSenders,
     sections: &[zellij_utils::diagnostics::DiagnosticsSection],
-) -> Result<Option<(zellij_utils::diagnostics::DiagnosticsReport, bool)>> {
+) -> Result<Option<zellij_utils::diagnostics::DiagnosticsReport>> {
     use crossbeam::channel::{bounded, RecvTimeoutError};
 
     let (response_sender, response_receiver) = bounded(1);

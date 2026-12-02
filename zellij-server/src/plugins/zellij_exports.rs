@@ -747,6 +747,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
     let mut denied = false;
     let mut denied_permission: Option<PermissionType> = None;
     let mut summary: Option<String> = None;
+    // Read once: the record's summary and message take the same form.
     let redact = env.api_trace.redacts();
     // The trace leaves out its subscribers' own commands: tracing them would
     // feed each batch into the next.
@@ -1695,6 +1696,7 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                     .map(|(_, message)| message)
                     .or_else(|| swallowed.into_iter().next()),
                 summary,
+                redacted: redact,
             },
             started,
         );

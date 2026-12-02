@@ -31,7 +31,7 @@ pub fn scrollback_rows(report: &DiagnosticsReport, tabs: &[TabInfo]) -> Vec<Scro
         .filter_map(|pane| {
             let grid = pane.grid.as_ref()?;
             Some(ScrollbackRow {
-                tab: tab_name(tabs, pane.tab_position),
+                tab: tab_name(tabs, pane.tab_position, report.redacted),
                 pane: pane_label(pane.pane_id),
                 viewport: format!("{}×{}", grid.viewport_cols, grid.viewport_rows),
                 lines: grid.scrollback_lines,

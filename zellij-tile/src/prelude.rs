@@ -10,8 +10,8 @@ pub use zellij_utils::consts::VERSION;
 pub use zellij_utils::data::*;
 pub use zellij_utils::desktop_integration;
 pub use zellij_utils::diagnostics::{
-    ApiCommandOutcome, ApiTraceBatch, ApiTraceRecord, ClientDiagnostics, ClientKind,
-    DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection, EventCount,
+    redacted_plugin_location, ApiCommandOutcome, ApiTraceBatch, ApiTraceRecord, ClientDiagnostics,
+    ClientKind, DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection, EventCount,
     ExecutorThreadDiagnostics, GridDiagnostics, MemoryDiagnostics, PaneDiagnostics,
     PluginDiagnostics, PluginErrorKind, PluginErrorLog, PluginErrorRecord, PluginEventLoad,
     QueueDiagnostics,
