@@ -10743,6 +10743,92 @@ pub fn a_cli_pipe_waiting_on_a_plugin_that_fails_to_load_is_released() {
     );
 }
 
+#[test]
+#[ignore]
+pub fn a_cli_pipe_sent_after_a_plugin_failed_to_load_is_released() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        2
+    );
+    let client_id = 1;
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let pipe_to_missing_plugin = |pipe_id: &str| PluginInstruction::CliPipe {
+        pipe_id: pipe_id.to_owned(),
+        name: "to_a_plugin_that_failed".to_owned(),
+        payload: None,
+        plugin: Some(missing_url.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    };
+    let released = |pipe_id: &str| {
+        received_server_instruction.lock().unwrap().iter().any(|i| {
+            matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == pipe_id)
+        })
+    };
+    let wait_for_release = |pipe_id: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !released(pipe_id) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        released(pipe_id)
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("missing".to_owned()),
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::Remote(missing_url.to_owned()),
+            ..Default::default()
+        }),
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    // Released once the download fails: the failure is in.
+    let _ = plugin_thread_sender.send(pipe_to_missing_plugin("first_pipe_id"));
+    let first_released = wait_for_release("first_pipe_id");
+    // The failed plugin's pane is still open. A pipe for the same location
+    // now isn't routed to that load, which is over, but starts another.
+    let _ = plugin_thread_sender.send(pipe_to_missing_plugin("second_pipe_id"));
+    let second_released = wait_for_release("second_pipe_id");
+    teardown();
+    let _ = server_thread.join();
+    assert!(first_released, "the pipe sent during the load");
+    assert!(
+        second_released,
+        "a `zellij pipe` sent after the load failed stays blocked until the \
+         failed plugin's pane closes"
+    );
+}
+
 /// Loads a plugin from `location`, which fails, and returns the error log
 /// a report shows for it.
 fn load_failure_log(

@@ -309,15 +309,55 @@ fn self_command_has_response(command: &PluginCommand) -> bool {
 /// Redacted, in Zellij's own words: the message can name what the plugin
 /// passed in.
 fn answering_error(message: String) -> String {
+    note_answer_error(&message);
+    message
+}
+
+fn note_answer_error(message: &str) {
     zellij_utils::errors::note_swallowed_error(
         &format!(
             "the command answered with an error; {}",
             zellij_utils::errors::DETAILS_IN_LOG
         ),
-        &message,
+        message,
     );
-    message
 }
+
+/// A query's answer from the thread that holds what it asked about, such
+/// as an error for a pane that closed meanwhile: that counts the command as
+/// failed, as an error answered here does. A timeout or a lost channel is
+/// counted where it's logged, not here.
+fn answered<A: QueryAnswer>(answer: A) -> A {
+    if let Some(error) = answer.error() {
+        note_answer_error(error);
+    }
+    answer
+}
+
+trait QueryAnswer {
+    fn error(&self) -> Option<&str>;
+}
+
+macro_rules! query_answer {
+    ($($response:ident),*) => {
+        $(impl QueryAnswer for $response {
+            fn error(&self) -> Option<&str> {
+                match self {
+                    $response::Err(error) => Some(error),
+                    _ => None,
+                }
+            }
+        })*
+    };
+}
+
+query_answer!(
+    GetFocusedPaneInfoResponse,
+    PaneScrollbackResponse,
+    GetPanePidResponse,
+    GetPaneRunningCommandResponse,
+    GetPaneCwdResponse
+);
 
 fn self_command_is_forbidden(env: &PluginEnv, command: &PluginCommand) -> bool {
     match env.shared.as_ref() {
@@ -2244,25 +2284,23 @@ fn get_focused_pane_info(env: &PluginEnv) {
 
     // Block waiting for response with 100ms timeout
     let response = match response_receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(response) => response,
+        Ok(response) => answered(response),
         Err(RecvTimeoutError::Timeout) => {
             log_plugin_error!(
                 "GetFocusedPaneInfo timed out for plugin {} for client {:?}",
                 env.plugin_id,
                 acting_client(env)
             );
-            GetFocusedPaneInfoResponse::Err(answering_error(
-                "Timeout retrieving focused pane info".to_string(),
-            ))
+            GetFocusedPaneInfoResponse::Err("Timeout retrieving focused pane info".to_string())
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
                 "GetFocusedPaneInfo channel disconnected for plugin {}",
                 env.plugin_id
             );
-            GetFocusedPaneInfoResponse::Err(answering_error(
+            GetFocusedPaneInfoResponse::Err(
                 "Channel disconnected while retrieving focused pane info".to_string(),
-            ))
+            )
         },
     };
 
@@ -5571,17 +5609,17 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
 
     // Block waiting for response with 5 second timeout
     let response = match response_receiver.recv_timeout(Duration::from_secs(5)) {
-        Ok(response) => response,
+        Ok(response) => answered(response),
         Err(RecvTimeoutError::Timeout) => {
             log_plugin_error!(
                 "GetPaneScrollback timed out after 5s for plugin {} requesting pane {:?}",
                 env.plugin_id,
                 pane_id
             );
-            PaneScrollbackResponse::Err(answering_error(format!(
+            PaneScrollbackResponse::Err(format!(
                 "Timeout retrieving scrollback for pane {:?}",
                 pane_id
-            )))
+            ))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5589,10 +5627,10 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
                 env.plugin_id,
                 pane_id
             );
-            PaneScrollbackResponse::Err(answering_error(format!(
+            PaneScrollbackResponse::Err(format!(
                 "Channel disconnected while retrieving scrollback for pane {:?}",
                 pane_id
-            )))
+            ))
         },
     };
 
@@ -5690,17 +5728,14 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
 
     // Block waiting for response with 100ms timeout
     let response = match response_receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(response) => response,
+        Ok(response) => answered(response),
         Err(RecvTimeoutError::Timeout) => {
             log_plugin_error!(
                 "GetPanePid timed out after 5s for plugin {} requesting pane {:?}",
                 env.plugin_id,
                 pane_id
             );
-            GetPanePidResponse::Err(answering_error(format!(
-                "Timeout retrieving PID for pane {:?}",
-                pane_id
-            )))
+            GetPanePidResponse::Err(format!("Timeout retrieving PID for pane {:?}", pane_id))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5708,10 +5743,10 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
                 env.plugin_id,
                 pane_id
             );
-            GetPanePidResponse::Err(answering_error(format!(
+            GetPanePidResponse::Err(format!(
                 "Channel disconnected while retrieving PID for pane {:?}",
                 pane_id
-            )))
+            ))
         },
     };
 
@@ -5795,17 +5830,17 @@ fn await_pane_running_command_response(
     use std::time::Duration;
 
     match receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(response) => response,
+        Ok(response) => answered(response),
         Err(RecvTimeoutError::Timeout) => {
             log_plugin_error!(
                 "GetPaneRunningCommand timed out for plugin {} requesting pane {:?}",
                 env.plugin_id,
                 pane_id
             );
-            GetPaneRunningCommandResponse::Err(answering_error(format!(
+            GetPaneRunningCommandResponse::Err(format!(
                 "Timeout retrieving running command for pane {:?}",
                 pane_id
-            )))
+            ))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5813,10 +5848,10 @@ fn await_pane_running_command_response(
                 env.plugin_id,
                 pane_id
             );
-            GetPaneRunningCommandResponse::Err(answering_error(format!(
+            GetPaneRunningCommandResponse::Err(format!(
                 "Channel disconnected while retrieving running command for pane {:?}",
                 pane_id
-            )))
+            ))
         },
     }
 }
@@ -5863,17 +5898,14 @@ fn await_pane_cwd_response(
     use std::time::Duration;
 
     match receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(response) => response,
+        Ok(response) => answered(response),
         Err(RecvTimeoutError::Timeout) => {
             log_plugin_error!(
                 "GetPaneCwd timed out for plugin {} requesting pane {:?}",
                 env.plugin_id,
                 pane_id
             );
-            GetPaneCwdResponse::Err(answering_error(format!(
-                "Timeout retrieving CWD for pane {:?}",
-                pane_id
-            )))
+            GetPaneCwdResponse::Err(format!("Timeout retrieving CWD for pane {:?}", pane_id))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5881,10 +5913,10 @@ fn await_pane_cwd_response(
                 env.plugin_id,
                 pane_id
             );
-            GetPaneCwdResponse::Err(answering_error(format!(
+            GetPaneCwdResponse::Err(format!(
                 "Channel disconnected while retrieving CWD for pane {:?}",
                 pane_id
-            )))
+            ))
         },
     }
 }
@@ -7334,4 +7366,24 @@ fn set_live_view_input(env: &PluginEnv, capture: bool) {
             client_id: acting_client(env),
             capture,
         });
+}
+
+#[cfg(test)]
+mod answer_tests {
+    use super::*;
+
+    #[test]
+    fn a_query_answered_with_an_error_counts_as_failed_once() {
+        let swallowed = zellij_utils::errors::collect_swallowed_errors();
+        let _ = answered(GetPanePidResponse::Err("No pane 7".to_string()));
+        let _ = answered(GetPaneCwdResponse::Ok(std::path::PathBuf::from("/tmp")));
+        let errors = swallowed.take();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert_eq!(errors[0].message, "No pane 7");
+        assert!(
+            !errors[0].reason.contains('7'),
+            "redacted: {:?}",
+            errors[0].reason
+        );
+    }
 }

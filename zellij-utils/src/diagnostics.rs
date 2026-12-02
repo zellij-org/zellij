@@ -139,7 +139,11 @@ impl DiagnosticsSection {
     }
 }
 
+/// What a diagnostics request asks for. Made with
+/// [`DiagnosticsRequest::new`] and its builders, so options added later
+/// won't break a plugin that builds one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct DiagnosticsRequest {
     /// The sections to fill in. Empty means all of them.
     pub sections: Vec<DiagnosticsSection>,

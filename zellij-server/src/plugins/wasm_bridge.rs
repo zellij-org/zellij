@@ -294,6 +294,11 @@ pub struct WasmBridge {
     /// Plugins asked for by an alias that resolved to nothing, by the alias:
     /// each still has a pane showing why, and an error log, until it closes.
     unresolved_aliases: HashMap<PluginId, String>,
+    /// Plugins whose load failed, by what they were to load from. Off the
+    /// loading list, so a pipe or a load for the same location starts
+    /// afresh instead of waiting on a load that's over; named here for
+    /// their error log until their pane closes.
+    failed_loads: HashMap<PluginId, RunPlugin>,
     plugins_to_unload_once_loaded: HashSet<PluginId>,
     pending_plugin_reloads: HashSet<RunPlugin>,
     path_to_default_shell: PathBuf,
@@ -376,6 +381,7 @@ impl WasmBridge {
             cached_worker_messages: HashMap::new(),
             loading_plugins: HashSet::new(),
             unresolved_aliases: HashMap::new(),
+            failed_loads: HashMap::new(),
             plugins_to_unload_once_loaded: HashSet::new(),
             pending_plugin_reloads: HashSet::new(),
             zellij_cwd,
@@ -681,10 +687,31 @@ impl WasmBridge {
     /// that still run, such as the previous one of a reload or the plugin's
     /// for other clients, which can then hear events again. A CLI pipe left
     /// waiting on a client with no instance to answer it is released. The
-    /// plugin stays listed as loading, for its error log, until its pane
-    /// closes or the load that failed says it's done.
+    /// plugin leaves the loading list, so a later pipe or load for its
+    /// location starts afresh instead of waiting on a load that's over. As
+    /// any load that ends, it then gets the reload asked for meanwhile, or
+    /// the unload its pane asked for if that closed while it loaded.
     pub fn load_failed(&mut self, plugin_id: PluginId, shutdown_sender: Sender<()>) -> Result<()> {
         self.apply_cached_events_and_resizes_for_plugin(plugin_id, shutdown_sender)?;
+        let failed = self.run_plugin_of_loading_plugin_id(plugin_id).cloned();
+        self.loading_plugins
+            .retain(|(loading_plugin_id, _)| *loading_plugin_id != plugin_id);
+        self.clear_plugin_map_cache();
+        self.release_pipes_of_failed_load(plugin_id);
+        if let Some(run_plugin) = failed {
+            if self.pending_plugin_reloads.remove(&run_plugin) {
+                let _ = self.reload_plugin(&run_plugin);
+            }
+            self.failed_loads.insert(plugin_id, run_plugin);
+        }
+        if self.plugins_to_unload_once_loaded.remove(&plugin_id) {
+            self.unload_plugin(plugin_id).non_fatal();
+        }
+        Ok(())
+    }
+    /// A CLI pipe waiting on a failed load, for a client with no instance of
+    /// the plugin to answer it.
+    fn release_pipes_of_failed_load(&mut self, plugin_id: PluginId) {
         let running_for: HashSet<ClientId> = self
             .plugin_map
             .lock()
@@ -708,7 +735,6 @@ impl WasmBridge {
                 .collect()
         };
         self.send_pipe_releases(pipes_to_release);
-        Ok(())
     }
     /// After a load: a plugin asked for by an alias that resolved to
     /// nothing failed under that alias, and its error log says so.
@@ -727,6 +753,7 @@ impl WasmBridge {
         info!("Bye from plugin {}", &pid);
         self.plugin_errors.forget(pid);
         self.unresolved_aliases.remove(&pid);
+        self.failed_loads.remove(&pid);
         let _ = self
             .senders
             .send_to_screen(ScreenInstruction::ClearLiveViewsOfPlugin(pid));
@@ -1190,7 +1217,16 @@ impl WasmBridge {
                                             ]))
                                             .unwrap();
                                     },
-                                    Err(e) => log::error!("{}", e),
+                                    Err(e) => {
+                                        log::error!("{}", e);
+                                        let message = format!("{:?}", e).replace("\n", "\n\r");
+                                        handle_plugin_crash(
+                                            plugin_id,
+                                            message,
+                                            senders.clone(),
+                                            took_reported_panic(&running_plugin),
+                                        );
+                                    },
                                 }
                             }
                         }
@@ -1567,6 +1603,7 @@ impl WasmBridge {
                 .loading_plugins
                 .iter()
                 .any(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
+            || self.failed_loads.contains_key(&plugin_id)
             || self.unresolved_aliases.contains_key(&plugin_id);
         if is_loaded {
             self.plugin_errors.take(plugin_id, arrivals);
@@ -1580,6 +1617,13 @@ impl WasmBridge {
             .find(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id)
             .map(|(_, run_plugin)| {
                 crate::diagnostics::location_for_report(&run_plugin.location, redact)
+            })
+            .or_else(|| {
+                let run_plugin = self.failed_loads.get(&plugin_id)?;
+                Some(crate::diagnostics::location_for_report(
+                    &run_plugin.location,
+                    redact,
+                ))
             })
             .or_else(|| {
                 let alias = self.unresolved_aliases.get(&plugin_id)?;
@@ -2387,6 +2431,14 @@ impl WasmBridge {
                                                     Ok(false) => {},
                                                     Err(e) => {
                                                         log::error!("{}", e);
+                                                        let message = format!("{:?}", e)
+                                                            .replace("\n", "\n\r");
+                                                        handle_plugin_crash(
+                                                            plugin_id,
+                                                            message,
+                                                            senders.clone(),
+                                                            took_reported_panic(&running_plugin),
+                                                        );
                                                     },
                                                 }
                                             },
