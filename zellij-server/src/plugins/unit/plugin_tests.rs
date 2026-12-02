@@ -10911,6 +10911,74 @@ pub fn cli_pipes_to_a_failing_download_are_released_with_no_client_attached() {
 
 #[test]
 #[ignore]
+pub fn a_popup_pipe_to_a_built_in_that_does_not_exist_is_released_with_its_error() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let plugin = "zellij:misspelled-builtin";
+    let cli_client_id = 2;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    // `zellij pipe --popup center`: the plugin thread asks the screen for
+    // a popup, and the screen asks for its plugin, as here.
+    let mut pipe = cli_pipe_to("popup_pipe_id", plugin, cli_client_id);
+    if let PluginInstruction::CliPipe { popup, .. } = &mut pipe {
+        *popup = Some(zellij_utils::data::PipePopupPlacement::Center);
+    }
+    let _ = plugin_thread_sender.send(pipe);
+    let _ = plugin_thread_sender.send(PluginInstruction::LoadPopup {
+        run_plugin_or_alias: RunPluginOrAlias::from_url(plugin, &None, None, None).unwrap(),
+        tab_id: 0,
+        tab_index: 0,
+        client_id: 1,
+        placement: crate::tab::PopupPlacement::CenteredIn(zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 20,
+            cols: 80,
+        }),
+        behavior: crate::tab::PopupBehavior {
+            focused: true,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
+        anchor_pane: None,
+        size: Size { rows: 10, cols: 40 },
+        initial_events: vec![],
+        pipe: Some((
+            super::PopupRequest::Cli("popup_pipe_id".to_owned()),
+            BTreeMap::new(),
+        )),
+    });
+    let released = pipes_released(&received_server_instruction, &["popup_pipe_id"]);
+    teardown();
+    let _ = server_thread.join();
+    let received = received_server_instruction.lock().unwrap();
+    assert!(
+        released,
+        "a popup `zellij pipe` to a built-in that doesn't exist stays blocked"
+    );
+    assert!(
+        received.iter().any(|instruction| matches!(
+            instruction,
+            ServerInstruction::LogError(errors, client_id, _)
+                if *client_id == cli_client_id
+                    && errors.iter().any(|error| error.contains("misspelled-builtin"))
+        )),
+        "the CLI isn't told why: {received:?}"
+    );
+}
+
+#[test]
+#[ignore]
 pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
     let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
                                           // destructor removes the directory

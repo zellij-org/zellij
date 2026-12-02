@@ -341,3 +341,44 @@ fn a_reload_queued_for_a_closed_pane_goes_to_the_same_plugin_still_running() {
         "the one still running is reloaded"
     );
 }
+
+#[test]
+fn a_pipe_for_every_instance_waits_only_for_those_that_exist() {
+    // A load ends with an instance for client 1, but none for client 2,
+    // whose instance was never made.
+    let plugin_dir = tempdir().unwrap();
+    let (mut bridge, server_receiver) = bridge_with_server(plugin_dir.path());
+    bridge.connected_clients.lock().unwrap().extend([1, 2]);
+    let plugin_id = 5;
+    bridge
+        .cached_events_for_pending_plugins
+        .insert(plugin_id, vec![cli_pipe("everyone")]);
+    // Registered for both clients, as a pipe for every instance is.
+    bridge
+        .pending_pipes
+        .mark_being_processed("everyone", &plugin_id, &1);
+    bridge
+        .pending_pipes
+        .mark_being_processed("everyone", &plugin_id, &2);
+    bridge.release_unanswerable_cli_pipes(plugin_id, &HashSet::from([1]));
+    assert!(
+        released_pipes(&server_receiver).is_empty(),
+        "client 1's instance still answers it"
+    );
+    assert_eq!(
+        bridge.cached_events_for_pending_plugins[&plugin_id].len(),
+        1,
+        "it still goes to the instance there is"
+    );
+    // That instance answers it: nothing else is left to.
+    let releases = bridge.pending_pipes.update_pipe_state_change(
+        "everyone",
+        crate::plugins::pipes::PipeStateChange::Unblock,
+        &plugin_id,
+        &1,
+    );
+    assert!(
+        releases.iter().any(|release| release.pipe_id == "everyone"),
+        "it waits for client 2's instance, never made: {releases:?}"
+    );
+}

@@ -557,6 +557,7 @@ pub(crate) fn plugin_thread_main(
                     .ok()
                 });
                 let skip_cache = false;
+                let location = run_plugin_or_alias.location_string();
                 match wasm_bridge.load_plugin(
                     &run_plugin,
                     Some(tab_index),
@@ -566,6 +567,11 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
+                        // Failed before any load began, as a built-in that
+                        // doesn't exist: the popup shows why, and its caller
+                        // gets the error, rather than waiting on a plugin
+                        // that will never answer.
+                        let never_began = wasm_bridge.load_never_began(plugin_id);
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPopup {
                             plugin_id,
                             client_id,
@@ -586,7 +592,17 @@ pub(crate) fn plugin_thread_main(
                                 shutdown_send.clone(),
                             )?;
                         }
-                        if let Some((popup_request, caller_args)) = pipe {
+                        if let (true, Some((popup_request, _))) = (never_began, &pipe) {
+                            let error = format!("Failed to resolve plugin {location}");
+                            match popup_request {
+                                PopupRequest::Cli(pipe_id) => {
+                                    wasm_bridge.fail_pipe_popup(pipe_id, error);
+                                },
+                                PopupRequest::Prompt(caller) => {
+                                    wasm_bridge.fail_prompt_popup(*caller, error);
+                                },
+                            }
+                        } else if let Some((popup_request, caller_args)) = pipe {
                             let pipe_messages = match popup_request {
                                 PopupRequest::Cli(pipe_id) => wasm_bridge.attach_pipe_popup(
                                     &pipe_id,

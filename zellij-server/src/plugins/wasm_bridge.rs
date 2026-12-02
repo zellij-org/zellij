@@ -747,19 +747,6 @@ impl WasmBridge {
     fn release_pipes_of_failed_load(&mut self, plugin_id: PluginId) {
         let running_for = self.clients_with_instance_of(plugin_id);
         self.release_unanswerable_cli_pipes(plugin_id, &running_for);
-        if !running_for.is_empty() {
-            // Those registered for its clients with no instance, cached or not.
-            let clients: Vec<ClientId> = self.connected_clients.lock().unwrap().clone();
-            let pipes_to_release = clients
-                .into_iter()
-                .filter(|client_id| !running_for.contains(client_id))
-                .flat_map(|client_id| {
-                    self.pending_pipes
-                        .unload_plugin_client(&plugin_id, &client_id)
-                })
-                .collect();
-            self.send_pipe_releases(pipes_to_release);
-        }
     }
     fn clients_with_instance_of(&self, plugin_id: PluginId) -> HashSet<ClientId> {
         self.plugin_map
@@ -771,41 +758,63 @@ impl WasmBridge {
             .map(|(_, client_id)| client_id)
             .collect()
     }
-    /// Releases the CLI pipes whose messages wait for `plugin_id`, still
-    /// loading, with no instance among `answering` to take them, for their
-    /// client or at all; those messages leave its cache. Nothing will answer
-    /// them. A pipe registered as being processed is released through that
-    /// bookkeeping, so one another plugin still processes waits for it; one
-    /// that isn't, as in a session with no client attached, directly.
+    /// Whether `plugin_id` failed before any load of it began, as a
+    /// `zellij:` built-in that doesn't exist: no load runs, no instance is
+    /// there, and nothing will answer what's sent to it.
+    pub fn load_never_began(&self, plugin_id: PluginId) -> bool {
+        !self.shared_slot_owner.contains_key(&plugin_id)
+            && self.run_plugin_of_loading_plugin_id(plugin_id).is_none()
+            && self.clients_with_instance_of(plugin_id).is_empty()
+    }
+    /// Releases the CLI pipes waiting on `plugin_id` that no instance among
+    /// `answering` can answer, as its load fails or ends, or its pane
+    /// closes: nothing will.
+    ///
+    /// - Those registered for it as being processed, for its clients with
+    ///   no instance, or for any client if it has none, cached or not (a
+    ///   popup's pipe isn't). They're released through that bookkeeping, so
+    ///   a pipe still processed elsewhere, as by its instances that do
+    ///   exist, waits for them.
+    /// - Those whose messages wait in its cache, while it loads, for a
+    ///   client with no instance, or for any instance when there's none:
+    ///   those messages leave the cache. One registered for no client, as in
+    ///   a session with none attached, is released directly.
     fn release_unanswerable_cli_pipes(
         &mut self,
         plugin_id: PluginId,
         answering: &HashSet<ClientId>,
     ) {
-        // Only a plugin still loading has messages waiting for it: a shared
-        // one, or one that runs, has none.
-        let Some(cached) = self.cached_events_for_pending_plugins.get_mut(&plugin_id) else {
-            return;
-        };
         let answered = |target: &Option<ClientId>| match target {
             Some(client_id) => answering.contains(client_id),
             None => !answering.is_empty(),
         };
         let mut unanswerable: Vec<(String, Option<ClientId>)> = vec![];
-        cached.retain(|waiting| match waiting {
-            EventOrPipeMessage::PipeMessage(pipe_message, target) => match &pipe_message.source {
-                PipeSource::Cli(pipe_id) if !answered(target) => {
-                    unanswerable.push((pipe_id.clone(), *target));
-                    false
+        if let Some(cached) = self.cached_events_for_pending_plugins.get_mut(&plugin_id) {
+            cached.retain(|waiting| match waiting {
+                EventOrPipeMessage::PipeMessage(pipe_message, target) => {
+                    match &pipe_message.source {
+                        PipeSource::Cli(pipe_id) if !answered(target) => {
+                            unanswerable.push((pipe_id.clone(), *target));
+                            false
+                        },
+                        _ => true,
+                    }
                 },
-                _ => true,
-            },
-            EventOrPipeMessage::Event(..) => true,
-        });
+                EventOrPipeMessage::Event(..) => true,
+            });
+        }
         let mut releases = if answering.is_empty() {
             self.pending_pipes.unload_plugin(&plugin_id)
         } else {
-            vec![]
+            let clients: Vec<ClientId> = self.connected_clients.lock().unwrap().clone();
+            clients
+                .into_iter()
+                .filter(|client_id| !answering.contains(client_id))
+                .flat_map(|client_id| {
+                    self.pending_pipes
+                        .unload_plugin_client(&plugin_id, &client_id)
+                })
+                .collect()
         };
         for (pipe_id, target) in unanswerable {
             if self.pending_pipes.is_finished(&pipe_id)
@@ -2051,8 +2060,15 @@ impl WasmBridge {
             }
             self.plugin_ids_waiting_for_permission_request
                 .remove(&plugin_id);
-            let answering = self.clients_with_instance_of(plugin_id);
-            self.release_unanswerable_cli_pipes(plugin_id, &answering);
+            if self
+                .cached_events_for_pending_plugins
+                .contains_key(&plugin_id)
+            {
+                // A load ending: only a plugin that was loading has a cache.
+                // A shared one never has, and its pipes aren't kept here.
+                let answering = self.clients_with_instance_of(plugin_id);
+                self.release_unanswerable_cli_pipes(plugin_id, &answering);
+            }
             self.apply_cached_events_and_resizes_for_plugin(plugin_id, shutdown_sender.clone())?;
             if let Some(run_plugin) = self.run_plugin_of_loading_plugin_id(plugin_id) {
                 applied_plugin_paths.insert(run_plugin.clone());
@@ -2923,8 +2939,7 @@ impl WasmBridge {
                             // Failed before any load began, as a built-in that
                             // doesn't exist: its pane shows why, and the pipe
                             // has no recipient, so it's released.
-                            let failed_outright = !is_shared
-                                && self.run_plugin_of_loading_plugin_id(plugin_id).is_none();
+                            let failed_outright = self.load_never_began(plugin_id);
                             let start_suppressed = false;
                             drop(self.senders.send_to_screen(ScreenInstruction::AddPlugin(
                                 Some(should_float),
