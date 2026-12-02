@@ -125,6 +125,7 @@ impl ScreenLog {
                         plugin_permission.permissions,
                         PermissionStatus::Granted,
                         Some(self.cache_path.clone()),
+                        false,
                     ));
             },
             ScreenInstruction::SetPaneCollapsed(pane_id, true) => {

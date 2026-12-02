@@ -637,6 +637,14 @@ context_menu {
 //
 // show_startup_tips false
 
+// Warn when a plugin's content changes while its cached permissions are reused.
+// This is a warning only; the permission policy remains unchanged.
+// Existing permission caches establish a baseline on their first observed use.
+// To disable the warning, merge this entry into your env block:
+// env {
+//     ZELLIJ_WARN_ON_PLUGIN_CONTENT_CHANGE "false"
+// }
+
 // Whether to flash pane and tab frames (and add a [!] suffix) when a terminal bell rings
 // Default: true
 //

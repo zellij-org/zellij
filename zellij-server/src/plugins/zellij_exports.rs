@@ -1692,11 +1692,40 @@ fn show_cursor(env: &PluginEnv, cursor_position: Option<(usize, usize)>) {
         .non_fatal();
 }
 
+fn warn_on_cached_plugin_content_change(env: &PluginEnv, plugin_name: &str) {
+    let cache = PermissionCache::from_path_or_default(None);
+    let changed = match cache.cached_content_changed(plugin_name, &env.plugin_fingerprint) {
+        Ok(changed) => changed,
+        Err(err) => {
+            log::warn!("Failed to check plugin content fingerprint: {}", err);
+            return;
+        },
+    };
+    let warn = env
+        .session_env_vars
+        .get("ZELLIJ_WARN_ON_PLUGIN_CONTENT_CHANGE")
+        .cloned()
+        .or_else(|| std::env::var("ZELLIJ_WARN_ON_PLUGIN_CONTENT_CHANGE").ok())
+        .map(|value| value != "false" && value != "0")
+        .unwrap_or(true);
+    if changed && warn {
+        log::warn!("Plugin {:?} has changed since its permissions were cached", plugin_name);
+        let _ = env.senders.send_to_background_jobs(BackgroundJob::DisplayPaneError(
+            vec![PaneId::Plugin(permission_pane_id(env))],
+            "Plugin changed; using cached permissions".into(),
+        ));
+    }
+}
+
 fn request_permission(env: &PluginEnv, permissions: Vec<PermissionType>) -> Result<()> {
-    if env.plugin.is_builtin()
-        || PermissionCache::from_path_or_default(None)
-            .check_permissions(env.plugin.location.to_string(), &permissions)
+    let plugin_name = env.plugin.location.to_string();
+    let builtin = env.plugin.is_builtin();
+    if builtin || PermissionCache::from_path_or_default(None)
+        .check_permissions(plugin_name.clone(), &permissions)
     {
+        if !builtin && !permissions.is_empty() {
+            warn_on_cached_plugin_content_change(env, &plugin_name);
+        }
         return env
             .senders
             .send_to_plugin(PluginInstruction::PermissionRequestResult(
@@ -1705,6 +1734,7 @@ fn request_permission(env: &PluginEnv, permissions: Vec<PermissionType>) -> Resu
                 permissions.to_vec(),
                 PermissionStatus::Granted,
                 None,
+                true,
             ));
     }
 
