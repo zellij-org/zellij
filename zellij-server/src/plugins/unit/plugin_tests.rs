@@ -10188,15 +10188,7 @@ fn exec_cmd_error_record(
     )]));
     std::thread::sleep(std::time::Duration::from_millis(500));
     if !redact {
-        let _ = plugin_thread_sender.send(PluginInstruction::Reconfigure {
-            client_id,
-            keybinds: None,
-            default_mode: None,
-            default_shell: None,
-            layout_dir: None,
-            redact_diagnostics: Some(false),
-            was_written_to_disk: false,
-        });
+        let _ = plugin_thread_sender.send(PluginInstruction::RedactDiagnostics(false));
     }
     let (sender, receiver) = crossbeam::channel::bounded(1);
     let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
@@ -14073,7 +14065,6 @@ pub fn mode_update_payload_is_lightweight_for_opted_in_plugins() {
         default_mode: None,
         default_shell: None,
         layout_dir: None,
-        redact_diagnostics: None,
         was_written_to_disk: false,
     });
     std::thread::sleep(std::time::Duration::from_millis(500));
@@ -14228,7 +14219,6 @@ pub fn reconfiguration_resends_keybinds_to_opted_in_plugins() {
         default_mode: None,
         default_shell: None,
         layout_dir: None,
-        redact_diagnostics: None,
         was_written_to_disk: false,
     });
     std::thread::sleep(std::time::Duration::from_millis(500));

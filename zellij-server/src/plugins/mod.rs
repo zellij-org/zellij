@@ -232,11 +232,11 @@ pub enum PluginInstruction {
         default_mode: Option<InputMode>,
         default_shell: Option<TerminalAction>,
         layout_dir: Option<PathBuf>,
-        /// The client's `redact_diagnostics`, if it changed: the policy is
-        /// the session's, and only a change to it changes it.
-        redact_diagnostics: Option<bool>,
         was_written_to_disk: bool,
     },
+    /// The session's `redact_diagnostics` changed: on while any attached
+    /// client's configuration turns it on.
+    RedactDiagnostics(bool),
     FailedToWriteConfigToDisk {
         file_path: Option<PathBuf>,
     },
@@ -373,6 +373,7 @@ impl From<&PluginInstruction> for PluginContext {
             PluginInstruction::ApiTraceSubscriptionsChanged => {
                 PluginContext::ApiTraceSubscriptionsChanged
             },
+            PluginInstruction::RedactDiagnostics(..) => PluginContext::RedactDiagnostics,
             PluginInstruction::FlushApiTrace => PluginContext::FlushApiTrace,
             PluginInstruction::ChangePluginHostDir(..) => PluginContext::ChangePluginHostDir,
             PluginInstruction::WebServerStarted(..) => PluginContext::WebServerStarted,
@@ -1144,6 +1145,9 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::RecordPluginError(plugin_id, report) => {
+                if report.is_load_failure() {
+                    wasm_bridge.forget_pending_events(plugin_id);
+                }
                 wasm_bridge.record_plugin_errors(plugin_id, report.into());
             },
             PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
@@ -1151,6 +1155,9 @@ pub(crate) fn plugin_thread_main(
             },
             PluginInstruction::ApiTraceSubscriptionsChanged => {
                 wasm_bridge.refresh_api_trace();
+            },
+            PluginInstruction::RedactDiagnostics(redact) => {
+                wasm_bridge.set_redacting_diagnostics(redact);
             },
             PluginInstruction::FlushApiTrace => {
                 wasm_bridge.flush_api_trace(shutdown_send.clone())?;
@@ -1569,15 +1576,11 @@ pub(crate) fn plugin_thread_main(
                 default_mode,
                 default_shell,
                 layout_dir,
-                redact_diagnostics,
                 was_written_to_disk,
             } => {
                 wasm_bridge
                     .reconfigure(client_id, keybinds, default_mode, default_shell, layout_dir)
                     .non_fatal();
-                if let Some(redact) = redact_diagnostics {
-                    wasm_bridge.set_redacting_diagnostics(redact);
-                }
                 // TODO: notify plugins that this happened so that they can eg. rebind temporary keys that
                 // were lost
                 if was_written_to_disk {

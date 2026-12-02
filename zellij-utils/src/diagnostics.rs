@@ -32,13 +32,14 @@
 //! redacted report, also leaves out pane titles and tab names, which can
 //! hold a command line, and the program a command pane runs.
 //!
-//! The policy is the session's, for every client and every reader. It
-//! starts from the configuration the session started with, command-line
-//! options included. After that, only a change to a client's own
-//! `redact_diagnostics` value changes it, for every client: in the
-//! client's configuration file, or in the Configuration plugin. The last
-//! such change wins. A client that attaches with another value, or changes
-//! any other setting, leaves the policy as it is.
+//! The policy is the session's, for every client and every reader:
+//! diagnostics are redacted while any attached client's configuration turns
+//! `redact_diagnostics` on, command-line options included, and full only
+//! while every attached client turns it off. It's worked out again as
+//! clients attach and detach, and as one changes its own setting, in its
+//! configuration file or the Configuration plugin. With no client attached,
+//! it stays as it was. So a client whose own setting says on always gets
+//! redacted reports, and no client can turn it off for another.
 //!
 //! A change applies at once:
 //!

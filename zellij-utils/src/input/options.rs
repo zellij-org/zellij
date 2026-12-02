@@ -487,8 +487,8 @@ pub struct Options {
     /// names and error details, which stay in Zellij's log, and in DevTools
     /// pane titles and tab names. A plugin's own file name or alias remains.
     /// Off, every diagnostics reader sees full details, of errors logged
-    /// earlier too. It is the session's: the last client to change it
-    /// decides, for every report made after
+    /// earlier too. It is the session's: on while any attached client turns
+    /// it on
     /// default is true
     #[clap(long, value_parser)]
     #[serde(default)]

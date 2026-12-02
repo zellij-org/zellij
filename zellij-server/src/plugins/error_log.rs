@@ -30,7 +30,7 @@ pub const PLUGIN_ERROR_LOG_SIZE: usize = 64;
 
 /// One panic reaches us twice: zellij-tile's panic hook reports the panic's
 /// message, then the trap it causes fails the call that was running. A crash
-/// this soon after another is the same one.
+/// this close to another, before or after it, is the same one.
 const SAME_CRASH_WINDOW_MS: u64 = 1_000;
 
 /// The longest message kept, in characters.
@@ -53,56 +53,43 @@ struct History {
     records: VecDeque<PluginErrorRecord>,
 }
 
-/// What a history did with an error.
-#[derive(Debug, Default, PartialEq, Eq)]
-struct Taken {
-    /// Errors it counts, repeats included: none for the trap a panic
-    /// caused, which is the same crash.
-    counted: u64,
-    /// Errors pushed out to make room, repeats included.
-    pushed_out: u64,
-}
-
 impl History {
     /// Errors go in by time: the mailboxes of a plugin's instances for
     /// different clients can reach the plugin thread out of order. The same
-    /// error as the one before it only bumps that one's count and time, so
-    /// a plugin retrying a denied command in a loop can't flush the log.
-    fn take(&mut self, record: PluginErrorRecord) -> Taken {
+    /// error as a neighbour, before or after it, only adds to that one's
+    /// count, so a plugin retrying a denied command in a loop can't flush
+    /// the log, whatever order its errors arrive in. Returns how many errors
+    /// were pushed out to make room, repeats included.
+    fn take(&mut self, record: PluginErrorRecord) -> u64 {
         let at = self
             .records
             .iter()
             .rposition(|earlier| earlier.unix_time_ms <= record.unix_time_ms)
             .map_or(0, |index| index + 1);
-        let repeats = record.repeats.max(1);
-        let before = at
-            .checked_sub(1)
-            .and_then(|index| self.records.get_mut(index));
-        if let Some(before) = before {
-            if is_same_crash(before, &record) {
-                // Keep the first report: it has the panic's own message.
-                return Taken::default();
-            }
-            if before.repeats_as(&record) {
-                before.repeats = before.repeats.saturating_add(repeats);
-                before.unix_time_ms = record.unix_time_ms;
-                return Taken {
-                    counted: u64::from(repeats),
-                    pushed_out: 0,
-                };
+        self.records.insert(at, record);
+        // Folded into the one after it, it keeps that one's later time.
+        if self
+            .records
+            .get(at + 1)
+            .is_some_and(|after| after.repeats_as(&self.records[at]))
+        {
+            let folded = self.records.remove(at).map_or(1, |row| row.repeats.max(1));
+            let after = &mut self.records[at];
+            after.repeats = after.repeats.saturating_add(folded);
+        }
+        if at > 0 && self.records[at - 1].repeats_as(&self.records[at]) {
+            if let Some(folded) = self.records.remove(at) {
+                let before = &mut self.records[at - 1];
+                before.repeats = before.repeats.saturating_add(folded.repeats.max(1));
+                before.unix_time_ms = folded.unix_time_ms;
             }
         }
-        self.records.insert(at, record);
-        let pushed_out = if self.records.len() > PLUGIN_ERROR_LOG_SIZE {
+        if self.records.len() > PLUGIN_ERROR_LOG_SIZE {
             self.records
                 .pop_front()
                 .map_or(0, |oldest| u64::from(oldest.repeats.max(1)))
         } else {
             0
-        };
-        Taken {
-            counted: u64::from(repeats),
-            pushed_out,
         }
     }
 
@@ -111,33 +98,49 @@ impl History {
     }
 }
 
-/// One panic reaches us twice: see `SAME_CRASH_WINDOW_MS`.
-fn is_same_crash(before: &PluginErrorRecord, record: &PluginErrorRecord) -> bool {
-    before.kind == PluginErrorKind::Crashed
-        && record.kind == PluginErrorKind::Crashed
-        && record.unix_time_ms.saturating_sub(before.unix_time_ms) < SAME_CRASH_WINDOW_MS
-}
-
-/// Errors on their way to a plugin's log, in both forms.
+/// Errors on their way to a plugin's log: crashes in both forms together,
+/// and the rest as each form gathered them.
 #[derive(Debug, Default)]
 pub struct Arrivals {
     full: Vec<PluginErrorRecord>,
     redacted: Vec<PluginErrorRecord>,
+    /// Whether a crash is one counted already is decided once, for both
+    /// forms and the total: so crashes go apart, each with both its forms.
+    crashes: Vec<ErrorReport>,
     /// Errors pushed out before they got here, repeats included, as the
     /// full form counts them.
     lost: u64,
 }
 
+impl Arrivals {
+    fn is_empty(&self) -> bool {
+        self.full.is_empty()
+            && self.redacted.is_empty()
+            && self.crashes.is_empty()
+            && self.lost == 0
+    }
+}
+
 impl From<ErrorReport> for Arrivals {
     fn from(report: ErrorReport) -> Self {
+        if report.is_crash() {
+            return Arrivals {
+                crashes: vec![report],
+                ..Default::default()
+            };
+        }
         let (full, redacted) = report.into_records();
         Arrivals {
             full: vec![full],
             redacted: vec![redacted],
-            lost: 0,
+            ..Default::default()
         }
     }
 }
+
+/// The most crashes a log remembers the times of, to tell a crash it
+/// counted already.
+const CRASH_TIMES_KEPT: usize = 16;
 
 #[derive(Debug, Default)]
 struct Log {
@@ -145,6 +148,33 @@ struct Log {
     total: u64,
     full: History,
     redacted: History,
+    /// When the latest crashes counted happened.
+    crash_times: VecDeque<u64>,
+}
+
+impl Log {
+    /// One panic reaches us twice: see `SAME_CRASH_WINDOW_MS`. A crash that
+    /// close to one counted already, before or after it, is that one, in
+    /// both histories and the total alike. Keeping the first to arrive
+    /// keeps the panic's own message: the trap it caused comes after.
+    fn take_crash(&mut self, report: ErrorReport) {
+        let at = report.record.unix_time_ms;
+        if self
+            .crash_times
+            .iter()
+            .any(|counted| counted.abs_diff(at) < SAME_CRASH_WINDOW_MS)
+        {
+            return;
+        }
+        self.crash_times.push_back(at);
+        if self.crash_times.len() > CRASH_TIMES_KEPT {
+            self.crash_times.pop_front();
+        }
+        let (full, redacted) = report.into_records();
+        self.total += u64::from(full.repeats.max(1));
+        self.full.take(full);
+        self.redacted.take(redacted);
+    }
 }
 
 /// Every plugin's log, by plugin id (for a shared plugin, its instance id).
@@ -159,16 +189,20 @@ pub struct PluginErrorLogs {
 impl PluginErrorLogs {
     /// Takes in what arrived for a plugin.
     pub fn take(&mut self, plugin_id: PluginId, arrivals: Arrivals) {
-        if arrivals.full.is_empty() && arrivals.redacted.is_empty() && arrivals.lost == 0 {
+        if arrivals.is_empty() {
             return;
         }
         let log = self.logs.entry(plugin_id).or_default();
         log.total += arrivals.lost;
         for record in arrivals.full {
-            log.total += log.full.take(record).counted;
+            log.total += u64::from(record.repeats.max(1));
+            log.full.take(record);
         }
         for record in arrivals.redacted {
             log.redacted.take(record);
+        }
+        for crash in arrivals.crashes {
+            log.take_crash(crash);
         }
     }
 
@@ -241,6 +275,15 @@ pub struct ErrorReport {
 }
 
 impl ErrorReport {
+    fn is_crash(&self) -> bool {
+        self.record.kind == PluginErrorKind::Crashed
+    }
+
+    /// Whether the plugin couldn't load: its load is over.
+    pub fn is_load_failure(&self) -> bool {
+        self.record.kind == PluginErrorKind::LoadFailed
+    }
+
     /// Its record in each form: full, then redacted.
     fn into_records(self) -> (PluginErrorRecord, PluginErrorRecord) {
         let redacted = PluginErrorRecord {
@@ -302,6 +345,8 @@ pub struct ErrorReports {
 struct PendingErrors {
     full: History,
     redacted: History,
+    /// Each with both its forms: see `Arrivals::crashes`.
+    crashes: VecDeque<ErrorReport>,
     /// Errors pushed out of `full` before the plugin thread took them,
     /// repeats included.
     lost: u64,
@@ -333,10 +378,18 @@ impl ErrorReports {
         let Ok(mut pending) = self.pending.lock() else {
             return false;
         };
-        let (full, redacted) = report.into_records();
-        let pushed_out = pending.full.take(full).pushed_out;
-        pending.lost += pushed_out;
-        pending.redacted.take(redacted);
+        if report.is_crash() {
+            pending.crashes.push_back(report);
+            if pending.crashes.len() > PLUGIN_ERROR_LOG_SIZE {
+                pending.crashes.pop_front();
+                pending.lost += 1;
+            }
+        } else {
+            let (full, redacted) = report.into_records();
+            let pushed_out = pending.full.take(full);
+            pending.lost += pushed_out;
+            pending.redacted.take(redacted);
+        }
         !std::mem::replace(&mut pending.queued, true)
     }
 
@@ -350,6 +403,7 @@ impl ErrorReports {
         Arrivals {
             full: pending.full.take_all(),
             redacted: pending.redacted.take_all(),
+            crashes: std::mem::take(&mut pending.crashes).into(),
             lost: std::mem::take(&mut pending.lost),
         }
     }
@@ -637,6 +691,60 @@ mod tests {
         assert_eq!(records[0].message, "devtools-chaos: panic mode");
         assert_eq!(records[0].repeats, 2, "a later crash counts again");
         assert_eq!(records[0].unix_time_ms, 9_000);
+    }
+
+    #[test]
+    fn errors_arriving_latest_first_still_fold_into_one_row() {
+        // A cause, then warnings that look the same once redacted, as two
+        // instances' mailboxes can deliver them: each later-arriving one
+        // older than the one before.
+        let mut logs = PluginErrorLogs::default();
+        let mut cause = failure("the cause …", "the cause /a");
+        cause.record.unix_time_ms = 0;
+        logs.record(1, cause);
+        let warnings = PLUGIN_ERROR_LOG_SIZE as u64 + 10;
+        for n in (1..=warnings).rev() {
+            let mut warning = failure("can't read …", &format!("can't read /file-{n}"));
+            warning.record.unix_time_ms = n;
+            logs.record(1, warning);
+        }
+        let (_, total, redacted) = logs.logs(true).next().unwrap();
+        assert_eq!(total, warnings + 1);
+        let rows: Vec<(&str, u64, u32)> = redacted
+            .iter()
+            .map(|record| (record.message.as_str(), record.unix_time_ms, record.repeats))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                ("the cause …", 0, 1),
+                ("can't read …", warnings, warnings as u32)
+            ],
+            "the cause stays, and the warnings are one row with the latest time"
+        );
+    }
+
+    #[test]
+    fn a_crash_is_counted_once_in_the_total_and_both_histories() {
+        // Two panics with different messages, then a late report dated
+        // between them, close to the first: the same crash as it.
+        let mut logs = PluginErrorLogs::default();
+        let panic_at = |at, full: &str| {
+            let mut report = failure("the plugin panicked; …", full);
+            report.record.kind = PluginErrorKind::Crashed;
+            report.record.unix_time_ms = at;
+            report
+        };
+        logs.record(1, panic_at(0, "boom (at a.rs:1:1)"));
+        logs.record(1, panic_at(1_500, "bang (at b.rs:2:2)"));
+        logs.record(1, panic_at(500, "wasm trap: unreachable"));
+        let occurrences = |redact: bool| -> (u64, u64) {
+            let (_, total, records) = logs.logs(redact).next().unwrap();
+            let shown = records.iter().map(|record| u64::from(record.repeats)).sum();
+            (total, shown)
+        };
+        assert_eq!(occurrences(false), (2, 2));
+        assert_eq!(occurrences(true), (2, 2), "the redacted rows agree");
     }
 
     #[test]

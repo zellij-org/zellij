@@ -5045,7 +5045,7 @@ impl Options {
     }
     fn redact_diagnostics_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = format!(
-            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
             " ",
             "// Whether diagnostics (DevTools, zellij action dump-diagnostics) leave out",
             "// text from outside Zellij: plugins' arguments, paths, URLs, file names and",
@@ -5053,8 +5053,7 @@ impl Options {
             "// tab names. A plugin's own file name or alias remains: check it before",
             "// sharing a report publicly. Off, every diagnostics reader sees full details,",
             "// of errors logged earlier too: turn it off only to investigate locally. It",
-            "// is the session's: the last client to change it decides, for every report",
-            "// made after.",
+            "// is the session's: on while any attached client turns it on.",
             "// Default: true",
             "// ",
         );

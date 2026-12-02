@@ -762,6 +762,7 @@ pub enum PluginContext {
     DeliverDiagnostics,
     RecordPluginError,
     ApiTraceSubscriptionsChanged,
+    RedactDiagnostics,
     FlushApiTrace,
     ChangePluginHostDir,
     WebServerStarted,

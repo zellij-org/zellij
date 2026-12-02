@@ -665,6 +665,15 @@ impl WasmBridge {
         }
         Ok((plugin_id, client_id))
     }
+    /// The events and size kept for a plugin while it loads, dropped once
+    /// its load failed or its pane closed: nothing would get them. Kept,
+    /// they would keep the plugin's instances for other clients from
+    /// hearing events, and have every action converted for a replay that
+    /// never comes.
+    pub fn forget_pending_events(&mut self, plugin_id: PluginId) {
+        self.cached_events_for_pending_plugins.remove(&plugin_id);
+        self.cached_resizes_for_pending_plugins.remove(&plugin_id);
+    }
     pub fn unload_plugin(&mut self, pid: PluginId) -> Result<()> {
         info!("Bye from plugin {}", &pid);
         self.plugin_errors.forget(pid);
@@ -683,6 +692,8 @@ impl WasmBridge {
             self.loading_plugins
                 .retain(|(loading_plugin_id, _)| *loading_plugin_id != pid);
             self.plugins_to_unload_once_loaded.insert(pid);
+            // Unloaded as soon as it loads, if it ever does.
+            self.forget_pending_events(pid);
         }
 
         // Remove from plugin_map on main thread

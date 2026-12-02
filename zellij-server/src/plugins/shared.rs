@@ -647,7 +647,9 @@ pub fn add_slot_job(
         Err(e) => {
             let _ =
                 senders.send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(slot_id));
-            report_crash(&senders, slot_id, vec![slot_id], e);
+            // Under the instance, which serves other slots: by the time
+            // the plugin thread takes the record, this slot may be gone.
+            report_crash(&senders, instance_id, vec![slot_id], e);
         },
     }
 }
