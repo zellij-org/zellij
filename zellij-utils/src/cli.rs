@@ -2161,7 +2161,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     /// Plugins' arguments, paths, URLs and error details are left out while
     /// the session's `redact_diagnostics` is on, as it is by default,
     /// whichever client asks: the text says when they aren't, and the JSON
-    /// report's `redacted` field says which.
+    /// report's `redacted` field says which. Plugins' own file names and
+    /// aliases remain: check them before sharing a report publicly.
     DumpDiagnostics {
         /// Only these sections, comma-separated: panes, memory, plugins,
         /// queues, clients, plugin_errors. All of them by default. Ask only

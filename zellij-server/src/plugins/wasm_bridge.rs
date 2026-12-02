@@ -3919,6 +3919,28 @@ pub(crate) fn event_for_plugin(
     }
 }
 
+/// Whether `event` holds diagnostics made while `redact_diagnostics` was
+/// off, now that it's on: it waited past the change, in an executor's queue
+/// or a loading plugin's cache. It's dropped before the plugin gets it, and
+/// a trace batch counts as missed for `reader`, so its next batch says so.
+pub(crate) fn drops_stale_diagnostics(
+    event: &Event,
+    api_trace: &super::api_trace::ApiTrace,
+    reader: super::api_trace::Reader,
+) -> bool {
+    if !api_trace.redacts() {
+        return false;
+    }
+    match event {
+        Event::Diagnostics(report) => !report.redacted,
+        Event::PluginApiTrace(batch) if !batch.redacted => {
+            api_trace.miss(reader, batch);
+            true
+        },
+        _ => false,
+    }
+}
+
 /// Whether a plugin still loading keeps `event`, to get it once loaded. Not
 /// the trace: it's live, so a plugin that wasn't running misses its batches
 /// rather than getting them all replayed. Not an action no plugin can read:
@@ -3956,6 +3978,13 @@ pub fn apply_event_to_plugin(
             .counts_events_of(running_plugin.store.data().plugin_id)
             .then(|| api_trace.clone())
     };
+    if drops_stale_diagnostics(
+        event,
+        &running_plugin.store.data().api_trace,
+        (plugin_id, Some(client_id)),
+    ) {
+        return Ok(false);
+    }
     let event_type = EventType::from(event);
     match check_event_permission(running_plugin.store.data(), event) {
         (PermissionStatus::Granted, _) => {

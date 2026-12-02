@@ -1,6 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10791
+assertion_line: 10793
 expression: fake_config_stringified
 ---
 
@@ -360,9 +360,11 @@ web_client {
 // Whether diagnostics (DevTools, zellij action dump-diagnostics) leave out
 // text from outside Zellij: plugins' arguments, paths, URLs, file names and
 // error details, which stay in Zellij's log, and in DevTools pane titles and
-// tab names. Turn it off to investigate locally; keep it on for anything you
-// share. It is the session's: the last client to change it decides, for
-// every report made after.
+// tab names. A plugin's own file name or alias remains: check it before
+// sharing a report publicly. Off, every diagnostics reader sees full details,
+// of errors logged earlier too: turn it off only to investigate locally. It
+// is the session's: the last client to change it decides, for every report
+// made after.
 // Default: true
 // 
 // redact_diagnostics false

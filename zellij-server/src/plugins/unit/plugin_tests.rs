@@ -9813,6 +9813,46 @@ pub fn plugins_hear_only_of_the_actions_they_can_read() {
 }
 
 #[test]
+pub fn full_diagnostics_that_waited_past_redaction_never_reach_a_plugin() {
+    use super::api_trace::ApiTrace;
+    use super::wasm_bridge::drops_stale_diagnostics;
+    use zellij_utils::diagnostics::{ApiTraceBatch, ApiTraceRecord, DiagnosticsReport};
+    let trace = ApiTrace::default();
+    let reader = (7, Some(1));
+    trace.set_subscribed(reader, true);
+    let full_report = Event::Diagnostics(DiagnosticsReport {
+        redacted: false,
+        ..Default::default()
+    });
+    let full_batch = Event::PluginApiTrace(ApiTraceBatch {
+        records: vec![ApiTraceRecord::default(); 3],
+        window_us: 250,
+        redacted: false,
+        ..Default::default()
+    });
+    trace.set_redacting(false);
+    assert!(!drops_stale_diagnostics(&full_report, &trace, reader));
+    assert!(!drops_stale_diagnostics(&full_batch, &trace, reader));
+    // Queued while off, delivered after it's back on.
+    trace.set_redacting(true);
+    assert!(drops_stale_diagnostics(&full_report, &trace, reader));
+    assert!(drops_stale_diagnostics(&full_batch, &trace, reader));
+    let redacted_report = Event::Diagnostics(DiagnosticsReport {
+        redacted: true,
+        ..Default::default()
+    });
+    assert!(!drops_stale_diagnostics(&redacted_report, &trace, reader));
+    assert!(!drops_stale_diagnostics(
+        &Event::TabUpdate(vec![]),
+        &trace,
+        reader
+    ));
+    // The reader's next batch says what it missed.
+    let (next, _delivery) = trace.batch_for(reader, &ApiTraceBatch::default()).unwrap();
+    assert_eq!((next.dropped, next.missed_us), (3, 250));
+}
+
+#[test]
 pub fn plugins_still_loading_keep_only_events_they_can_get() {
     use super::wasm_bridge::kept_for_replay;
     use zellij_utils::input::actions::Action;

@@ -12,8 +12,8 @@
 //! # Redaction
 //!
 //! While `redact_diagnostics` is on, as it is by default, reports and the
-//! plugin API trace hold no text that came from outside Zellij, so they can
-//! be shared. They keep:
+//! plugin API trace hold no text that came from outside Zellij but the
+//! names below. They keep:
 //!
 //! - Zellij's own words, and numbers: ids, sizes, counts and times;
 //! - the names of commands, events and permissions;
@@ -22,11 +22,15 @@
 //! - a program's name, with how many arguments it got (`git (+3 args)`);
 //! - the names a plugin gives its own workers and messages.
 //!
+//! Those names can still identify someone, such as a plugin named after a
+//! customer: check them before sharing a report publicly. A report made
+//! while redaction is off can hold anything plugins passed in.
+//!
 //! They leave out command arguments, directories and paths, file names,
 //! URLs and hosts, pipe names, error details and panics' messages and
 //! locations. Zellij's log keeps those. DevTools, while it shows a
 //! redacted report, also leaves out pane titles and tab names, which can
-//! hold a command line.
+//! hold a command line, and the program a command pane runs.
 //!
 //! The policy is the session's, for every client and every reader. It
 //! starts from the configuration the session started with, command-line
@@ -47,9 +51,15 @@
 //! - Trace records take the policy their command ran under. When redaction
 //!   comes on, records still waiting on the server are dropped, as are
 //!   full records of commands still running, and counted in `dropped`.
-//!   Batches already delivered stay with their readers, but each batch
-//!   says which policy it was made under (`redacted`), so a reader can
-//!   clear what it holds; DevTools does.
+//! - A report or trace batch made while redaction was off, and still on its
+//!   way when it comes on, in a plugin's queue or a loading plugin's cache,
+//!   is dropped before the plugin gets it; a dropped batch counts as missed.
+//! - Batches already delivered stay with their readers, but each batch and
+//!   report says which policy it was made under (`redacted`), so a reader
+//!   can clear what it holds. DevTools does, and learns of a change from its
+//!   next report or batch: within two seconds while it's shown. Shown again
+//!   after being hidden while redaction was off, it draws nothing it holds
+//!   until then.
 
 use crate::data::{ClientId, PaneId};
 use serde::{Deserialize, Serialize};
@@ -184,8 +194,16 @@ pub struct DiagnosticsReport {
     /// Plugins that have had errors since they loaded, ordered by plugin id.
     pub plugin_errors: Vec<PluginErrorLog>,
     /// Made while `redact_diagnostics` was on: see the module's docs for
-    /// what that leaves out.
+    /// what that leaves out. A report that doesn't say, such as one saved
+    /// before the field, reads as redacted.
+    #[serde(default = "unknown_reads_as_redacted")]
     pub redacted: bool,
+}
+
+/// What a report or trace batch that doesn't say whether it's redacted
+/// reads as: redacted, so nothing shows more than it may.
+fn unknown_reads_as_redacted() -> bool {
+    true
 }
 
 /// A batch of the plugin API trace, pushed to plugins subscribed to
@@ -210,7 +228,9 @@ pub struct ApiTraceBatch {
     pub events: Vec<PluginEventLoad>,
     /// Made while `redact_diagnostics` was on. Its records are redacted
     /// then, and a reader that holds records from earlier batches that
-    /// weren't may want to clear them.
+    /// weren't may want to clear them. A batch that doesn't say reads as
+    /// redacted.
+    #[serde(default = "unknown_reads_as_redacted")]
     pub redacted: bool,
     /// How long a time, just before `window_us`, this reader missed batches
     /// for, in microseconds: while it was still working through one, or
@@ -218,6 +238,7 @@ pub struct ApiTraceBatch {
     /// lost. A reader's batches, each `missed_us` then `window_us`, cover
     /// its time without a gap, and tell the time it saw from the time it
     /// didn't.
+    #[serde(default)]
     pub missed_us: u64,
 }
 
@@ -525,14 +546,21 @@ pub struct GridDiagnostics {
 /// name people, customers and credentials. `zellij:tab-bar` and an alias
 /// such as `filepicker` stay; `file:/home/me/plugins/zjstatus.wasm` is
 /// `file:…/zjstatus.wasm`, and `https://me:pw@host/a/b.wasm?t=1` is
-/// `https://…/b.wasm`. Takes any location a plugin can name: Windows paths,
-/// and URLs without `//`, as Zellij reads them.
+/// `https://…/b.wasm`. A location ending in a separator names a directory,
+/// and shows no name: `file:…`, `https://…`.
+///
+/// Takes any location a plugin can name, as Zellij reads it: Windows paths,
+/// and URLs without `//`. Only a URL has a query and a fragment: in a path,
+/// `?` and `#` are part of a name.
+///
+/// The names it keeps can still identify someone, such as a plugin named
+/// after a customer: check them before sharing a report publicly.
 pub fn redacted_plugin_location(location: &str) -> String {
-    let location = location.split(['?', '#']).next().unwrap_or(location);
     if let Some(tag) = location.strip_prefix("zellij:") {
         let tag: String = tag
             .chars()
             .take_while(|c| c.is_alphanumeric() || matches!(c, '-' | '_'))
+            .take(NAME_MAX_CHARS + 1)
             .collect();
         return format!("zellij:{}", shown_name(&tag));
     }
@@ -544,11 +572,12 @@ pub fn redacted_plugin_location(location: &str) -> String {
         Some((scheme, rest)) => match scheme.to_ascii_lowercase().as_str() {
             "file" => by_file_name("file:", rest),
             scheme @ ("http" | "https") => {
+                let rest = rest.split(['?', '#']).next().unwrap_or(rest);
                 let rest = rest.trim_start_matches(['/', '\\']);
-                let name = rest
+                let path = rest
                     .split_once(['/', '\\'])
-                    .and_then(|(_authority, path)| last_part(path));
-                match name {
+                    .map_or("", |(_authority, path)| path);
+                match file_name_of(path) {
                     Some(name) => format!("{scheme}://…/{}", shown_name(name)),
                     None => format!("{scheme}://…"),
                 }
@@ -580,28 +609,32 @@ fn scheme_of(text: &str) -> Option<(&str, &str)> {
     (starts_well && rest_well).then_some((scheme, rest))
 }
 
-/// The last part of a path, on either platform's separators.
-fn last_part(path: &str) -> Option<&str> {
-    path.rsplit(['/', '\\']).find(|part| !part.is_empty())
+/// The part of a path after its last separator, on either platform's: none
+/// when it ends in one, naming a directory.
+fn file_name_of(path: &str) -> Option<&str> {
+    let name = path
+        .rsplit_once(['/', '\\'])
+        .map_or(path, |(_directories, name)| name);
+    (!name.is_empty()).then_some(name)
 }
 
 /// `prefix` and the path's file name, after `…/` if it had directories.
 fn by_file_name(prefix: &str, path: &str) -> String {
-    let Some(name) = last_part(path) else {
-        return format!("{prefix}(no name)");
-    };
-    let has_directories = path.trim_end_matches(['/', '\\']).contains(['/', '\\']);
-    if has_directories {
-        format!("{prefix}…/{}", shown_name(name))
-    } else {
-        format!("{prefix}{}", shown_name(name))
+    let has_directories = path.contains(['/', '\\']);
+    match file_name_of(path) {
+        Some(name) if has_directories => format!("{prefix}…/{}", shown_name(name)),
+        Some(name) => format!("{prefix}{}", shown_name(name)),
+        None if has_directories => format!("{prefix}…"),
+        None => format!("{prefix}(no name)"),
     }
 }
+
+/// The longest name a redacted location shows.
+const NAME_MAX_CHARS: usize = 64;
 
 /// A name fit to show: no control characters, such as terminal escapes,
 /// and at most `NAME_MAX_CHARS`.
 fn shown_name(name: &str) -> String {
-    const NAME_MAX_CHARS: usize = 64;
     let printable: String = name
         .chars()
         .filter(|c| !c.is_control())
@@ -621,6 +654,25 @@ fn shown_name(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_report_saved_before_the_redaction_flag_reads_as_redacted() {
+        let mut saved = serde_json::to_value(DiagnosticsReport {
+            redacted: false,
+            ..Default::default()
+        })
+        .unwrap();
+        saved.as_object_mut().unwrap().remove("redacted");
+        let report: DiagnosticsReport = serde_json::from_value(saved).unwrap();
+        assert!(report.redacted);
+        let mut saved = serde_json::to_value(ApiTraceBatch::default()).unwrap();
+        let fields = saved.as_object_mut().unwrap();
+        fields.remove("redacted");
+        fields.remove("missed_us");
+        let batch: ApiTraceBatch = serde_json::from_value(saved).unwrap();
+        assert!(batch.redacted);
+        assert_eq!(batch.missed_us, 0);
+    }
 
     #[test]
     fn a_redacted_plugin_location_keeps_its_kind_and_file_name() {
@@ -651,8 +703,26 @@ mod tests {
             ("user:secret@example.org", "(other location)"),
             ("me@example.org", "(unreadable name)"),
             (r"C:\Users\me\customer-x\notes.wasm", "…/notes.wasm"),
-            (r"D:\customer-x\notes.wasm#frag", "…/notes.wasm"),
-            ("C:/customer-x/notes.wasm?token=1", "…/notes.wasm"),
+            // In a path, `#` and `?` are part of a name: a directory's
+            // stays out, and the file's stays whole.
+            (r"D:\ExampleTeam#1\plugins\tool.wasm", "…/tool.wasm"),
+            (
+                r"file:C:\ExampleTeam#1\plugins\tool.wasm",
+                "file:…/tool.wasm",
+            ),
+            ("file:/plugins/ExampleTeam?/tool.wasm", "file:…/tool.wasm"),
+            ("file:/plugins/v2#beta.wasm", "file:…/v2#beta.wasm"),
+            // A URL's query and fragment go before its path is read.
+            (
+                "https://host/a/b.wasm?next=/c/d.wasm#/e",
+                "https://…/b.wasm",
+            ),
+            // Ending in a separator, a location names a directory.
+            ("https://registry.example/ExampleDept/", "https://…"),
+            ("https://registry.example/ExampleDept/?v=1", "https://…"),
+            ("file:/home/me/customer-x/", "file:…"),
+            (r"C:\Users\me\customer-x\", "…"),
+            ("customer-x/", "…"),
             (
                 "c://me:secret@example.com/notes.wasm?token=1",
                 "(other location)",
@@ -665,7 +735,12 @@ mod tests {
         let long = format!("file:/p/{}.wasm", "x".repeat(200));
         assert_eq!(
             redacted_plugin_location(&long).chars().count(),
-            "file:…/".chars().count() + 64
+            "file:…/".chars().count() + NAME_MAX_CHARS
+        );
+        let long_tag = format!("zellij:{}", "x".repeat(10_000));
+        assert_eq!(
+            redacted_plugin_location(&long_tag).chars().count(),
+            "zellij:".chars().count() + NAME_MAX_CHARS
         );
     }
 

@@ -148,6 +148,10 @@ struct DevTools {
     /// The latest report or trace batch said `redact_diagnostics` is off.
     /// Until one does, DevTools shows the session as it is redacted.
     unredacted: bool,
+    /// Shown again while unredacted: the policy may have changed while
+    /// DevTools was out of sight, so nothing it holds is drawn until the
+    /// next report or trace batch says.
+    confirming_redaction: bool,
     trace: plugins::TraceLog,
     load: plugins::LoadLog,
     /// Subscribed to `PluginApiTrace`: only while the Trace or Summary view
@@ -193,6 +197,9 @@ impl ZellijPlugin for DevTools {
             },
             Event::Visible(visible) => {
                 self.hidden = !visible;
+                if visible && self.unredacted {
+                    self.confirming_redaction = true;
+                }
                 if self.polls() {
                     // Fresh numbers right away, then on the timer again.
                     self.poll_diagnostics();
@@ -216,7 +223,10 @@ impl ZellijPlugin for DevTools {
                 !self.hidden
             },
             Event::PluginApiTrace(batch) => {
-                self.follow_redaction(batch.redacted);
+                if self.follow_redaction(batch.redacted) && self.polls() {
+                    // The report it forgot, again, redacted.
+                    self.poll_diagnostics();
+                }
                 self.load.push(&batch, monotonic_ms());
                 self.trace.push(batch);
                 // Hidden, it keeps the records, but draws nothing.
@@ -258,16 +268,10 @@ impl ZellijPlugin for DevTools {
         // line the footer.
         let (body_y, body_rows) = (2, rows.saturating_sub(3));
         self.check_link = None;
-        match self.tab {
-            Tab::Overview => self.render_overview(body_y, body_rows, cols),
-            Tab::Memory => self.render_memory(body_y, body_rows, cols),
-            Tab::Plugins => match self.plugins_page {
-                PluginsPage::Memory => self.render_plugins(body_y, body_rows, cols),
-                PluginsPage::Errors => self.render_plugin_errors(body_y, body_rows, cols),
-                PluginsPage::Trace => self.render_plugin_trace(body_y, body_rows, cols),
-                PluginsPage::Summary => self.render_plugin_summary(body_y, body_rows, cols),
-            },
-            Tab::Threads => self.render_threads(body_y, body_rows, cols),
+        if self.confirming_redaction {
+            ui::body_message("Checking whether diagnostics are redacted…", body_y, cols);
+        } else {
+            self.render_body(body_y, body_rows, cols);
         }
         let shown = self.focused().len();
         match &mut self.filter_input {
@@ -281,6 +285,21 @@ impl ZellijPlugin for DevTools {
 }
 
 impl DevTools {
+    /// The open tab, and the Plugins tab's open view.
+    fn render_body(&mut self, body_y: usize, body_rows: usize, cols: usize) {
+        match self.tab {
+            Tab::Overview => self.render_overview(body_y, body_rows, cols),
+            Tab::Memory => self.render_memory(body_y, body_rows, cols),
+            Tab::Plugins => match self.plugins_page {
+                PluginsPage::Memory => self.render_plugins(body_y, body_rows, cols),
+                PluginsPage::Errors => self.render_plugin_errors(body_y, body_rows, cols),
+                PluginsPage::Trace => self.render_plugin_trace(body_y, body_rows, cols),
+                PluginsPage::Summary => self.render_plugin_summary(body_y, body_rows, cols),
+            },
+            Tab::Threads => self.render_threads(body_y, body_rows, cols),
+        }
+    }
+
     fn handle_key(&mut self, key: KeyWithModifier) -> bool {
         if let Some(handled) = self.handle_filter_key(&key) {
             return handled;
@@ -684,14 +703,19 @@ impl DevTools {
     }
 
     /// The session's `redact_diagnostics`, as a report or a trace batch
-    /// tells it. When redaction comes back on, the trace records kept from
-    /// before, which can be full, go.
-    fn follow_redaction(&mut self, redacted: bool) {
-        if redacted && self.unredacted {
+    /// tells it. When redaction comes back on, everything kept from before,
+    /// which can be full, goes: the report every view but the Summary draws
+    /// from, and the trace records. Returns whether it did.
+    fn follow_redaction(&mut self, redacted: bool) -> bool {
+        let forget = redacted && self.unredacted;
+        if forget {
+            self.diagnostics = None;
             self.trace.clear();
             self.tables.trace = TableState::default();
         }
         self.unredacted = !redacted;
+        self.confirming_redaction = false;
+        forget
     }
 
     /// Asks for the report the open tab shows. Called on the poll timer and
@@ -740,7 +764,8 @@ impl DevTools {
 
     fn render_memory(&mut self, y: usize, rows: usize, cols: usize) {
         let report = report_for(self.diagnostics.as_ref(), self.tab);
-        let panes = report.map(|report| memory::scrollback_rows(report, &self.tabs));
+        let redact = !self.unredacted;
+        let panes = report.map(|report| memory::scrollback_rows(report, &self.tabs, redact));
         let unsupported = report.and_then(memory::unsupported_sections);
         let view = report
             .zip(panes.as_deref())
@@ -1029,6 +1054,61 @@ mod tests {
             devtools.poll_timer.arm(0),
             "no poll timer was set while hidden"
         );
+    }
+
+    fn report_with_a_url(redacted: bool) -> DiagnosticsReport {
+        DiagnosticsReport {
+            redacted,
+            plugins: vec![PluginDiagnostics {
+                location: "https://example.test/plugin.wasm".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_redacted_batch_forgets_the_full_report_too() {
+        let mut devtools = DevTools::default();
+        devtools.update(Event::Diagnostics(report_with_a_url(false)));
+        assert!(devtools.diagnostics.is_some());
+        devtools.update(Event::PluginApiTrace(ApiTraceBatch {
+            redacted: true,
+            ..Default::default()
+        }));
+        assert!(
+            devtools.diagnostics.is_none(),
+            "no view draws the full report under a redacted header"
+        );
+        // A redacted report is kept as any other.
+        devtools.update(Event::Diagnostics(report_with_a_url(true)));
+        assert!(devtools.diagnostics.is_some());
+    }
+
+    #[test]
+    fn shown_again_while_unredacted_it_draws_nothing_held_until_told() {
+        let mut devtools = DevTools {
+            permission: Some(PermissionStatus::Granted),
+            ..Default::default()
+        };
+        devtools.update(Event::Diagnostics(report_with_a_url(false)));
+        devtools.update(Event::Visible(false));
+        devtools.update(Event::Visible(true));
+        assert!(
+            devtools.confirming_redaction,
+            "it may have changed meanwhile"
+        );
+        devtools.update(Event::Diagnostics(report_with_a_url(false)));
+        assert!(!devtools.confirming_redaction, "still off: as it was");
+        devtools.update(Event::Visible(false));
+        devtools.update(Event::Visible(true));
+        devtools.update(Event::Diagnostics(report_with_a_url(true)));
+        assert!(!devtools.confirming_redaction);
+        assert!(!devtools.unredacted);
+        // Shown again while redacted, nothing held is full.
+        devtools.update(Event::Visible(false));
+        devtools.update(Event::Visible(true));
+        assert!(!devtools.confirming_redaction);
     }
 
     #[test]

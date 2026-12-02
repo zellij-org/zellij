@@ -485,8 +485,10 @@ pub struct Options {
     /// Whether diagnostics (DevTools, `zellij action dump-diagnostics`) leave
     /// out text from outside Zellij: plugins' arguments, paths, URLs, file
     /// names and error details, which stay in Zellij's log, and in DevTools
-    /// pane titles and tab names. It is the session's: the last client to
-    /// change it decides, for every report made after
+    /// pane titles and tab names. A plugin's own file name or alias remains.
+    /// Off, every diagnostics reader sees full details, of errors logged
+    /// earlier too. It is the session's: the last client to change it
+    /// decides, for every report made after
     /// default is true
     #[clap(long, value_parser)]
     #[serde(default)]

@@ -101,7 +101,7 @@ impl TryFrom<ProtobufDiagnosticsReport> for DiagnosticsReport {
             queues: report.queues.into_iter().map(Into::into).collect(),
             clients: report.clients.into_iter().map(Into::into).collect(),
             plugin_errors: report.plugin_errors.into_iter().map(Into::into).collect(),
-            redacted: report.redacted,
+            redacted: report.redacted.unwrap_or(true),
         })
     }
 }
@@ -122,7 +122,7 @@ impl From<DiagnosticsReport> for ProtobufDiagnosticsReport {
             queues: report.queues.into_iter().map(Into::into).collect(),
             clients: report.clients.into_iter().map(Into::into).collect(),
             plugin_errors: report.plugin_errors.into_iter().map(Into::into).collect(),
-            redacted: report.redacted,
+            redacted: Some(report.redacted),
         }
     }
 }
@@ -368,7 +368,7 @@ impl From<ProtobufApiTraceBatch> for ApiTraceBatch {
             window_us: batch.window_us,
             records: batch.records.into_iter().map(Into::into).collect(),
             events: batch.events.into_iter().map(Into::into).collect(),
-            redacted: batch.redacted,
+            redacted: batch.redacted.unwrap_or(true),
             missed_us: batch.missed_us,
         }
     }
@@ -381,7 +381,7 @@ impl From<ApiTraceBatch> for ProtobufApiTraceBatch {
             window_us: batch.window_us,
             records: batch.records.into_iter().map(Into::into).collect(),
             events: batch.events.into_iter().map(Into::into).collect(),
-            redacted: batch.redacted,
+            redacted: Some(batch.redacted),
             missed_us: batch.missed_us,
         }
     }
@@ -781,6 +781,33 @@ mod tests {
             ProtobufPluginErrorRecord::from(decoded).kind,
             FUTURE_SECTION
         );
+    }
+
+    #[test]
+    fn a_report_or_batch_that_doesn_t_say_reads_as_redacted() {
+        // As a server from before the field sends them, or a peer that
+        // left it out.
+        let bytes = ProtobufDiagnosticsReport::default().encode_to_vec();
+        let report: DiagnosticsReport = ProtobufDiagnosticsReport::decode(bytes.as_slice())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert!(report.redacted);
+        let bytes = ProtobufApiTraceBatch::default().encode_to_vec();
+        let batch: ApiTraceBatch = ProtobufApiTraceBatch::decode(bytes.as_slice())
+            .unwrap()
+            .into();
+        assert!(batch.redacted);
+        let unredacted = DiagnosticsReport {
+            redacted: false,
+            ..Default::default()
+        };
+        let bytes = ProtobufDiagnosticsReport::from(unredacted).encode_to_vec();
+        let report: DiagnosticsReport = ProtobufDiagnosticsReport::decode(bytes.as_slice())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        assert!(!report.redacted, "said off, it stays off");
     }
 
     #[test]

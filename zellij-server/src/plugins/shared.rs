@@ -486,6 +486,14 @@ pub fn apply_events_job(
         let Ok(event_type) = subscription_event_type(&event) else {
             continue;
         };
+        // The trace reader that is a shared plugin is its one instance.
+        if super::wasm_bridge::drops_stale_diagnostics(
+            &event,
+            &running_plugin.store.data().api_trace,
+            (instance_id, None),
+        ) {
+            continue;
+        }
         if let Event::ModeUpdate(mode_info) = &mut event {
             mode_info.keybinds = vec![];
         }

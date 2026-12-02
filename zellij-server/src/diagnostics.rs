@@ -318,6 +318,15 @@ mod tests {
         let local = RunPluginLocation::File(std::path::PathBuf::from("/home/me/customer-x/p.wasm"));
         assert_eq!(location_for_report(&local, true), "file:…/p.wasm");
         assert_eq!(location_for_report(&local, false), local.display());
+        // A local path has no query or fragment: `#` is part of a name.
+        let with_hash = RunPluginLocation::File(std::path::PathBuf::from(
+            r"C:\ExampleTeam#1\plugins\tool.wasm",
+        ));
+        assert_eq!(location_for_report(&with_hash, true), "file:…/tool.wasm");
+        // A directory, such as a failed download's, shows no name.
+        let directory =
+            RunPluginLocation::Remote("https://registry.example/ExampleDept/".to_string());
+        assert_eq!(location_for_report(&directory, true), "https://…");
         let built_in = RunPluginLocation::Zellij(zellij_utils::data::PluginTag::new("tab-bar"));
         assert_eq!(location_for_report(&built_in, true), "zellij:tab-bar");
     }

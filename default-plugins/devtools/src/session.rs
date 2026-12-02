@@ -109,31 +109,13 @@ fn running(pane: &PaneInfo, redact: bool) -> String {
         }
     } else {
         let command = pane.terminal_command.as_deref().unwrap_or_default();
-        if redact {
-            program_of(command)
+        if redact && !command.is_empty() {
+            // The command line comes joined: where a program's path ends,
+            // if it has spaces, can't be told, so not even its name shows.
+            "command".to_string()
         } else {
             command.to_string()
         }
-    }
-}
-
-/// `git …`: the program a command line runs, without its directory or
-/// arguments. The command line comes as one string, so its first word
-/// stands for the program.
-fn program_of(command: &str) -> String {
-    let mut words = command.split_whitespace();
-    let Some(program) = words.next() else {
-        return String::new();
-    };
-    let name = program
-        .rsplit(['/', '\\'])
-        .find(|part| !part.is_empty())
-        .unwrap_or(program);
-    let name: String = name.chars().filter(|c| !c.is_control()).take(32).collect();
-    if words.next().is_some() {
-        format!("{name} …")
-    } else {
-        name
     }
 }
 
@@ -213,7 +195,7 @@ mod tests {
     #[test]
     fn redacted_rows_hold_no_text_from_outside_zellij() {
         // A command pane's title is its command line, unless it's named.
-        let command = "/home/me/bin/deploy --token=hunter2 customer-x";
+        let command = r"C:\Example Company\tools\deploy.exe --token=hunter2 customer-x";
         let mut deploy = terminal(5);
         deploy.title = command.to_string();
         deploy.terminal_command = Some(command.to_string());
@@ -242,13 +224,13 @@ mod tests {
         assert_eq!(
             shown,
             vec![
-                ("#1", REDACTED, "deploy …"),
+                ("#1", REDACTED, "command"),
                 ("#1", REDACTED, ""),
                 ("#1", REDACTED, "file:…/notes.wasm"),
             ]
         );
         for row in &rows {
-            for private in ["me", "hunter2", "customer-x", "home"] {
+            for private in ["Example", "deploy", "hunter2", "customer-x", "me/"] {
                 let text = format!("{} {} {}", row.tab, row.title, row.running);
                 assert!(!text.contains(private), "{private} in {text}");
             }

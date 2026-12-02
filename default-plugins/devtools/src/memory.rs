@@ -23,15 +23,21 @@ pub struct ScrollbackRow {
     pub in_alternate_screen: bool,
 }
 
-/// Panes with a terminal grid, largest scrollback (in bytes) first.
-pub fn scrollback_rows(report: &DiagnosticsReport, tabs: &[TabInfo]) -> Vec<ScrollbackRow> {
+/// Panes with a terminal grid, largest scrollback (in bytes) first. Tab
+/// names show unless `redact` or the report says diagnostics are redacted.
+pub fn scrollback_rows(
+    report: &DiagnosticsReport,
+    tabs: &[TabInfo],
+    redact: bool,
+) -> Vec<ScrollbackRow> {
+    let redact = redact || report.redacted;
     let mut rows: Vec<ScrollbackRow> = report
         .panes
         .iter()
         .filter_map(|pane| {
             let grid = pane.grid.as_ref()?;
             Some(ScrollbackRow {
-                tab: tab_name(tabs, pane.tab_position, report.redacted),
+                tab: tab_name(tabs, pane.tab_position, redact),
                 pane: pane_label(pane.pane_id),
                 viewport: format!("{}×{}", grid.viewport_cols, grid.viewport_rows),
                 lines: grid.scrollback_lines,
@@ -162,7 +168,7 @@ mod tests {
             name: "main".to_string(),
             ..Default::default()
         }];
-        let rows = scrollback_rows(&report, &tabs);
+        let rows = scrollback_rows(&report, &tabs, false);
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0].pane, "terminal_2");
         assert_eq!(rows[0].fill_percent, 100);

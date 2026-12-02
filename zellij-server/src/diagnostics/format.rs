@@ -15,6 +15,10 @@ use zellij_utils::diagnostics::{
 /// What the text says first when the report isn't redacted.
 const UNREDACTED_NOTE: &str = "Not redacted (redact_diagnostics is off): this report can hold plugins' arguments, paths, URLs and error details. Check it before sharing.";
 
+/// What it says first when it is: the names redaction keeps.
+const REDACTED_NOTE: &str =
+    "Redacted: plugins' own file names and aliases remain. Check them before sharing publicly.";
+
 /// The report, with what a bug report also needs: which server made it, and
 /// when. Whether it is redacted is the report's own `redacted`.
 pub(crate) fn as_json(report: &DiagnosticsReport) -> Vec<String> {
@@ -35,9 +39,11 @@ pub(crate) fn as_json(report: &DiagnosticsReport) -> Vec<String> {
 /// One block per section, in report order.
 pub(crate) fn as_text(report: &DiagnosticsReport) -> Vec<String> {
     let mut lines = vec![format!("Zellij {VERSION} diagnostics")];
-    if !report.redacted {
-        lines.push(UNREDACTED_NOTE.to_string());
-    }
+    lines.push(if report.redacted {
+        REDACTED_NOTE.to_string()
+    } else {
+        UNREDACTED_NOTE.to_string()
+    });
     if !report.unsupported_sections.is_empty() {
         lines.push(format!(
             "This server can't report: {}",
@@ -602,6 +608,7 @@ mod tests {
     fn text_says_when_a_report_is_not_redacted() {
         let redacted = as_text(&sample());
         assert!(!redacted.iter().any(|line| line == UNREDACTED_NOTE));
+        assert_eq!(redacted[1], REDACTED_NOTE, "the names it keeps");
         let unredacted = as_text(&DiagnosticsReport {
             redacted: false,
             ..sample()

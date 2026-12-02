@@ -44,8 +44,9 @@ message DiagnosticsReport {
   repeated QueueDiagnostics queues = 7;
   repeated ClientDiagnostics clients = 8;
   repeated PluginErrorLog plugin_errors = 9;
-  // Made while redact_diagnostics was on.
-  bool redacted = 10;
+  // Made while redact_diagnostics was on. Unknown, as from a server that
+  // doesn't say, it reads as on.
+  optional bool redacted = 10;
 }
 
 // Prefixed: enum values share the package's scope with PluginErrorKind's.
@@ -62,8 +63,8 @@ message ApiTraceBatch {
   repeated ApiTraceRecord records = 2;
   uint64 window_us = 3;
   repeated PluginEventLoad events = 4;
-  // Made while redact_diagnostics was on.
-  bool redacted = 5;
+  // Made while redact_diagnostics was on. Unknown, it reads as on.
+  optional bool redacted = 5;
   // The time just before window_us that this reader missed batches for.
   uint64 missed_us = 6;
 }

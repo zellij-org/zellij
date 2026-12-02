@@ -180,6 +180,11 @@ pub fn message(text: &str, cols: usize) {
     print_text_with_coordinates(Text::from(text), 0, 0, Some(cols), None);
 }
 
+/// A line in place of a tab's body, at `y`.
+pub fn body_message(text: &str, y: usize, cols: usize) {
+    print_text_with_coordinates(Text::from(text).dim_all(), 0, y, Some(cols), None);
+}
+
 fn lines(y: usize, max_rows: usize, cols: usize, lines: Vec<Text>) {
     for (i, line) in lines.into_iter().take(max_rows).enumerate() {
         print_text_with_coordinates(line, 0, y + i, Some(cols), None);
