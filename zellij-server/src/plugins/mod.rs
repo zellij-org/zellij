@@ -1163,7 +1163,7 @@ pub(crate) fn plugin_thread_main(
                 let load_failed = report.is_load_failure();
                 wasm_bridge.record_plugin_errors(plugin_id, report.into());
                 if load_failed {
-                    wasm_bridge.load_failed(plugin_id, shutdown_send.clone())?;
+                    wasm_bridge.load_failed(plugin_id);
                 }
             },
             PluginInstruction::RecordPluginErrors(plugin_id, reports) => {

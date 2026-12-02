@@ -15288,7 +15288,7 @@ pub fn a_reload_queued_while_a_plugin_loaded_goes_with_its_closed_pane() {
     // Answers permission requests, so loads finish, and says whether the
     // second plugin was reloaded.
     let mut second_reloaded = false;
-    let mut run_for = |duration: std::time::Duration, second_reloaded: &mut bool| {
+    let run_for = |duration: std::time::Duration, second_reloaded: &mut bool| {
         let deadline = std::time::Instant::now() + duration;
         while std::time::Instant::now() < deadline {
             match screen_receiver.recv_timeout(std::time::Duration::from_millis(100)) {

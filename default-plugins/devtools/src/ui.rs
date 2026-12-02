@@ -999,11 +999,10 @@ pub fn plugin_summary(
     let (headline, active) = summary_headline(view);
     let top = vec![
         Text::from(headline).color_substring(2, active),
-        Text::from(
-            "Busy: time handling events and render requests, as a share of one thread. \
-             A call already running when the trace started isn't counted.",
-        )
-        .dim_all(),
+        Text::from("Busy: time handling events and render requests, as a share of one thread.")
+            .dim_all(),
+        // Its own line, so it fits a narrow pane.
+        Text::from("A call already running when the trace started isn't counted.").dim_all(),
     ];
     let (table_y, height) = top_lines(y, rows, cols, top);
     let rows = view
