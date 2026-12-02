@@ -358,6 +358,10 @@ const MIN_RATE_WINDOW_US: u64 = 1_000_000;
 /// Time DevTools missed batches for, while it was busy or loading, takes
 /// its place in the window, pushing older batches out, but rates are over
 /// the time it saw: what it missed is unknown, not quiet.
+///
+/// A batch is placed by when DevTools got it: one that waited on its way
+/// counts as newer than it is. Its failures count in full while any of it
+/// is in the window: each one happened.
 #[derive(Debug, Default)]
 pub struct LoadLog {
     /// Oldest first.
@@ -501,6 +505,7 @@ impl LoadLog {
     /// The time the Summary's rates are over at `now_ms`: the time seen, at
     /// least `MIN_RATE_WINDOW_US`, so a short first batch doesn't make a
     /// burst of a rate, and rates only fade while the trace is quiet.
+    #[cfg(test)]
     pub fn window_us(&self, now_ms: u64) -> u64 {
         self.covered(now_ms).seen_us.max(MIN_RATE_WINDOW_US)
     }
@@ -508,6 +513,12 @@ impl LoadLog {
     /// The time in the window DevTools missed batches for, at `now_ms`.
     pub fn missed_us(&self, now_ms: u64) -> u64 {
         self.covered(now_ms).missed_us
+    }
+
+    /// The time in the window DevTools saw, quiet time included, at
+    /// `now_ms`: what the window covers but for the time it missed.
+    pub fn seen_us(&self, now_ms: u64) -> u64 {
+        self.covered(now_ms).seen_us
     }
 
     /// Busiest first.
@@ -571,7 +582,7 @@ impl LoadLog {
 }
 
 /// One plugin's load, for the Summary view.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct SummaryRow {
     pub plugin_id: u32,
     pub plugin: String,

@@ -928,10 +928,51 @@ const BUSY_ALARM_PERCENT: f64 = 10.0;
 pub struct SummaryView<'a> {
     /// Busiest first.
     pub rows: &'a [SummaryRow],
-    /// How much time the rates cover: the time seen.
-    pub window_secs: f64,
+    /// Time in the window DevTools saw, quiet time included: what rates
+    /// are over, though at least a second.
+    pub seen_secs: f64,
     /// Time in the window DevTools missed batches for.
     pub missed_secs: f64,
+}
+
+/// The least missed time the Summary's headline mentions.
+const MISSED_SHOWN_SECS: f64 = 0.1;
+
+/// The Summary's first line, and the words in it to color: how many
+/// plugins were active over how long a time, and how much of it DevTools
+/// missed. The time is the window's as it is, not the second rates are
+/// over at least.
+fn summary_headline(view: &SummaryView) -> (String, &'static str) {
+    if view.rows.is_empty() {
+        return (
+            "Waiting for plugin activity… (DevTools' own isn't counted)".to_string(),
+            "",
+        );
+    }
+    let (count, active) = match view.rows.len() {
+        1 => ("1".to_string(), "plugin active"),
+        n => (n.to_string(), "plugins active"),
+    };
+    let headline = if view.missed_secs >= MISSED_SHOWN_SECS {
+        format!(
+            "{count} {active} over the last {} · DevTools missed {} of it, rates are over the rest",
+            seconds(view.seen_secs + view.missed_secs),
+            seconds(view.missed_secs)
+        )
+    } else {
+        format!("{count} {active} over the last {}", seconds(view.seen_secs))
+    };
+    (headline, active)
+}
+
+/// `0.3 s`, `9.8 s`, `10 s`.
+fn seconds(secs: f64) -> String {
+    let tenths = (secs * 10.0).round() / 10.0;
+    if tenths < 10.0 {
+        format!("{tenths:.1} s")
+    } else {
+        format!("{secs:.0} s")
+    }
 }
 
 /// The Plugins tab's Summary view: each plugin's load from the API trace.
@@ -943,24 +984,9 @@ pub fn plugin_summary(
     rows: usize,
     cols: usize,
 ) {
-    let headline = if view.rows.is_empty() {
-        "Waiting for plugin activity… (DevTools' own isn't counted)".to_string()
-    } else if view.missed_secs >= 0.5 {
-        format!(
-            "{} plugins active over the last {:.0} s · DevTools missed {:.0} s of it, rates are over the rest",
-            view.rows.len(),
-            view.window_secs + view.missed_secs,
-            view.missed_secs
-        )
-    } else {
-        format!(
-            "{} plugins active over the last {:.0} s",
-            view.rows.len(),
-            view.window_secs
-        )
-    };
+    let (headline, active) = summary_headline(view);
     let top = vec![
-        Text::from(headline).color_substring(2, "plugins active"),
+        Text::from(headline).color_substring(2, active),
         Text::from("Busy: time handling events and render requests, as a share of one thread.")
             .dim_all(),
     ];
@@ -1279,6 +1305,33 @@ fn executor_details(executor: &ExecutorRow) -> Details {
 #[cfg(test)]
 mod tests {
     use super::{footer_text, Hint};
+
+    #[test]
+    fn the_summary_headline_shows_the_window_as_it_is() {
+        use super::{summary_headline, SummaryView};
+        let rows = vec![crate::plugins::SummaryRow::default()];
+        let headline = |seen_secs, missed_secs| {
+            summary_headline(&SummaryView {
+                rows: &rows,
+                seen_secs,
+                missed_secs,
+            })
+            .0
+        };
+        // A quarter of a second seen after 9.75 missed: ten seconds, not
+        // the one-second floor of rates added to what was missed.
+        assert_eq!(
+            headline(0.25, 9.75),
+            "1 plugin active over the last 10 s · DevTools missed 9.8 s of it, rates are over the rest"
+        );
+        assert_eq!(
+            headline(9.8, 0.2),
+            "1 plugin active over the last 10 s · DevTools missed 0.2 s of it, rates are over the rest",
+            "a short gap shows too"
+        );
+        assert_eq!(headline(0.25, 0.0), "1 plugin active over the last 0.3 s");
+        assert_eq!(headline(10.0, 0.05), "1 plugin active over the last 10 s");
+    }
 
     fn hints() -> Vec<Hint> {
         vec![

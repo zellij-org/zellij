@@ -16,25 +16,46 @@ use wasmi_core::LimiterError;
 
 use super::PluginId;
 
-/// A store's resource limits, plus gauges of the linear memory it holds.
+/// A store's resource limits, plus a gauge of the linear memory it holds.
 pub struct TrackedStoreLimits {
     limits: StoreLimits,
     memory: Arc<StoreMemory>,
-    /// The growth approved last. wasmi can still fail a growth after the
-    /// limiter allows it, and then calls `memory_grow_failed`.
+    /// The growth approved last, in pages. wasmi can still fail a growth
+    /// after the limiter allows it, and then calls `memory_grow_failed`.
     approved_growth: u64,
-    /// The largest memory before that growth.
+    /// The largest memory before that growth, in pages.
     largest_before: u64,
 }
 
-/// What a store's memories hold.
+/// A wasm page: memories grow by whole ones.
+const WASM_PAGE_BYTES: u64 = 64 * 1024;
+
+fn pages_of(bytes: usize) -> u64 {
+    (bytes as u64).div_ceil(WASM_PAGE_BYTES)
+}
+
+/// What a store's memories hold, in pages, as one value: all of them
+/// together in its high half, and the largest one, which the limit applies
+/// to first, in its low half. One load reads both as they were together:
+/// never a total from before a growth with a largest from after it.
 #[derive(Debug, Default)]
-struct StoreMemory {
-    /// All of them together.
-    total: AtomicU64,
-    /// The largest one. The limit applies to each memory, so this is the one
-    /// that hits it first.
-    largest: AtomicU64,
+struct StoreMemory(AtomicU64);
+
+impl StoreMemory {
+    /// `(total, largest)`, in pages.
+    fn pages(&self) -> (u64, u64) {
+        let packed = self.0.load(Ordering::Relaxed);
+        (packed >> 32, packed & u64::from(u32::MAX))
+    }
+
+    /// Only the store's limiter writes, from whichever thread runs the
+    /// store, and never two at once: nothing comes between its read and
+    /// its write.
+    fn set_pages(&self, total: u64, largest: u64) {
+        let half = |pages: u64| pages.min(u64::from(u32::MAX));
+        self.0
+            .store((half(total) << 32) | half(largest), Ordering::Relaxed);
+    }
 }
 
 impl TrackedStoreLimits {
@@ -62,25 +83,21 @@ impl ResourceLimiter for TrackedStoreLimits {
     ) -> Result<bool, LimiterError> {
         let allowed = self.limits.memory_growing(current, desired, maximum)?;
         if allowed {
-            self.approved_growth = desired.saturating_sub(current) as u64;
+            let (total, largest) = self.memory.pages();
+            self.approved_growth = pages_of(desired).saturating_sub(pages_of(current));
+            self.largest_before = largest;
             self.memory
-                .total
-                .fetch_add(self.approved_growth, Ordering::Relaxed);
-            self.largest_before = self
-                .memory
-                .largest
-                .fetch_max(desired as u64, Ordering::Relaxed);
+                .set_pages(total + self.approved_growth, largest.max(pages_of(desired)));
         }
         Ok(allowed)
     }
 
     fn memory_grow_failed(&mut self, error: &LimiterError) {
-        self.memory
-            .total
-            .fetch_sub(self.approved_growth, Ordering::Relaxed);
-        self.memory
-            .largest
-            .store(self.largest_before, Ordering::Relaxed);
+        let (total, _) = self.memory.pages();
+        self.memory.set_pages(
+            total.saturating_sub(self.approved_growth),
+            self.largest_before,
+        );
         self.approved_growth = 0;
         self.limits.memory_grow_failed(error);
     }
@@ -116,22 +133,17 @@ impl ResourceLimiter for TrackedStoreLimits {
 pub struct LinearMemoryGauge(Weak<StoreMemory>);
 
 impl LinearMemoryGauge {
-    /// All its memories together; `None` once the store is gone.
+    /// All its memories together, in bytes; `None` once the store is gone.
     pub fn bytes(&self) -> Option<u64> {
-        self.0
-            .upgrade()
-            .map(|memory| memory.total.load(Ordering::Relaxed))
+        self.sample().map(|(total, _largest)| total)
     }
 
-    /// All its memories together, and its largest memory, never more than
-    /// the total: read while the store grows, or takes back a growth that
-    /// failed, the two can come from either side of the change. `None` once
-    /// the store is gone.
+    /// All its memories together, and its largest memory, in bytes, as
+    /// they were at one moment; `None` once the store is gone.
     pub fn sample(&self) -> Option<(u64, u64)> {
         self.0.upgrade().map(|memory| {
-            let total = memory.total.load(Ordering::Relaxed);
-            let largest = memory.largest.load(Ordering::Relaxed);
-            (total, largest.min(total))
+            let (total, largest) = memory.pages();
+            (total * WASM_PAGE_BYTES, largest * WASM_PAGE_BYTES)
         })
     }
 }
@@ -249,14 +261,43 @@ mod tests {
     }
 
     #[test]
-    fn a_sample_never_has_its_largest_memory_above_the_total() {
-        // As read between a growth's two gauges, or while a failed one is
-        // taken back.
-        let memory = Arc::new(StoreMemory::default());
-        memory.total.store(8 * PAGE as u64, Ordering::Relaxed);
-        memory.largest.store(12 * PAGE as u64, Ordering::Relaxed);
-        let gauge = LinearMemoryGauge(Arc::downgrade(&memory));
-        assert_eq!(gauge.sample(), Some((8 * PAGE as u64, 8 * PAGE as u64)));
+    fn a_sample_is_a_total_and_a_largest_that_were_true_together() {
+        // Two memories of 64 pages; the second grows to 192 and the growth
+        // fails, over and over, while another thread reads. Every reading
+        // is the store before or after a growth: never a mix, such as a
+        // total from before with a largest from after.
+        let mut limits = limited_to(256 * PAGE);
+        let gauge = limits.gauge();
+        assert!(limits.memory_growing(0, 64 * PAGE, None).unwrap());
+        assert!(limits.memory_growing(0, 64 * PAGE, None).unwrap());
+        let before = (128 * PAGE as u64, 64 * PAGE as u64);
+        let after = (256 * PAGE as u64, 192 * PAGE as u64);
+        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reader = std::thread::spawn({
+            let done = done.clone();
+            move || {
+                let mut readings = 0u64;
+                while !done.load(Ordering::Relaxed) {
+                    let sample = gauge.sample().unwrap();
+                    assert!(sample == before || sample == after, "{sample:?}");
+                    readings += 1;
+                }
+                readings
+            }
+        });
+        for _ in 0..200_000 {
+            assert!(limits.memory_growing(64 * PAGE, 192 * PAGE, None).unwrap());
+            limits.memory_grow_failed(&LimiterError::OutOfSystemMemory);
+        }
+        done.store(true, Ordering::Relaxed);
+        assert!(reader.join().unwrap() > 0);
+    }
+
+    #[test]
+    fn a_count_too_large_for_its_half_saturates() {
+        let memory = StoreMemory::default();
+        memory.set_pages(u64::MAX, 5);
+        assert_eq!(memory.pages(), (u64::from(u32::MAX), 5));
     }
 
     #[test]

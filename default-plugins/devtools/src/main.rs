@@ -846,7 +846,7 @@ impl DevTools {
         let now_ms = monotonic_ms();
         let view = ui::SummaryView {
             rows: &summary_rows,
-            window_secs: self.load.window_us(now_ms) as f64 / 1_000_000.0,
+            seen_secs: self.load.seen_us(now_ms) as f64 / 1_000_000.0,
             missed_secs: self.load.missed_us(now_ms) as f64 / 1_000_000.0,
         };
         ui::plugin_summary(&view, &mut self.tables.summary, self.details, y, rows, cols);

@@ -211,16 +211,32 @@ const FULL_SUMMARY_MAX_CHARS: usize = 300;
 /// never includes headers or bodies, written bytes or keys, or message
 /// payloads: only their sizes. Add a command here only with the same care.
 pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
-    let summary = match command {
+    let max = if redact {
+        SUMMARY_MAX_CHARS
+    } else {
+        FULL_SUMMARY_MAX_CHARS
+    };
+    let mut summary = Capped::new(max);
+    if !write_summary(&mut summary, command, redact) {
+        return None;
+    }
+    Some(cut(&super::error_log::printable(&summary.text), max))
+}
+
+/// Writes `command`'s summary, if it has one. Every part goes through
+/// `out`, which keeps none of it past the cap.
+fn write_summary(out: &mut Capped, command: &PluginCommand, redact: bool) -> bool {
+    use std::fmt::Write;
+    let _ = match command {
         PluginCommand::RunCommand(argv, ..) | PluginCommand::ExecCmd(argv) => {
             if redact {
-                program(argv)
+                out.write_str(&program(argv))
             } else {
-                command_line(argv, FULL_SUMMARY_MAX_CHARS)
+                out.write_str(&command_line(argv, out.room))
             }
         },
-        PluginCommand::WebRequest(_, verb, ..) if redact => verb_name(verb).to_string(),
-        PluginCommand::WebRequest(url, verb, ..) => format!("{} {url}", verb_name(verb)),
+        PluginCommand::WebRequest(_, verb, ..) if redact => out.write_str(verb_name(verb)),
+        PluginCommand::WebRequest(url, verb, ..) => write!(out, "{} {url}", verb_name(verb)),
         // Redacted, a path says nothing the command's type doesn't.
         PluginCommand::OpenFile(..)
         | PluginCommand::OpenFileFloating(..)
@@ -231,7 +247,7 @@ pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
         | PluginCommand::ScanHostFolder(..)
             if redact =>
         {
-            return None
+            return false
         },
         PluginCommand::OpenFile(file, _)
         | PluginCommand::OpenFileFloating(file, ..)
@@ -239,60 +255,89 @@ pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
         | PluginCommand::OpenFileNearPlugin(file, _)
         | PluginCommand::OpenFileFloatingNearPlugin(file, ..)
         | PluginCommand::OpenFileInPlaceOfPlugin(file, ..) => {
-            file.path.to_string_lossy().into_owned()
+            write!(out, "{}", file.path.display())
         },
-        PluginCommand::ScanHostFolder(folder) => folder.to_string_lossy().into_owned(),
+        PluginCommand::ScanHostFolder(folder) => write!(out, "{}", folder.display()),
         PluginCommand::Write(bytes) | PluginCommand::WriteToPaneId(bytes, _) => {
-            byte_count(bytes.len())
+            out.write_str(&byte_count(bytes.len()))
         },
         PluginCommand::WriteChars(chars) | PluginCommand::WriteCharsToPaneId(chars, _) => {
-            byte_count(chars.len())
+            out.write_str(&byte_count(chars.len()))
         },
-        PluginCommand::WriteToSessionPane { bytes, .. } => byte_count(bytes.len()),
-        PluginCommand::SendKeyToSessionPane { .. } => "1 key".to_string(),
+        PluginCommand::WriteToSessionPane { bytes, .. } => out.write_str(&byte_count(bytes.len())),
+        PluginCommand::SendKeyToSessionPane { .. } => out.write_str("1 key"),
         PluginCommand::MessageToPlugin(message) => {
-            let target = match (&message.destination_plugin_id, &message.plugin_url) {
-                (Some(plugin_id), _) => format!("plugin_{plugin_id}"),
+            let _ = out.write_str("to ");
+            let _ = match (&message.destination_plugin_id, &message.plugin_url) {
+                (Some(plugin_id), _) => write!(out, "plugin_{plugin_id}"),
                 (None, Some(url)) if redact => {
-                    zellij_utils::diagnostics::redacted_plugin_location(url)
+                    out.write_str(&zellij_utils::diagnostics::redacted_plugin_location(url))
                 },
-                (None, Some(url)) => url.clone(),
-                (None, None) => "any plugin".to_string(),
+                (None, Some(url)) => out.write_str(url),
+                (None, None) => out.write_str("any plugin"),
             };
             let payload = message.message_payload.as_deref().map_or(0, str::len);
-            format!(
-                "to {target} · {} · {}",
-                message.message_name,
-                byte_count(payload)
-            )
+            write!(out, " · {} · {}", message.message_name, byte_count(payload))
         },
-        PluginCommand::PostMessageTo(message) => format!(
+        PluginCommand::PostMessageTo(message) => write!(
+            out,
             "to worker {} · {} · {}",
             message.worker_name.as_deref().unwrap_or("?"),
             message.name,
             byte_count(message.payload.len())
         ),
         PluginCommand::PostMessageToPlugin(message) => {
-            format!("{} · {}", message.name, byte_count(message.payload.len()))
+            write!(
+                out,
+                "{} · {}",
+                message.name,
+                byte_count(message.payload.len())
+            )
         },
-        PluginCommand::CliPipeOutput(_, output) if redact => byte_count(output.len()),
+        PluginCommand::CliPipeOutput(_, output) if redact => {
+            out.write_str(&byte_count(output.len()))
+        },
         PluginCommand::CliPipeOutput(pipe_name, output) => {
-            format!("{pipe_name} · {}", byte_count(output.len()))
+            write!(out, "{pipe_name} · {}", byte_count(output.len()))
         },
         PluginCommand::Subscribe(events) | PluginCommand::Unsubscribe(events) => {
-            names(events.iter().map(|event| format!("{event:?}")))
+            out.write_str(&names(events.iter().map(|event| format!("{event:?}"))))
         },
-        PluginCommand::RequestPluginPermissions(permissions) => {
-            names(permissions.iter().map(|permission| permission.to_string()))
-        },
-        _ => return None,
+        PluginCommand::RequestPluginPermissions(permissions) => out.write_str(&names(
+            permissions.iter().map(|permission| permission.to_string()),
+        )),
+        _ => return false,
     };
-    let max = if redact {
-        SUMMARY_MAX_CHARS
-    } else {
-        FULL_SUMMARY_MAX_CHARS
-    };
-    Some(cut(&super::error_log::printable(&summary), max))
+    true
+}
+
+/// A summary as it's written: its first `max` characters, and one more to
+/// tell it went on. What a plugin passed is never copied past that.
+struct Capped {
+    text: String,
+    /// The characters it still takes.
+    room: usize,
+}
+
+impl Capped {
+    fn new(max: usize) -> Self {
+        Capped {
+            text: String::new(),
+            room: max + 1,
+        }
+    }
+}
+
+impl std::fmt::Write for Capped {
+    fn write_str(&mut self, text: &str) -> std::fmt::Result {
+        let mut taken = 0;
+        for c in text.chars().take(self.room) {
+            self.text.push(c);
+            taken += 1;
+        }
+        self.room -= taken;
+        Ok(())
+    }
 }
 
 /// `git (+3 args)`: the program without its directory, and how many
@@ -372,10 +417,13 @@ fn byte_count(n: usize) -> String {
     }
 }
 
-/// Sorted, and at most six before `+N more`.
+/// Sorted, each once, and at most six before `+N more`. Each is a name
+/// Zellij gives, of an event or a permission, so there are only so many.
 fn names(names: impl Iterator<Item = String>) -> String {
-    let mut names: Vec<String> = names.collect();
-    names.sort();
+    let mut names: Vec<String> = names
+        .collect::<std::collections::BTreeSet<String>>()
+        .into_iter()
+        .collect();
     const SHOWN: usize = 6;
     let more = names.len().saturating_sub(SHOWN);
     names.truncate(SHOWN);
@@ -874,6 +922,38 @@ mod tests {
         assert_eq!(
             outcome_of(Some(PluginErrorKind::Failed), false, false),
             ApiCommandOutcome::Failed
+        );
+    }
+
+    #[test]
+    fn no_part_of_a_summary_is_kept_past_its_cap() {
+        use std::fmt::Write;
+        let mut capped = Capped::new(10);
+        let _ = capped.write_str(&"x".repeat(10_000));
+        let _ = capped.write_str("more");
+        assert_eq!(capped.text.chars().count(), 11, "the cap, and one to tell");
+        let long = "w".repeat(100_000);
+        let to_worker = PluginCommand::PostMessageTo(PluginMessage {
+            name: long.clone(),
+            payload: String::new(),
+            worker_name: Some(long.clone()),
+        });
+        for redact in [true, false] {
+            let max = if redact {
+                SUMMARY_MAX_CHARS
+            } else {
+                FULL_SUMMARY_MAX_CHARS
+            };
+            let summary = summarize(&to_worker, redact).unwrap();
+            assert_eq!(summary.chars().count(), max);
+            assert!(summary.starts_with("to worker www"));
+        }
+        let permissions =
+            PluginCommand::RequestPluginPermissions(vec![PermissionType::RunCommands; 10_000]);
+        assert_eq!(
+            redacted(&permissions).as_deref(),
+            Some("RunCommands"),
+            "each once"
         );
     }
 
