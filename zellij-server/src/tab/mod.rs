@@ -1708,6 +1708,11 @@ impl Tab {
         if current_visible == target_member {
             return true;
         }
+        let client_was_on_current_visible = client_id
+            .map(|client_id| {
+                self.tiled_panes.get_active_pane_id(client_id) == Some(current_visible)
+            })
+            .unwrap_or(false);
         let pane_parked_by_current_visible = self.pane_parked_by(&current_visible);
         let target_box = match self.suppressed_panes.remove(&target_member) {
             Some((_is_scrollback_editor, pane)) => pane,
@@ -1741,6 +1746,12 @@ impl Tab {
         self.reserved_top_rows.borrow_mut().remove(&current_visible);
         if let Some(client_id) = client_id {
             self.tiled_panes.focus_pane(target_member, client_id);
+            if client_was_on_current_visible {
+                // replace_pane already moved the client to target_member, so
+                // focus_pane did not record the pane it came from
+                self.tiled_panes
+                    .set_last_pane_id(client_id, current_visible);
+            }
         }
         self.refresh_or_dissolve_stack_list(stack_list_id);
         self.set_force_render();
@@ -6601,7 +6612,20 @@ impl Tab {
             self.switch_last_pane_fullscreen(client_id);
             return;
         }
+        if self.focus_last_hidden_stack_list_member(client_id) {
+            return;
+        }
         self.tiled_panes.focus_last_pane(client_id);
+    }
+    // the last pane can be a stack-list member that is now hidden (eg. after a
+    // new stacked pane took its place), which tiled_panes cannot focus by itself
+    fn focus_last_hidden_stack_list_member(&mut self, client_id: ClientId) -> bool {
+        match self.tiled_panes.get_last_pane_id(client_id) {
+            Some(last_pane_id) if self.pane_is_hidden_stack_list_member(&last_pane_id) => {
+                self.focus_hidden_stack_list_member(last_pane_id, client_id)
+            },
+            _ => false,
+        }
     }
     pub fn focus_pane_on_edge(&mut self, direction: Direction, client_id: ClientId) {
         if self.floating_panes.panes_are_visible() {
@@ -9186,6 +9210,7 @@ impl Tab {
             self.tiled_panes.unset_fullscreen();
         }
         self.dissolve_stack_lists_for_classic_mutation();
+        let previously_active_pane_id = self.tiled_panes.get_active_pane_id(client_id);
         if let Some(pane) = self
             .tiled_panes
             .add_pane_to_stack_of_active_pane(pane_id, pane, client_id)
@@ -9200,6 +9225,14 @@ impl Tab {
         self.sync_stacked_pane_list_mode();
         if should_focus {
             self.tiled_panes.focus_pane(pane_id, client_id);
+            // with stack lists, the new pane can take the client over from the
+            // active pane before focus_pane runs, so focus_pane does not record it
+            if let Some(previously_active_pane_id) =
+                previously_active_pane_id.filter(|id| *id != pane_id)
+            {
+                self.tiled_panes
+                    .set_last_pane_id(client_id, previously_active_pane_id);
+            }
         }
         self.swap_layouts.set_is_tiled_damaged();
         Ok(())
