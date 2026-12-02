@@ -284,7 +284,8 @@ pub struct PluginEventLoad {
     /// Time the plugin spent in `update` within the window. A call counts
     /// in every window it runs through, for its part in each, and its
     /// event once it ends: a plugin stuck in a long call shows busy while
-    /// it's stuck, and its time never exceeds the window.
+    /// it's stuck, and its time never exceeds the window. A call already
+    /// running when the trace came on isn't timed.
     pub update_time_us: u64,
     /// Render requests the events led to, and the time they took, counted
     /// the same way. A shared plugin's one request can draw several

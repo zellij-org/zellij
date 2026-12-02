@@ -323,6 +323,15 @@ fn note_answer_error(message: &str) {
     );
 }
 
+/// Whether a query's request went out to the thread that holds what it
+/// asks about. One that didn't is counted as a failed command here, once:
+/// no answer comes, and the query answers its error at once.
+fn request_sent(sent: Result<()>) -> bool {
+    let went = sent.is_ok();
+    sent.non_fatal();
+    went
+}
+
 /// A query's answer from the thread that holds what it asked about, such
 /// as an error for a pane that closed meanwhile: that counts the command as
 /// failed, as an error answered here does. A timeout or a lost channel is
@@ -2274,34 +2283,39 @@ fn get_focused_pane_info(env: &PluginEnv) {
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
 
     // Send request to screen thread
-    env.senders
-        .send_to_screen(ScreenInstruction::GetFocusedPaneInfo {
-            client_id: acting_client(env),
-            response_channel: response_sender,
-        })
-        .with_context(err_context)
-        .non_fatal();
+    let sent = request_sent(
+        env.senders
+            .send_to_screen(ScreenInstruction::GetFocusedPaneInfo {
+                client_id: acting_client(env),
+                response_channel: response_sender,
+            })
+            .with_context(err_context),
+    );
 
     // Block waiting for response with 100ms timeout
-    let response = match response_receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(response) => answered(response),
-        Err(RecvTimeoutError::Timeout) => {
-            log_plugin_error!(
-                "GetFocusedPaneInfo timed out for plugin {} for client {:?}",
-                env.plugin_id,
-                acting_client(env)
-            );
-            GetFocusedPaneInfoResponse::Err("Timeout retrieving focused pane info".to_string())
-        },
-        Err(RecvTimeoutError::Disconnected) => {
-            log_plugin_error!(
-                "GetFocusedPaneInfo channel disconnected for plugin {}",
-                env.plugin_id
-            );
-            GetFocusedPaneInfoResponse::Err(
-                "Channel disconnected while retrieving focused pane info".to_string(),
-            )
-        },
+    let response = if !sent {
+        GetFocusedPaneInfoResponse::Err("Failed to request focused pane info".to_string())
+    } else {
+        match response_receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(response) => answered(response),
+            Err(RecvTimeoutError::Timeout) => {
+                log_plugin_error!(
+                    "GetFocusedPaneInfo timed out for plugin {} for client {:?}",
+                    env.plugin_id,
+                    acting_client(env)
+                );
+                GetFocusedPaneInfoResponse::Err("Timeout retrieving focused pane info".to_string())
+            },
+            Err(RecvTimeoutError::Disconnected) => {
+                log_plugin_error!(
+                    "GetFocusedPaneInfo channel disconnected for plugin {}",
+                    env.plugin_id
+                );
+                GetFocusedPaneInfoResponse::Err(
+                    "Channel disconnected while retrieving focused pane info".to_string(),
+                )
+            },
+        }
     };
 
     // Convert to protobuf and write response back to plugin
@@ -5597,41 +5611,49 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
 
     // Send request to screen thread
-    env.senders
-        .send_to_screen(ScreenInstruction::GetPaneScrollback {
-            pane_id,
-            client_id: acting_client(env),
-            get_full_scrollback,
-            response_channel: response_sender,
-        })
-        .with_context(err_context)
-        .non_fatal();
+    let sent = request_sent(
+        env.senders
+            .send_to_screen(ScreenInstruction::GetPaneScrollback {
+                pane_id,
+                client_id: acting_client(env),
+                get_full_scrollback,
+                response_channel: response_sender,
+            })
+            .with_context(err_context),
+    );
 
     // Block waiting for response with 5 second timeout
-    let response = match response_receiver.recv_timeout(Duration::from_secs(5)) {
-        Ok(response) => answered(response),
-        Err(RecvTimeoutError::Timeout) => {
-            log_plugin_error!(
-                "GetPaneScrollback timed out after 5s for plugin {} requesting pane {:?}",
-                env.plugin_id,
-                pane_id
-            );
-            PaneScrollbackResponse::Err(format!(
-                "Timeout retrieving scrollback for pane {:?}",
-                pane_id
-            ))
-        },
-        Err(RecvTimeoutError::Disconnected) => {
-            log_plugin_error!(
-                "GetPaneScrollback channel disconnected for plugin {} requesting pane {:?}",
-                env.plugin_id,
-                pane_id
-            );
-            PaneScrollbackResponse::Err(format!(
-                "Channel disconnected while retrieving scrollback for pane {:?}",
-                pane_id
-            ))
-        },
+    let response = if !sent {
+        PaneScrollbackResponse::Err(format!(
+            "Failed to request scrollback for pane {:?}",
+            pane_id
+        ))
+    } else {
+        match response_receiver.recv_timeout(Duration::from_secs(5)) {
+            Ok(response) => answered(response),
+            Err(RecvTimeoutError::Timeout) => {
+                log_plugin_error!(
+                    "GetPaneScrollback timed out after 5s for plugin {} requesting pane {:?}",
+                    env.plugin_id,
+                    pane_id
+                );
+                PaneScrollbackResponse::Err(format!(
+                    "Timeout retrieving scrollback for pane {:?}",
+                    pane_id
+                ))
+            },
+            Err(RecvTimeoutError::Disconnected) => {
+                log_plugin_error!(
+                    "GetPaneScrollback channel disconnected for plugin {} requesting pane {:?}",
+                    env.plugin_id,
+                    pane_id
+                );
+                PaneScrollbackResponse::Err(format!(
+                    "Channel disconnected while retrieving scrollback for pane {:?}",
+                    pane_id
+                ))
+            },
+        }
     };
 
     // Convert to protobuf and write back to plugin
@@ -5718,36 +5740,41 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
     let (response_sender, response_receiver) = crossbeam::channel::bounded(1);
 
     // Send request directly to PTY thread
-    env.senders
-        .send_to_pty(PtyInstruction::GetPanePid {
-            pane_id,
-            response_channel: response_sender,
-        })
-        .with_context(err_context)
-        .non_fatal();
+    let sent = request_sent(
+        env.senders
+            .send_to_pty(PtyInstruction::GetPanePid {
+                pane_id,
+                response_channel: response_sender,
+            })
+            .with_context(err_context),
+    );
 
     // Block waiting for response with 100ms timeout
-    let response = match response_receiver.recv_timeout(Duration::from_millis(100)) {
-        Ok(response) => answered(response),
-        Err(RecvTimeoutError::Timeout) => {
-            log_plugin_error!(
-                "GetPanePid timed out after 5s for plugin {} requesting pane {:?}",
-                env.plugin_id,
-                pane_id
-            );
-            GetPanePidResponse::Err(format!("Timeout retrieving PID for pane {:?}", pane_id))
-        },
-        Err(RecvTimeoutError::Disconnected) => {
-            log_plugin_error!(
-                "GetPanePid channel disconnected for plugin {} requesting pane {:?}",
-                env.plugin_id,
-                pane_id
-            );
-            GetPanePidResponse::Err(format!(
-                "Channel disconnected while retrieving PID for pane {:?}",
-                pane_id
-            ))
-        },
+    let response = if !sent {
+        GetPanePidResponse::Err(format!("Failed to request PID for pane {:?}", pane_id))
+    } else {
+        match response_receiver.recv_timeout(Duration::from_millis(100)) {
+            Ok(response) => answered(response),
+            Err(RecvTimeoutError::Timeout) => {
+                log_plugin_error!(
+                    "GetPanePid timed out after 5s for plugin {} requesting pane {:?}",
+                    env.plugin_id,
+                    pane_id
+                );
+                GetPanePidResponse::Err(format!("Timeout retrieving PID for pane {:?}", pane_id))
+            },
+            Err(RecvTimeoutError::Disconnected) => {
+                log_plugin_error!(
+                    "GetPanePid channel disconnected for plugin {} requesting pane {:?}",
+                    env.plugin_id,
+                    pane_id
+                );
+                GetPanePidResponse::Err(format!(
+                    "Channel disconnected while retrieving PID for pane {:?}",
+                    pane_id
+                ))
+            },
+        }
     };
 
     // Encode response and write to plugin's stdin
@@ -5761,8 +5788,14 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
 fn get_pane_running_command(env: &PluginEnv, pane_id: PaneId) {
     let (sender, receiver) = crossbeam::channel::bounded(1);
 
-    send_get_pane_running_command_request(env, pane_id, sender);
-    let response = await_pane_running_command_response(env, pane_id, receiver);
+    let response = if send_get_pane_running_command_request(env, pane_id, sender) {
+        await_pane_running_command_response(env, pane_id, receiver)
+    } else {
+        GetPaneRunningCommandResponse::Err(format!(
+            "Failed to request running command for pane {:?}",
+            pane_id
+        ))
+    };
     write_pane_running_command_response(env, pane_id, response);
 }
 
@@ -5811,14 +5844,15 @@ fn send_get_pane_running_command_request(
     env: &PluginEnv,
     pane_id: PaneId,
     sender: crossbeam::channel::Sender<GetPaneRunningCommandResponse>,
-) {
-    env.senders
-        .send_to_pty(PtyInstruction::GetPaneRunningCommand {
-            pane_id,
-            response_channel: sender,
-        })
-        .with_context(|| format!("Failed to get running command for pane {:?}", pane_id))
-        .non_fatal();
+) -> bool {
+    request_sent(
+        env.senders
+            .send_to_pty(PtyInstruction::GetPaneRunningCommand {
+                pane_id,
+                response_channel: sender,
+            })
+            .with_context(|| format!("Failed to get running command for pane {:?}", pane_id)),
+    )
 }
 
 fn await_pane_running_command_response(
@@ -5870,8 +5904,11 @@ fn write_pane_running_command_response(
 fn get_pane_cwd(env: &PluginEnv, pane_id: PaneId) {
     let (sender, receiver) = crossbeam::channel::bounded(1);
 
-    send_get_pane_cwd_request(env, pane_id, sender);
-    let response = await_pane_cwd_response(env, pane_id, receiver);
+    let response = if send_get_pane_cwd_request(env, pane_id, sender) {
+        await_pane_cwd_response(env, pane_id, receiver)
+    } else {
+        GetPaneCwdResponse::Err(format!("Failed to request CWD for pane {:?}", pane_id))
+    };
     write_pane_cwd_response(env, pane_id, response);
 }
 
@@ -5879,14 +5916,15 @@ fn send_get_pane_cwd_request(
     env: &PluginEnv,
     pane_id: PaneId,
     sender: crossbeam::channel::Sender<GetPaneCwdResponse>,
-) {
-    env.senders
-        .send_to_pty(PtyInstruction::GetPaneCwd {
-            pane_id,
-            response_channel: sender,
-        })
-        .with_context(|| format!("Failed to get CWD for pane {:?}", pane_id))
-        .non_fatal();
+) -> bool {
+    request_sent(
+        env.senders
+            .send_to_pty(PtyInstruction::GetPaneCwd {
+                pane_id,
+                response_channel: sender,
+            })
+            .with_context(|| format!("Failed to get CWD for pane {:?}", pane_id)),
+    )
 }
 
 fn await_pane_cwd_response(
@@ -7385,5 +7423,32 @@ mod answer_tests {
             "redacted: {:?}",
             errors[0].reason
         );
+    }
+
+    #[test]
+    fn a_query_whose_request_cannot_go_counts_as_failed_once() {
+        // Senders to no thread, as once the session's threads are gone: the
+        // send fails, and the reply channel it carried with it is gone too.
+        let env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        let pane = PaneId::Terminal(1);
+        let queries: [(&str, Box<dyn Fn(&PluginEnv)>); 5] = [
+            ("focused pane", Box::new(|env| get_focused_pane_info(env))),
+            (
+                "scrollback",
+                Box::new(move |env| get_pane_scrollback(env, pane, false)),
+            ),
+            ("PID", Box::new(move |env| get_pane_pid(env, pane))),
+            (
+                "running command",
+                Box::new(move |env| get_pane_running_command(env, pane)),
+            ),
+            ("CWD", Box::new(move |env| get_pane_cwd(env, pane))),
+        ];
+        for (query, ask) in queries {
+            let swallowed = zellij_utils::errors::collect_swallowed_errors();
+            ask(&env);
+            let errors = swallowed.take();
+            assert_eq!(errors.len(), 1, "{query}: {errors:?}");
+        }
     }
 }

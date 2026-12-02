@@ -575,7 +575,7 @@ impl WasmBridge {
                                   plugin_cache: PluginCache,
                                   engine| {
                                 let mut plugin_map = plugin_map.lock().unwrap();
-                                match PluginLoader::new(
+                                let started = PluginLoader::new(
                                     skip_cache,
                                     loading_context,
                                     senders.clone(),
@@ -584,30 +584,14 @@ impl WasmBridge {
                                     &mut plugin_map,
                                     connected_clients.clone(),
                                 )
-                                .start_plugin()
-                                {
-                                    Ok(_) => {
-                                        let plugin_list = plugin_map.list_plugins();
-                                        handle_plugin_successful_loading(
-                                            &senders,
-                                            plugin_id,
-                                            plugin_list,
-                                        );
-                                    },
-                                    Err(e) => handle_plugin_loading_failure(
-                                        &senders,
-                                        plugin_id,
-                                        &mut loading_indication,
-                                        e,
-                                        Some(client_id),
-                                    ),
-                                }
-
-                                let _ =
-                                    senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
-                                        plugin_ids: vec![plugin_id],
-                                        done_receiving_permissions: false,
-                                    });
+                                .start_plugin();
+                                finish_load(
+                                    &senders,
+                                    plugin_id,
+                                    started.map(|_| plugin_map.list_plugins()),
+                                    &mut loading_indication,
+                                    client_id,
+                                );
                             },
                         );
                     });
@@ -624,7 +608,7 @@ impl WasmBridge {
                               plugin_cache: PluginCache,
                               engine: Engine| {
                             let mut plugin_map = plugin_map.lock().unwrap();
-                            match PluginLoader::new(
+                            let started = PluginLoader::new(
                                 skip_cache,
                                 loading_context,
                                 senders.clone(),
@@ -633,29 +617,14 @@ impl WasmBridge {
                                 &mut plugin_map,
                                 connected_clients.clone(),
                             )
-                            .start_plugin()
-                            {
-                                Ok(_) => {
-                                    let plugin_list = plugin_map.list_plugins();
-                                    handle_plugin_successful_loading(
-                                        &senders,
-                                        plugin_id,
-                                        plugin_list,
-                                    );
-                                },
-                                Err(e) => handle_plugin_loading_failure(
-                                    &senders,
-                                    plugin_id,
-                                    &mut loading_indication,
-                                    e,
-                                    Some(client_id),
-                                ),
-                            }
-
-                            let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
-                                plugin_ids: vec![plugin_id],
-                                done_receiving_permissions: false,
-                            });
+                            .start_plugin();
+                            finish_load(
+                                &senders,
+                                plugin_id,
+                                started.map(|_| plugin_map.list_plugins()),
+                                &mut loading_indication,
+                                client_id,
+                            );
                         },
                     );
                 }
@@ -684,10 +653,14 @@ impl WasmBridge {
         self.cached_events_for_pending_plugins.remove(&plugin_id);
         self.cached_resizes_for_pending_plugins.remove(&plugin_id);
     }
-    /// A load that failed. What waited for it goes to the plugin's instances
-    /// that still run, such as the previous one of a reload or the plugin's
-    /// for other clients, which can then hear events again. A CLI pipe left
-    /// waiting on a client with no instance to answer it is released. The
+    /// A load that failed, and the only place one ends. What waited for it
+    /// goes to the plugin's instances in the plugin map, such as the
+    /// previous one of a reload or the plugin's for other clients, which can
+    /// then hear events again. An instance whose own `load` trapped is there
+    /// too: the loader adds it before calling `load`, and Zellij keeps a
+    /// crashed instance, getting events and pipes, until its pane closes or
+    /// it's reloaded. A CLI pipe left waiting on a client with no instance
+    /// to answer it is released. The
     /// plugin leaves the loading list, so a later pipe or load for its
     /// location starts afresh instead of waiting on a load that's over. As
     /// any load that ends, it then gets the reload asked for meanwhile, or
@@ -709,6 +682,32 @@ impl WasmBridge {
             self.unload_plugin(plugin_id).non_fatal();
         }
         Ok(())
+    }
+    /// A reload queued for `location` while `pid` loaded there was for it,
+    /// once its pane closed, unless another plugin there still loads or
+    /// runs: that one gets it. Otherwise the next plugin loaded there would
+    /// be reloaded as soon as it loaded.
+    fn drop_reloads_queued_for(&mut self, pid: PluginId, location: &RunPluginLocation) {
+        let stale: Vec<RunPlugin> = self
+            .pending_plugin_reloads
+            .iter()
+            .filter(|pending| &pending.location == location)
+            .filter(|pending| {
+                let still_loading = self
+                    .loading_plugins
+                    .iter()
+                    .any(|(id, loading)| *id != pid && &loading.location == location);
+                let still_running = self
+                    .all_plugin_ids_for_plugin_location(location, &pending.configuration)
+                    .map(|ids| ids.iter().any(|id| *id != pid))
+                    .unwrap_or(false);
+                !still_loading && !still_running
+            })
+            .cloned()
+            .collect();
+        for pending in stale {
+            self.pending_plugin_reloads.remove(&pending);
+        }
     }
     /// A CLI pipe waiting on a failed load, for a client with no instance of
     /// the plugin to answer it.
@@ -762,16 +761,13 @@ impl WasmBridge {
             self.unload_shared_slot(pid);
             return Ok(());
         }
-        if self
-            .loading_plugins
-            .iter()
-            .any(|(loading_plugin_id, _)| *loading_plugin_id == pid)
-        {
+        if let Some(run_plugin) = self.run_plugin_of_loading_plugin_id(pid).cloned() {
             self.loading_plugins
                 .retain(|(loading_plugin_id, _)| *loading_plugin_id != pid);
             self.plugins_to_unload_once_loaded.insert(pid);
             // Unloaded as soon as it loads, if it ever does.
             self.forget_pending_events(pid);
+            self.drop_reloads_queued_for(pid, &run_plugin.location);
         }
 
         // Remove from plugin_map on main thread
@@ -937,7 +933,7 @@ impl WasmBridge {
             move |senders, plugin_map, connected_clients, plugin_cache, engine| {
                 let skip_cache = true; // we want to explicitly reload the plugin
                 let mut plugin_map = plugin_map.lock().unwrap();
-                match PluginLoader::new(
+                let started = PluginLoader::new(
                     skip_cache,
                     loading_context,
                     senders.clone(),
@@ -946,24 +942,14 @@ impl WasmBridge {
                     &mut plugin_map,
                     connected_clients.clone(),
                 )
-                .start_plugin()
-                {
-                    Ok(_) => {
-                        let plugin_list = plugin_map.list_plugins();
-                        handle_plugin_successful_loading(&senders, plugin_id, plugin_list);
-                    },
-                    Err(e) => handle_plugin_loading_failure(
-                        &senders,
-                        plugin_id,
-                        &mut loading_indication,
-                        e,
-                        Some(first_client_id),
-                    ),
-                }
-                let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
-                    plugin_ids: vec![plugin_id],
-                    done_receiving_permissions: false,
-                });
+                .start_plugin();
+                finish_load(
+                    &senders,
+                    plugin_id,
+                    started.map(|_| plugin_map.list_plugins()),
+                    &mut loading_indication,
+                    first_client_id,
+                );
             },
         );
         Ok(())
@@ -1100,8 +1086,7 @@ impl WasmBridge {
                         Err(e) => {
                             log::error!("Failed to load plugin for new client: {}", e);
                             // Its log, and what waited for it, as any failed
-                            // load's; then it's done loading, so later
-                            // reloads of the plugin aren't held back.
+                            // load's: the report ends it, in `load_failed`.
                             super::error_log::report(
                                 &senders,
                                 plugin_id,
@@ -1113,10 +1098,6 @@ impl WasmBridge {
                                     &format!("{e:?}"),
                                 ),
                             );
-                            let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
-                                plugin_ids: vec![plugin_id],
-                                done_receiving_permissions: false,
-                            });
                         },
                     }
                 },
@@ -3875,6 +3856,36 @@ impl WasmBridge {
     }
 }
 
+/// How a classic plugin's load on its executor ends. A success lets what
+/// waited for the plugin through. A failure is reported, and only that
+/// report ends it, in `load_failed` on the plugin thread: an
+/// `ApplyCachedEvents` sent after a failure could arrive once `load_failed`
+/// had started a reload under the same id, and end that reload's wait.
+fn finish_load(
+    senders: &ThreadSenders,
+    plugin_id: PluginId,
+    loaded: Result<BTreeMap<PluginId, RunPlugin>>,
+    loading_indication: &mut LoadingIndication,
+    client_id: ClientId,
+) {
+    match loaded {
+        Ok(plugin_list) => {
+            handle_plugin_successful_loading(senders, plugin_id, plugin_list);
+            let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
+                plugin_ids: vec![plugin_id],
+                done_receiving_permissions: false,
+            });
+        },
+        Err(error) => handle_plugin_loading_failure(
+            senders,
+            plugin_id,
+            loading_indication,
+            error,
+            Some(client_id),
+        ),
+    }
+}
+
 pub fn handle_plugin_successful_loading(
     senders: &ThreadSenders,
     plugin_id: PluginId,
@@ -4378,3 +4389,59 @@ mod hover_merge_tests;
 #[cfg(test)]
 #[path = "unit/startup_tests.rs"]
 mod startup_tests;
+
+#[cfg(test)]
+mod load_end_tests {
+    use super::*;
+    use zellij_utils::channels::{self, SenderWithContext};
+
+    #[test]
+    fn a_failed_load_ends_only_in_its_report() {
+        // A retry `load_failed` starts runs under the same id: a failed
+        // load's own `ApplyCachedEvents` would end the retry's wait.
+        let (to_plugin, plugin_receiver) = channels::unbounded();
+        let senders = ThreadSenders {
+            to_plugin: Some(SenderWithContext::new(to_plugin)),
+            should_silently_fail: true,
+            ..Default::default()
+        };
+        let mut loading_indication = LoadingIndication::new("fixture".to_owned());
+        let mut sent = || -> Vec<PluginInstruction> {
+            plugin_receiver
+                .try_iter()
+                .map(|(instruction, _)| instruction)
+                .collect()
+        };
+        finish_load(
+            &senders,
+            3,
+            Err(anyhow!("not a wasm module")),
+            &mut loading_indication,
+            1,
+        );
+        let failed = sent();
+        assert!(
+            failed.iter().any(|instruction| matches!(
+                instruction,
+                PluginInstruction::RecordPluginError(3, report) if report.is_load_failure()
+            )),
+            "{failed:?}"
+        );
+        assert!(
+            !failed.iter().any(|instruction| matches!(
+                instruction,
+                PluginInstruction::ApplyCachedEvents { .. }
+            )),
+            "{failed:?}"
+        );
+        finish_load(&senders, 3, Ok(BTreeMap::new()), &mut loading_indication, 1);
+        let loaded = sent();
+        assert!(
+            loaded.iter().any(|instruction| matches!(
+                instruction,
+                PluginInstruction::ApplyCachedEvents { plugin_ids, .. } if plugin_ids == &vec![3]
+            )),
+            "what waited goes through: {loaded:?}"
+        );
+    }
+}

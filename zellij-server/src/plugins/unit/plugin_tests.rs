@@ -15250,6 +15250,88 @@ pub fn plugin_unloaded_while_loading_does_not_run_once_loaded() {
     );
 }
 
+#[test]
+pub fn a_reload_queued_while_a_plugin_loaded_goes_with_its_closed_pane() {
+    let temp_folder = tempdir().unwrap();
+    let cache_path = PathBuf::from(temp_folder.path()).join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) = create_plugin_thread(None, None);
+    let run_plugin = RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        configuration: Default::default(),
+        ..Default::default()
+    };
+    let client_id = 1;
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let load = || {
+        PluginInstruction::Load(
+            Some(false),
+            false,
+            false,
+            Some("test_plugin".to_owned()),
+            RunPluginOrAlias::RunPlugin(run_plugin.clone()),
+            Some(1),
+            None,
+            client_id,
+            size,
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+        )
+    };
+    // Answers permission requests, so loads finish, and says whether the
+    // second plugin was reloaded.
+    let mut second_reloaded = false;
+    let mut run_for = |duration: std::time::Duration, second_reloaded: &mut bool| {
+        let deadline = std::time::Instant::now() + duration;
+        while std::time::Instant::now() < deadline {
+            match screen_receiver.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok((ScreenInstruction::RequestPluginPermissions(plugin_id, permissions), _)) => {
+                    let _ = plugin_thread_sender.send(PluginInstruction::PermissionRequestResult(
+                        plugin_id,
+                        Some(client_id),
+                        permissions.permissions,
+                        PermissionStatus::Granted,
+                        Some(cache_path.clone()),
+                    ));
+                },
+                Ok((ScreenInstruction::ClearLiveViewsOfPlugin(1), _)) => {
+                    *second_reloaded = true;
+                },
+                _ => {},
+            }
+        }
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(load());
+    // While it loads: a reload, queued for when the load ends, then its
+    // pane closes.
+    let _ = plugin_thread_sender.send(PluginInstruction::Reload(
+        None,
+        None,
+        RunPluginOrAlias::RunPlugin(run_plugin.clone()),
+        1,
+        size,
+        None,
+    ));
+    let _ = plugin_thread_sender.send(PluginInstruction::Unload(0));
+    run_for(std::time::Duration::from_secs(3), &mut second_reloaded);
+    // The same plugin, loaded afresh, isn't reloaded once it loads.
+    let _ = plugin_thread_sender.send(load());
+    run_for(std::time::Duration::from_secs(3), &mut second_reloaded);
+    teardown();
+    assert!(
+        !second_reloaded,
+        "a reload queued for a pane that closed reloads the next plugin at its location"
+    );
+}
+
 fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
     let stdin_pipe = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let stdout_pipe = Arc::new(Mutex::new(std::collections::VecDeque::new()));
@@ -15385,7 +15467,9 @@ pub fn session_update_hides_command_text_from_plugins_without_read_pane_contents
     );
 }
 
-fn plugin_env_with_permissions(granted: &[PermissionType]) -> super::plugin_map::PluginEnv {
+pub(super) fn plugin_env_with_permissions(
+    granted: &[PermissionType],
+) -> super::plugin_map::PluginEnv {
     let env = plugin_env_without_read_pane_contents();
     *env.permissions.lock().unwrap() = Some(granted.iter().cloned().collect());
     env
