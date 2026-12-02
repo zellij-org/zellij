@@ -354,6 +354,10 @@ const MIN_RATE_WINDOW_US: u64 = 1_000_000;
 /// The server sends no batch while nothing happens, and the next one covers
 /// that quiet time. Until it comes, the quiet time since the newest batch
 /// counts in the window, so rates fade instead of showing the last burst.
+///
+/// Time DevTools missed batches for, while it was busy or loading, takes
+/// its place in the window, pushing older batches out, but rates are over
+/// the time it saw: what it missed is unknown, not quiet.
 #[derive(Debug, Default)]
 pub struct LoadLog {
     /// Oldest first.
@@ -365,7 +369,26 @@ pub struct LoadLog {
 #[derive(Debug, Default)]
 struct BatchTally {
     window_us: u64,
+    /// Missed just before it.
+    missed_us: u64,
     plugins: BTreeMap<u32, PluginTally>,
+}
+
+impl BatchTally {
+    /// Its place in the window: its own time and the time missed before it.
+    fn span_us(&self) -> u64 {
+        self.window_us + self.missed_us
+    }
+}
+
+/// What the window holds.
+struct Covered<'a> {
+    /// The batches it reaches, newest first, each with the share of its own
+    /// time inside the window.
+    batches: Vec<(&'a BatchTally, f64)>,
+    /// Time seen: quiet time and batches' own time.
+    seen_us: u64,
+    missed_us: u64,
 }
 
 /// Counts, as floats: a batch only partly in the window counts in part.
@@ -381,10 +404,11 @@ struct PluginTally {
 }
 
 impl PluginTally {
-    /// Adds `other`, the share `weight` of it.
+    /// Adds `other`, the share `weight` of it, but its failures in full:
+    /// each one happened, and DevTools heard of it.
     fn add(&mut self, other: &PluginTally, weight: f64) {
         self.commands += other.commands * weight;
-        self.failures += other.failures * weight;
+        self.failures += other.failures;
         for (event, count) in &other.events {
             *self.events.entry(event.clone()).or_default() += count * weight;
         }
@@ -399,6 +423,7 @@ impl LoadLog {
         self.newest_at_ms = Some(now_ms);
         let mut tally = BatchTally {
             window_us: batch.window_us,
+            missed_us: batch.missed_us,
             plugins: BTreeMap::new(),
         };
         for record in &batch.records {
@@ -421,7 +446,7 @@ impl LoadLog {
         // Keep the batches the window reaches: the oldest one can stick out
         // of it, and counts in part.
         while self.batches.len() > 1
-            && self.batches_us() - self.batches[0].window_us >= SUMMARY_WINDOW_US
+            && self.span_us() - self.batches[0].span_us() >= SUMMARY_WINDOW_US
         {
             self.batches.pop_front();
         }
@@ -432,51 +457,65 @@ impl LoadLog {
         self.newest_at_ms = None;
     }
 
-    fn batches_us(&self) -> u64 {
-        self.batches.iter().map(|batch| batch.window_us).sum()
+    fn span_us(&self) -> u64 {
+        self.batches.iter().map(BatchTally::span_us).sum()
     }
 
-    /// The batches the window holds at `now_ms`, newest first, each with the
-    /// share of it inside the window, and the time the window covers: the
-    /// quiet time since the newest batch, then the batches back to where the
-    /// window starts. A batch the window's start cuts through counts in
-    /// part, so rates fade smoothly as quiet time pushes old batches out.
-    fn covered(&self, now_ms: u64) -> (Vec<(&BatchTally, f64)>, u64) {
+    /// What the window holds at `now_ms`. Back from now: the quiet time
+    /// since the newest batch, then each batch's own time and the time
+    /// missed before it, until the window starts. A batch the window's
+    /// start cuts through counts in part, so rates fade smoothly as quiet
+    /// time pushes old batches out.
+    fn covered(&self, now_ms: u64) -> Covered<'_> {
         let quiet_us = self
             .newest_at_ms
             .map_or(0, |at| now_ms.saturating_sub(at).saturating_mul(1_000));
-        if quiet_us >= SUMMARY_WINDOW_US {
-            return (vec![], SUMMARY_WINDOW_US);
-        }
-        let mut kept = vec![];
-        let mut covered_us = quiet_us;
+        let mut covered = Covered {
+            batches: vec![],
+            seen_us: quiet_us.min(SUMMARY_WINDOW_US),
+            missed_us: 0,
+        };
+        let room_us = |covered: &Covered| {
+            SUMMARY_WINDOW_US.saturating_sub(covered.seen_us + covered.missed_us)
+        };
         for batch in self.batches.iter().rev() {
-            let room_us = SUMMARY_WINDOW_US - covered_us;
-            if room_us == 0 {
+            let room = room_us(&covered);
+            if room == 0 {
                 break;
             }
-            if batch.window_us <= room_us {
-                covered_us += batch.window_us;
-                kept.push((batch, 1.0));
+            if batch.window_us <= room {
+                covered.seen_us += batch.window_us;
+                covered.batches.push((batch, 1.0));
             } else {
-                covered_us = SUMMARY_WINDOW_US;
-                kept.push((batch, room_us as f64 / batch.window_us as f64));
+                covered.seen_us += room;
+                covered
+                    .batches
+                    .push((batch, room as f64 / batch.window_us as f64));
+                break;
             }
+            covered.missed_us += batch.missed_us.min(room_us(&covered));
         }
-        (kept, covered_us)
+        covered
     }
 
-    /// The time the Summary's rates are over at `now_ms`: at least
-    /// `MIN_RATE_WINDOW_US`, so a short first batch doesn't make a burst of
-    /// a rate, and rates only fade while the trace is quiet.
+    /// The time the Summary's rates are over at `now_ms`: the time seen, at
+    /// least `MIN_RATE_WINDOW_US`, so a short first batch doesn't make a
+    /// burst of a rate, and rates only fade while the trace is quiet.
     pub fn window_us(&self, now_ms: u64) -> u64 {
-        self.covered(now_ms).1.max(MIN_RATE_WINDOW_US)
+        self.covered(now_ms).seen_us.max(MIN_RATE_WINDOW_US)
+    }
+
+    /// The time in the window DevTools missed batches for, at `now_ms`.
+    pub fn missed_us(&self, now_ms: u64) -> u64 {
+        self.covered(now_ms).missed_us
     }
 
     /// Busiest first.
     pub fn rows(&self, names: &BTreeMap<u32, String>, now_ms: u64) -> Vec<SummaryRow> {
-        let (batches, covered_us) = self.covered(now_ms);
-        let window_us = covered_us.max(MIN_RATE_WINDOW_US);
+        let Covered {
+            batches, seen_us, ..
+        } = self.covered(now_ms);
+        let window_us = seen_us.max(MIN_RATE_WINDOW_US);
         let mut totals: BTreeMap<u32, PluginTally> = BTreeMap::new();
         for (batch, weight) in batches {
             for (plugin_id, tally) in &batch.plugins {
@@ -541,7 +580,7 @@ pub struct SummaryRow {
     pub events_per_sec: f64,
     pub renders_per_sec: f64,
     pub commands_per_sec: f64,
-    /// Commands that didn't succeed, in the window.
+    /// Commands that didn't succeed, in the batches the window reaches.
     pub failures: u64,
     /// The busiest event types: `Timer 40/s, TabUpdate 0.2/s`.
     pub top_events: String,
@@ -751,8 +790,8 @@ mod tests {
 
     #[test]
     fn a_batch_after_a_stall_pushes_what_came_before_it_out() {
-        // After batches it missed, a reader's next batch spans their time
-        // too, so activity from before the stall stays before it.
+        // After batches it missed, a reader's next batch says how long it
+        // missed, so activity from before the stall stays before it.
         let mut log = LoadLog::default();
         log.push(
             &ApiTraceBatch {
@@ -762,23 +801,52 @@ mod tests {
             },
             1_000,
         );
-        // Twenty seconds behind: plugin 1 was idle all along, plugin 2 busy
-        // at the end.
+        // Twenty seconds missed, then a quarter of one seen: plugin 2 busy
+        // in it, and failing once.
         log.push(
             &ApiTraceBatch {
-                window_us: 20_250_000,
+                window_us: 250_000,
+                missed_us: 20_000_000,
                 dropped: 40,
+                records: vec![traced(41, 2, 2, ApiCommandOutcome::Failed)],
                 events: vec![load(2, &[("Key", 5)], 0)],
                 ..Default::default()
             },
             21_250,
         );
-        let plugins: Vec<String> = log
-            .rows(&BTreeMap::new(), 21_250)
-            .into_iter()
-            .map(|row| row.plugin)
-            .collect();
-        assert_eq!(plugins, vec!["plugin_2".to_string()]);
+        let rows = log.rows(&BTreeMap::new(), 21_250);
+        let plugins: Vec<&str> = rows.iter().map(|row| row.plugin.as_str()).collect();
+        assert_eq!(plugins, vec!["plugin_2"]);
+        assert_eq!(rows[0].failures, 1, "a failure DevTools got shows");
+        assert_eq!(
+            rows[0].events_per_sec, 5.0,
+            "over the time seen, a second at least: what it missed is unknown"
+        );
+        assert_eq!(log.missed_us(21_250), 9_750_000);
+        // Quiet since: the missed time moves back out of the window.
+        assert_eq!(log.missed_us(26_250), 4_750_000);
+        assert_eq!(log.missed_us(31_250), 0);
+    }
+
+    #[test]
+    fn a_failure_counts_in_full_while_its_batch_is_in_the_window() {
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 2_000_000,
+                records: vec![traced(0, 1, 7, ApiCommandOutcome::Denied)],
+                ..Default::default()
+            },
+            2_000,
+        );
+        let failures_at = |now_ms| {
+            log.rows(&BTreeMap::new(), now_ms)
+                .first()
+                .map_or(0, |row| row.failures)
+        };
+        assert_eq!(failures_at(2_000), 1);
+        assert_eq!(failures_at(11_500), 1, "half of its batch is in the window");
+        assert_eq!(failures_at(12_000), 0, "out of the window");
     }
 
     #[test]

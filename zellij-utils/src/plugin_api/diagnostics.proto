@@ -64,6 +64,8 @@ message ApiTraceBatch {
   repeated PluginEventLoad events = 4;
   // Made while redact_diagnostics was on.
   bool redacted = 5;
+  // The time just before window_us that this reader missed batches for.
+  uint64 missed_us = 6;
 }
 
 message PluginEventLoad {

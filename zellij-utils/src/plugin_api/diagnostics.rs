@@ -369,6 +369,7 @@ impl From<ProtobufApiTraceBatch> for ApiTraceBatch {
             records: batch.records.into_iter().map(Into::into).collect(),
             events: batch.events.into_iter().map(Into::into).collect(),
             redacted: batch.redacted,
+            missed_us: batch.missed_us,
         }
     }
 }
@@ -381,6 +382,7 @@ impl From<ApiTraceBatch> for ProtobufApiTraceBatch {
             records: batch.records.into_iter().map(Into::into).collect(),
             events: batch.events.into_iter().map(Into::into).collect(),
             redacted: batch.redacted,
+            missed_us: batch.missed_us,
         }
     }
 }
@@ -823,6 +825,7 @@ mod tests {
                 },
             ],
             redacted: true,
+            missed_us: 20_000_000,
         };
         let bytes = ProtobufApiTraceBatch::from(batch.clone()).encode_to_vec();
         let decoded = ProtobufApiTraceBatch::decode(bytes.as_slice()).unwrap();

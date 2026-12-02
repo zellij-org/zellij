@@ -173,12 +173,13 @@ impl ZellijPlugin for DevTools {
         match event {
             Event::PermissionRequestResult(status) => {
                 self.permission = Some(status);
-                if status == PermissionStatus::Granted {
+                // Hidden, the poll waits until DevTools is shown again.
+                if self.polls() {
                     self.poll_diagnostics();
                     self.arm_timer();
                 }
                 self.update_trace_subscription();
-                true
+                !self.hidden
             },
             // Hidden, DevTools keeps what it hears up to date, but draws
             // nothing: showing it again draws it.
@@ -817,9 +818,11 @@ impl DevTools {
     fn render_plugin_summary(&mut self, y: usize, rows: usize, cols: usize) {
         let names = plugins::plugin_names(self.diagnostics.as_ref());
         let summary_rows = self.load.rows(&names, monotonic_ms());
+        let now_ms = monotonic_ms();
         let view = ui::SummaryView {
             rows: &summary_rows,
-            window_secs: self.load.window_us(monotonic_ms()) as f64 / 1_000_000.0,
+            window_secs: self.load.window_us(now_ms) as f64 / 1_000_000.0,
+            missed_secs: self.load.missed_us(now_ms) as f64 / 1_000_000.0,
         };
         ui::plugin_summary(&view, &mut self.tables.summary, self.details, y, rows, cols);
     }
@@ -1012,6 +1015,21 @@ fn sections_for(tab: Tab) -> &'static [DiagnosticsSection] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_permission_granted_while_hidden_waits_to_be_shown() {
+        let mut devtools = DevTools {
+            hidden: true,
+            ..Default::default()
+        };
+        let redraw = devtools.update(Event::PermissionRequestResult(PermissionStatus::Granted));
+        assert!(!redraw, "nothing is drawn while hidden");
+        assert_eq!(devtools.permission, Some(PermissionStatus::Granted));
+        assert!(
+            devtools.poll_timer.arm(0),
+            "no poll timer was set while hidden"
+        );
+    }
 
     #[test]
     fn records_kept_from_before_redaction_came_back_on_go() {

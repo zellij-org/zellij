@@ -10,7 +10,7 @@
 //! once `FLUSH_AT` are waiting. Every flush empties the buffer. A reader gets
 //! the batch unless it is still working through its previous one, or its
 //! plugin is still loading: then it misses the batch, and its next one counts
-//! what it missed as dropped and spans the time it missed. So a stalled
+//! what it missed as dropped and says how long it missed. So a stalled
 //! reader never holds the trace back from the others, and nothing piles up
 //! for it. Alongside the commands, the
 //! trace counts the events each plugin receives and the time it spends on
@@ -107,15 +107,15 @@ struct ReaderState {
     /// Records, dropped ones included. Its next batch counts them as
     /// dropped.
     records: u64,
-    /// The time the batches it missed cover. Its next batch spans it too,
-    /// so the batches a reader gets cover its time without a gap.
-    window_us: u64,
+    /// The time the batches it missed cover, and their own missed time.
+    /// Its next batch says so, apart from the time it covers itself.
+    missed_us: u64,
 }
 
 impl ReaderState {
     fn miss(&mut self, batch: &ApiTraceBatch) {
         self.records += batch.records.len() as u64 + batch.dropped;
-        self.window_us += batch.window_us;
+        self.missed_us += batch.missed_us + batch.window_us;
     }
 }
 
@@ -495,7 +495,7 @@ impl ApiTrace {
 
     /// `batch` as `reader` gets it, with a guard to drop once the reader is
     /// past it: counting as dropped what the reader missed since its
-    /// previous batch, and spanning the time that covers. `None` if the
+    /// previous batch, and saying how long a time that covers. `None` if the
     /// reader is still working through its previous batch: then it misses
     /// this one.
     pub fn batch_for(
@@ -520,7 +520,7 @@ impl ApiTrace {
         // they're traced.
         let mut batch = batch.clone();
         batch.dropped += missed.records;
-        batch.window_us += missed.window_us;
+        batch.missed_us += missed.missed_us;
         let delivery = PendingDelivery {
             inner: self.inner.clone(),
             reader,
@@ -651,6 +651,8 @@ impl ApiTrace {
             records: records.into(),
             events,
             redacted: self.redacts(),
+            // Each reader's own: see `batch_for`.
+            missed_us: 0,
         })
     }
 
@@ -1259,8 +1261,9 @@ mod tests {
         assert_eq!(next.records.len(), 3);
         assert_eq!(next.dropped, 9, "its next batch says what it missed");
         assert_eq!(
-            next.window_us, 800,
-            "and spans the time it missed, so its batches leave no gap"
+            (next.missed_us, next.window_us),
+            (550, 250),
+            "and how long it missed, apart from its own time: no gap"
         );
     }
 
@@ -1271,7 +1274,10 @@ mod tests {
         trace.set_subscribed(reader, true);
         trace.miss(reader, &batch(6, 1, 250));
         let (next, _) = trace.batch_for(reader, &batch(1, 0, 250)).unwrap();
-        assert_eq!((next.dropped, next.window_us), (7, 500));
+        assert_eq!(
+            (next.dropped, next.missed_us, next.window_us),
+            (7, 250, 250)
+        );
         assert!(
             trace.batch_for((5, None), &batch(1, 0, 250)).is_none(),
             "not a reader"
@@ -1292,7 +1298,10 @@ mod tests {
         );
         drop(old_delivery);
         let (next, _) = trace.batch_for(reader, &batch(1, 0, 250)).unwrap();
-        assert_eq!((next.dropped, next.window_us), (2, 500));
+        assert_eq!(
+            (next.dropped, next.missed_us, next.window_us),
+            (2, 250, 250)
+        );
     }
 
     #[test]

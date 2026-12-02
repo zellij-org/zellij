@@ -553,12 +553,7 @@ pub fn plugins(
     let workers: u32 = plugins.iter().map(|plugin| plugin.workers).sum();
     let limit = plugins
         .first()
-        .map(|plugin| {
-            format!(
-                " · limit {} per instance or worker",
-                memory_bytes(plugin.limit)
-            )
-        })
+        .map(|plugin| format!(" · limit {} per wasm memory", memory_bytes(plugin.limit)))
         .unwrap_or_default();
     let mut executor =
         Text::from(format!("Executor: {}", view.executor)).color_substring(2, "Executor");
@@ -928,8 +923,10 @@ const BUSY_ALARM_PERCENT: f64 = 10.0;
 pub struct SummaryView<'a> {
     /// Busiest first.
     pub rows: &'a [SummaryRow],
-    /// How much time the rates cover.
+    /// How much time the rates cover: the time seen.
     pub window_secs: f64,
+    /// Time in the window DevTools missed batches for.
+    pub missed_secs: f64,
 }
 
 /// The Plugins tab's Summary view: each plugin's load from the API trace.
@@ -943,6 +940,13 @@ pub fn plugin_summary(
 ) {
     let headline = if view.rows.is_empty() {
         "Waiting for plugin activity… (DevTools' own isn't counted)".to_string()
+    } else if view.missed_secs >= 0.5 {
+        format!(
+            "{} plugins active over the last {:.0} s · DevTools missed {:.0} s of it, rates are over the rest",
+            view.rows.len(),
+            view.window_secs + view.missed_secs,
+            view.missed_secs
+        )
     } else {
         format!(
             "{} plugins active over the last {:.0} s",

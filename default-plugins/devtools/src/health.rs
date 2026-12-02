@@ -204,7 +204,7 @@ fn plugin_memory(report: &DiagnosticsReport, own_plugin: Option<u32>) -> Check {
     check.detail("Fullest", fullest_three.join(", ")).detail(
         "Limit",
         format!(
-            "{} per instance or worker: a plugin that grows past it traps",
+            "{} per wasm memory: a plugin whose memory grows past it traps",
             bytes(fullest.limit)
         ),
     )

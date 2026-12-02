@@ -46,6 +46,9 @@ pub struct ApiTraceBatch {
     /// Made while redact_diagnostics was on.
     #[prost(bool, tag="5")]
     pub redacted: bool,
+    /// The time just before window_us that this reader missed batches for.
+    #[prost(uint64, tag="6")]
+    pub missed_us: u64,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

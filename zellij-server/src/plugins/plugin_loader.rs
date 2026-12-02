@@ -537,7 +537,9 @@ impl<'a> PluginLoader<'a> {
     }
 }
 
-/// The most linear memory one plugin instance or worker can grow to.
+/// The most one wasm linear memory can grow to. A store, a plugin instance
+/// or worker, can have several (`memories`), each held to it; a plugin built
+/// with Rust has one.
 pub const LINEAR_MEMORY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 
 fn create_optimized_store_limits() -> StoreLimits {
