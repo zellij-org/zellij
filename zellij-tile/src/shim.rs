@@ -1175,9 +1175,17 @@ pub fn unregister_settings_entry() {
 /// # Permissions Required
 /// * `ReadDiagnostics`
 pub fn request_diagnostics(sections: &[zellij_utils::diagnostics::DiagnosticsSection]) {
-    run_plugin_command(PluginCommand::RequestDiagnostics(
-        zellij_utils::diagnostics::DiagnosticsRequest::new(sections),
-    ));
+    request_diagnostics_with(zellij_utils::diagnostics::DiagnosticsRequest::new(sections));
+}
+
+/// [`request_diagnostics`], with the request's options: such as a cap on
+/// each plugin's error rows, for a reader that needs only the latest. A
+/// report with every plugin's whole log can be large.
+///
+/// # Permissions Required
+/// * `ReadDiagnostics`
+pub fn request_diagnostics_with(request: zellij_utils::diagnostics::DiagnosticsRequest) {
+    run_plugin_command(PluginCommand::RequestDiagnostics(request));
 }
 
 pub fn hide_self() {

@@ -494,6 +494,8 @@ impl ApiTrace {
     pub fn set_active(&self, active: bool) -> bool {
         let was_active = self.inner.active.swap(active, Ordering::Relaxed);
         if was_active != active {
+            // A flush asked for before is moot: on again, the next is asked.
+            self.inner.flush_requested.store(false, Ordering::Relaxed);
             if let Ok(mut buffer) = self.inner.buffer.lock() {
                 *buffer = Buffer {
                     window_started: active.then(Instant::now),
@@ -742,6 +744,11 @@ impl ApiTrace {
                 tokio::time::sleep(FLUSH_EVERY).await;
                 if !trace.is_active() {
                     break;
+                }
+                // One flush asked for at a time, as `record` asks for them:
+                // a plugin thread that's busy gets no queue of them.
+                if trace.inner.flush_requested.swap(true, Ordering::Relaxed) {
+                    continue;
                 }
                 if senders
                     .send_to_plugin(PluginInstruction::FlushApiTrace)
@@ -1220,6 +1227,61 @@ mod tests {
             Some("echo  [2J"),
             "no terminal escapes"
         );
+    }
+
+    #[test]
+    fn the_flush_timer_asks_for_one_flush_at_a_time() {
+        use zellij_utils::channels::{self, SenderWithContext};
+        let (to_plugin, plugin_receiver) = channels::unbounded();
+        let senders = ThreadSenders {
+            to_plugin: Some(SenderWithContext::new(to_plugin)),
+            should_silently_fail: true,
+            ..Default::default()
+        };
+        let flushes = || {
+            plugin_receiver
+                .try_iter()
+                .filter(|(instruction, _)| matches!(instruction, PluginInstruction::FlushApiTrace))
+                .count()
+        };
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        trace.start_flusher(senders);
+        // Nobody takes the flush asked for, as a plugin thread stuck: the
+        // timer asks no more.
+        std::thread::sleep(FLUSH_EVERY * 6);
+        assert_eq!(flushes(), 1, "one asked, the rest held back");
+        // Taken, the next can be asked.
+        let _ = trace.take_batch(&BTreeSet::new());
+        std::thread::sleep(FLUSH_EVERY * 3);
+        assert_eq!(flushes(), 1);
+        trace.set_active(false);
+    }
+
+    #[test]
+    fn a_flush_asked_for_before_the_trace_went_off_holds_nothing_back() {
+        // Asked for, then the trace went off before anyone took it: on
+        // again, flushes come.
+        use zellij_utils::channels::{self, SenderWithContext};
+        let (to_plugin, plugin_receiver) = channels::unbounded();
+        let senders = ThreadSenders {
+            to_plugin: Some(SenderWithContext::new(to_plugin)),
+            should_silently_fail: true,
+            ..Default::default()
+        };
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        trace.inner.flush_requested.store(true, Ordering::Relaxed);
+        trace.set_active(false);
+        trace.set_active(true);
+        trace.start_flusher(senders);
+        std::thread::sleep(FLUSH_EVERY * 4);
+        let flushes = plugin_receiver
+            .try_iter()
+            .filter(|(instruction, _)| matches!(instruction, PluginInstruction::FlushApiTrace))
+            .count();
+        trace.set_active(false);
+        assert!(flushes >= 1);
     }
 
     #[test]

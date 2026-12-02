@@ -21471,6 +21471,19 @@ pub fn a_request_for_only_unknown_diagnostics_sections_is_answered_with_what_was
 }
 
 #[test]
+pub fn a_cap_on_error_rows_reaches_the_plugin_thread_that_fills_them_in() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) = diagnostics_forwarded_for(
+        DiagnosticsRequest::new(&[DiagnosticsSection::PluginErrors])
+            .with_error_records_per_plugin(1),
+    );
+    assert_eq!(report.error_records_per_plugin, Some(1));
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::PluginErrors]));
+    assert_eq!(report.error_records_per_plugin, None, "no cap asked");
+}
+
+#[test]
 pub fn a_diagnostics_request_reaches_the_plugin_thread_with_every_pane() {
     use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
     let (report, _) = diagnostics_forwarded_for(DiagnosticsRequest::new(&[

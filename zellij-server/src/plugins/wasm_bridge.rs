@@ -1403,9 +1403,18 @@ impl WasmBridge {
         }
         let identities = self.diagnostics_identities(listed, redact);
         if wants_errors {
+            let cap = report.error_records_per_plugin;
             report.plugin_errors = self
                 .plugin_errors
                 .logs(redact)
+                .map(|(plugin_id, total, mut records)| {
+                    // The latest ones, as the request asked.
+                    if let Some(cap) = cap {
+                        let older = records.len().saturating_sub(cap as usize);
+                        records.drain(..older);
+                    }
+                    (plugin_id, total, records)
+                })
                 .map(|(plugin_id, total, records)| PluginErrorLog {
                     plugin_id,
                     location: identities

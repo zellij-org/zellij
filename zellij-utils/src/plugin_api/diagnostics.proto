@@ -31,6 +31,8 @@ enum ClientKind {
 message DiagnosticsRequest {
   // Empty means every section.
   repeated DiagnosticsSection sections = 1;
+  // At most this many of each plugin's latest error rows; unset for all.
+  optional uint32 error_records_per_plugin = 2;
 }
 
 message DiagnosticsReport {
@@ -47,6 +49,8 @@ message DiagnosticsReport {
   // Made while redact_diagnostics was on. Unknown, as from a server that
   // doesn't say, it reads as on.
   optional bool redacted = 10;
+  // The request's cap on each plugin's error rows, if it had one.
+  optional uint32 error_records_per_plugin = 11;
 }
 
 // Prefixed: enum values share the package's scope with PluginErrorKind's.

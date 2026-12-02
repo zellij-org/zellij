@@ -60,7 +60,8 @@ pub(crate) fn as_text(report: &DiagnosticsReport) -> Vec<String> {
             DiagnosticsSection::Queues => queues(report, &mut lines),
             DiagnosticsSection::Clients => clients(report, &mut lines),
             DiagnosticsSection::PluginErrors => plugin_errors(report, &mut lines),
-            DiagnosticsSection::Unknown(_) => {},
+            // Unknown, or a section added later and not drawn here yet.
+            _ => {},
         }
     }
     lines
@@ -342,6 +343,7 @@ fn error_kind_name(kind: PluginErrorKind) -> String {
         PluginErrorKind::Crashed => "crashed".to_string(),
         PluginErrorKind::LoadFailed => "load failed".to_string(),
         PluginErrorKind::Unknown(number) => format!("kind {number}"),
+        _ => "other".to_string(),
     }
 }
 
@@ -410,6 +412,7 @@ fn kind_name(kind: ClientKind) -> String {
         ClientKind::Watcher => "watcher".to_string(),
         ClientKind::Cli => "cli".to_string(),
         ClientKind::Unknown(number) => format!("kind {number}"),
+        _ => "other".to_string(),
     }
 }
 

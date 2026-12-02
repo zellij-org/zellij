@@ -63,6 +63,7 @@ impl From<ProtobufDiagnosticsRequest> for DiagnosticsRequest {
         // Unknown sections are kept: the server skips them but reports them.
         DiagnosticsRequest {
             sections: decode_sections(request.sections),
+            error_records_per_plugin: request.error_records_per_plugin,
         }
     }
 }
@@ -71,6 +72,7 @@ impl From<DiagnosticsRequest> for ProtobufDiagnosticsRequest {
     fn from(request: DiagnosticsRequest) -> Self {
         ProtobufDiagnosticsRequest {
             sections: encode_sections(request.sections),
+            error_records_per_plugin: request.error_records_per_plugin,
         }
     }
 }
@@ -102,6 +104,7 @@ impl TryFrom<ProtobufDiagnosticsReport> for DiagnosticsReport {
             clients: report.clients.into_iter().map(Into::into).collect(),
             plugin_errors: report.plugin_errors.into_iter().map(Into::into).collect(),
             redacted: report.redacted.unwrap_or(true),
+            error_records_per_plugin: report.error_records_per_plugin,
         })
     }
 }
@@ -123,6 +126,7 @@ impl From<DiagnosticsReport> for ProtobufDiagnosticsReport {
             clients: report.clients.into_iter().map(Into::into).collect(),
             plugin_errors: report.plugin_errors.into_iter().map(Into::into).collect(),
             redacted: Some(report.redacted),
+            error_records_per_plugin: report.error_records_per_plugin,
         }
     }
 }
@@ -688,6 +692,7 @@ mod tests {
                 ],
             }],
             redacted: true,
+            error_records_per_plugin: Some(64),
         }
     }
 
@@ -709,12 +714,17 @@ mod tests {
         let bytes = ProtobufDiagnosticsRequest::from(request.clone()).encode_to_vec();
         let decoded = ProtobufDiagnosticsRequest::decode(bytes.as_slice()).unwrap();
         assert_eq!(DiagnosticsRequest::from(decoded), request);
+        let request = request.with_error_records_per_plugin(1);
+        let bytes = ProtobufDiagnosticsRequest::from(request.clone()).encode_to_vec();
+        let decoded = ProtobufDiagnosticsRequest::decode(bytes.as_slice()).unwrap();
+        assert_eq!(DiagnosticsRequest::from(decoded), request);
     }
 
     #[test]
     fn a_server_keeps_unknown_requested_sections_to_report_them() {
         let request = ProtobufDiagnosticsRequest {
             sections: vec![ProtobufDiagnosticsSection::Panes as i32, FUTURE_SECTION],
+            error_records_per_plugin: None,
         };
         let request = DiagnosticsRequest::from(request);
         assert_eq!(request.resolved_sections(), vec![DiagnosticsSection::Panes]);

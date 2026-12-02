@@ -4964,6 +4964,9 @@ impl Grid {
     pub fn is_alternate_mode_active(&self) -> bool {
         self.alternate_screen_state.is_some()
     }
+    /// Walks every line of history to count its cells: linear in the
+    /// scrollback, paid only when a diagnostics report asks for panes or
+    /// memory. See `DiagnosticsSection::Panes` for what that costs.
     pub fn diagnostics(&self) -> GridDiagnostics {
         // The alternate screen keeps the primary screen's history aside and
         // has none of its own.

@@ -132,6 +132,7 @@ pub fn error_kind_name(kind: PluginErrorKind) -> String {
         PluginErrorKind::Crashed => "crashed".to_string(),
         PluginErrorKind::LoadFailed => "load failed".to_string(),
         PluginErrorKind::Unknown(number) => format!("kind {number}"),
+        _ => "other".to_string(),
     }
 }
 
@@ -339,6 +340,7 @@ pub fn outcome_name(outcome: ApiCommandOutcome) -> String {
         ApiCommandOutcome::Forbidden => "forbidden".to_string(),
         ApiCommandOutcome::Undecodable => "unreadable".to_string(),
         ApiCommandOutcome::Unknown(number) => format!("outcome {number}"),
+        _ => "other".to_string(),
     }
 }
 

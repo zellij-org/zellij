@@ -12292,6 +12292,8 @@ pub(crate) fn screen_thread_main(
                 let mut report = DiagnosticsReport {
                     sections: request.resolved_sections(),
                     unsupported_sections: request.unsupported_sections(),
+                    // The plugin thread fills in the errors, and keeps to it.
+                    error_records_per_plugin: request.error_records_per_plugin,
                     ..Default::default()
                 };
                 // One walk over every pane's scrollback serves both sections.

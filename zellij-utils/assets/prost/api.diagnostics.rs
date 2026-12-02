@@ -5,6 +5,9 @@ pub struct DiagnosticsRequest {
     /// Empty means every section.
     #[prost(enumeration="DiagnosticsSection", repeated, tag="1")]
     pub sections: ::prost::alloc::vec::Vec<i32>,
+    /// At most this many of each plugin's latest error rows; unset for all.
+    #[prost(uint32, optional, tag="2")]
+    pub error_records_per_plugin: ::core::option::Option<u32>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -32,6 +35,9 @@ pub struct DiagnosticsReport {
     /// doesn't say, it reads as on.
     #[prost(bool, optional, tag="10")]
     pub redacted: ::core::option::Option<bool>,
+    /// The request's cap on each plugin's error rows, if it had one.
+    #[prost(uint32, optional, tag="11")]
+    pub error_records_per_plugin: ::core::option::Option<u32>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

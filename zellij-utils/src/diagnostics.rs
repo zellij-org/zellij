@@ -70,10 +70,19 @@ use serde::{Deserialize, Serialize};
 /// A part of the diagnostics report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum DiagnosticsSection {
     /// Per-pane grid and scrollback state.
+    ///
+    /// Filling it in, or `Memory`, walks every line of every pane's
+    /// scrollback on the screen thread, which also handles input and
+    /// rendering: about 4 ms for 40 panes of 100,000 lines each, measured
+    /// in a release build, and well under a millisecond at the default
+    /// `scroll_buffer_size`. It's paid each time a report asks for either,
+    /// so poll them at an interval, not on every event.
     Panes,
-    /// Memory held by the server: process total and shared stores.
+    /// Memory held by the server: process total and shared stores. Its
+    /// scrollback total costs as `Panes` does.
     Memory,
     /// Running plugins: linear memory, workers, and the executor threads
     /// they run on.
@@ -134,13 +143,25 @@ impl DiagnosticsSection {
 pub struct DiagnosticsRequest {
     /// The sections to fill in. Empty means all of them.
     pub sections: Vec<DiagnosticsSection>,
+    /// At most this many of each plugin's latest error rows, for a reader
+    /// that needs only the latest, or counts: each log's `total` still
+    /// counts every error. `None` for all a log holds.
+    #[serde(default)]
+    pub error_records_per_plugin: Option<u32>,
 }
 
 impl DiagnosticsRequest {
     pub fn new(sections: &[DiagnosticsSection]) -> Self {
         DiagnosticsRequest {
             sections: sections.to_vec(),
+            error_records_per_plugin: None,
         }
+    }
+
+    /// The same request, for at most `rows` of each plugin's latest errors.
+    pub fn with_error_records_per_plugin(mut self, rows: u32) -> Self {
+        self.error_records_per_plugin = Some(rows);
+        self
     }
 
     pub fn includes(&self, section: DiagnosticsSection) -> bool {
@@ -196,6 +217,10 @@ pub struct DiagnosticsReport {
     pub clients: Vec<ClientDiagnostics>,
     /// Plugins that have had errors since they loaded, ordered by plugin id.
     pub plugin_errors: Vec<PluginErrorLog>,
+    /// The request's cap on each plugin's error rows, if it had one: rows
+    /// past it were left out, though each log's `total` counts them.
+    #[serde(default)]
+    pub error_records_per_plugin: Option<u32>,
     /// Made while `redact_diagnostics` was on: see the module's docs for
     /// what that leaves out. A report that doesn't say, such as one saved
     /// before the field, reads as redacted.
@@ -311,6 +336,7 @@ pub struct ApiTraceRecord {
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ApiCommandOutcome {
     #[default]
     Ok,
@@ -325,6 +351,7 @@ pub enum ApiCommandOutcome {
 /// What went wrong.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PluginErrorKind {
     /// The command ran and failed.
     #[default]
@@ -452,6 +479,7 @@ pub struct PluginDiagnostics {
 /// What a client is, pieced together from how it connected.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ClientKind {
     /// A terminal running `zellij attach`.
     #[default]

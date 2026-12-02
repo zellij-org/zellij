@@ -118,6 +118,7 @@ pub fn kind_name(kind: ClientKind) -> String {
         ClientKind::Watcher => "watcher".to_string(),
         ClientKind::Cli => "cli".to_string(),
         ClientKind::Unknown(n) => format!("kind {n}"),
+        _ => "other".to_string(),
     }
 }
 

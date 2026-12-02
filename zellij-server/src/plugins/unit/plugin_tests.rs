@@ -10763,6 +10763,22 @@ fn load_failure_log_of(
     folder: &std::path::Path,
     run_plugin: RunPluginOrAlias,
 ) -> zellij_utils::diagnostics::PluginErrorLog {
+    let report = load_failure_report_of(folder, run_plugin, None);
+    report
+        .plugin_errors
+        .first()
+        .cloned()
+        .unwrap_or_else(|| panic!("no error log: {:?}", report.plugin_errors))
+}
+
+/// Loads `run_plugin`, which fails, and returns a report of the error logs
+/// once its failure is in, with at most `error_records_per_plugin` rows of
+/// each.
+fn load_failure_report_of(
+    folder: &std::path::Path,
+    run_plugin: RunPluginOrAlias,
+    error_records_per_plugin: Option<u32>,
+) -> zellij_utils::diagnostics::DiagnosticsReport {
     use crate::diagnostics::DiagnosticsReplyTo;
     use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
     let (plugin_thread_sender, _screen_receiver, teardown) =
@@ -10793,6 +10809,7 @@ fn load_failure_log_of(
         let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
             DiagnosticsReport {
                 sections: vec![DiagnosticsSection::PluginErrors],
+                error_records_per_plugin,
                 ..Default::default()
             },
             DiagnosticsReplyTo::Channel(sender),
@@ -10807,10 +10824,23 @@ fn load_failure_log_of(
     };
     teardown();
     report
-        .plugin_errors
-        .first()
-        .cloned()
-        .unwrap_or_else(|| panic!("no error log: {:?}", report.plugin_errors))
+}
+
+#[test]
+#[ignore]
+pub fn a_report_keeps_to_the_error_rows_its_request_asked_for() {
+    use zellij_utils::input::layout::PluginAlias;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let report = load_failure_report_of(
+        temp_folder.path(),
+        RunPluginOrAlias::Alias(PluginAlias::new("no-such-alias", &None, None)),
+        Some(0),
+    );
+    let log = report.plugin_errors.first().expect("the failure's log");
+    assert!(log.records.is_empty(), "{log:?}");
+    assert_eq!(log.total, 1, "the total counts every error: {log:?}");
+    assert_eq!(report.error_records_per_plugin, Some(0));
 }
 
 /// The number right after `label` in `text`, as the fixture prints a report.

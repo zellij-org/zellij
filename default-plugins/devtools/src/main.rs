@@ -722,7 +722,14 @@ impl DevTools {
     /// when switching tabs, so a tab never waits a full period.
     fn poll_diagnostics(&self) {
         if self.permission == Some(PermissionStatus::Granted) {
-            request_diagnostics(sections_for(self.tab));
+            let request = DiagnosticsRequest::new(sections_for(self.tab));
+            // The Overview needs only each plugin's latest error, and the
+            // counts: whole logs are for the Errors view.
+            let request = match self.tab {
+                Tab::Overview => request.with_error_records_per_plugin(1),
+                _ => request,
+            };
+            request_diagnostics_with(request);
         }
     }
 
