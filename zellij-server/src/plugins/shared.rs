@@ -5,9 +5,8 @@ use crate::plugins::plugin_loader::PluginLoader;
 use crate::plugins::plugin_map::{PluginMap, RunningPlugin, SharedSlot, Subscriptions};
 use crate::plugins::plugin_worker::MessageToWorker;
 use crate::plugins::wasm_bridge::{
-    check_event_permission, handle_plugin_crash, handle_plugin_loading_failure,
-    handle_plugin_successful_loading, subscription_event_type, LoadingContext, PluginCache,
-    PluginRenderAsset,
+    check_event_permission, handle_plugin_loading_failure, handle_plugin_successful_loading,
+    show_plugin_crash, subscription_event_type, LoadingContext, PluginCache, PluginRenderAsset,
 };
 use crate::plugins::zellij_exports::{wasi_read_bytes, wasi_read_string, wasi_write_object};
 use crate::plugins::PluginInstruction;
@@ -258,17 +257,19 @@ fn render_from_return_value(running_plugin: &RunningPlugin, value: i32) -> Rende
     }
 }
 
+/// `None` when the plugin can't read the event, such as an action with no
+/// plugin form: it never got it.
 pub fn call_update(
     running_plugin: &mut RunningPlugin,
     event: &Event,
     keybinds: Option<&KeybindsVec>,
     context: EventContext,
-) -> Result<RenderResponse> {
+) -> Result<Option<RenderResponse>> {
     let protobuf_context: ProtobufEventContext = context.into();
     let Some(protobuf_event) = super::wasm_bridge::event_for_plugin(event.clone(), keybinds)
         .map_err(|e| anyhow!("Failed to convert to protobuf: {:?}", e))?
     else {
-        return Ok(RenderResponse::Nothing);
+        return Ok(None);
     };
     wasi_write_object(
         running_plugin.store.data(),
@@ -278,7 +279,7 @@ pub fn call_update(
     set_call_context(running_plugin, context.slot_id, context.client_id, false);
     let result = call_returning_i32(running_plugin, "shared_update");
     clear_call_context(running_plugin);
-    Ok(render_from_return_value(running_plugin, result?))
+    Ok(Some(render_from_return_value(running_plugin, result?)))
 }
 
 pub fn call_pipe(
@@ -390,17 +391,32 @@ fn report_instance_error(
     running_plugin: &RunningPlugin,
     error: anyhow::Error,
 ) {
-    let _ = senders.send_to_plugin(PluginInstruction::UnregisterSettingsEntry(
-        running_plugin.store.data().plugin_id,
-    ));
-    report_error(senders, pane_slot_ids(running_plugin), error);
+    let instance_id = running_plugin.store.data().plugin_id;
+    let _ = senders.send_to_plugin(PluginInstruction::UnregisterSettingsEntry(instance_id));
+    report_crash(senders, instance_id, pane_slot_ids(running_plugin), error);
 }
 
-fn report_error(senders: &ThreadSenders, pane_slots: Vec<PluginId>, error: anyhow::Error) {
+/// A crash, recorded once under `recorded_as` however many panes show it,
+/// and shown in each of `pane_slots`: an instance with only background
+/// slots has none, and its crash is still recorded.
+fn report_crash(
+    senders: &ThreadSenders,
+    recorded_as: PluginId,
+    pane_slots: Vec<PluginId>,
+    error: anyhow::Error,
+) {
     log::error!("{:?}", error);
     let message = format!("{:?}", error).replace("\n", "\n\r");
+    super::error_log::report(
+        senders,
+        recorded_as,
+        zellij_utils::diagnostics::PluginErrorKind::Crashed,
+        None,
+        None,
+        super::error_log::crash_message(&message),
+    );
     for slot_id in pane_slots {
-        handle_plugin_crash(slot_id, message.clone(), senders.clone());
+        show_plugin_crash(slot_id, message.clone(), senders);
     }
 }
 
@@ -516,7 +532,9 @@ pub fn apply_events_job(
         super::wasm_bridge::redact_event_for_plugin(running_plugin.store.data(), &mut event);
         let update_started = counter.is_some().then(std::time::Instant::now);
         match call_update(&mut running_plugin, &event, keybinds.as_deref(), context) {
-            Ok(requested) => {
+            // Neither counted nor rendered: the plugin never got it.
+            Ok(None) => {},
+            Ok(Some(requested)) => {
                 if let (Some(counter), Some(started)) = (&counter, update_started) {
                     counter.record_event(instance_id, event_type, started.elapsed());
                 }
@@ -621,7 +639,7 @@ pub fn add_slot_job(
         Err(e) => {
             let _ =
                 senders.send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(slot_id));
-            report_error(&senders, vec![slot_id], e);
+            report_crash(&senders, slot_id, vec![slot_id], e);
         },
     }
 }
@@ -926,6 +944,38 @@ mod tests {
     fn legacy_module_is_not_shared() {
         let bytes = module_with_exports(&["load", "update", "render"]);
         assert!(!wasm_module_exports_function(&bytes, SHARED_MARKER_EXPORT));
+    }
+
+    #[test]
+    fn a_crash_is_recorded_once_however_many_panes_show_it() {
+        use zellij_utils::channels::{self, SenderWithContext};
+        for pane_slots in [vec![], vec![4], vec![4, 5, 6]] {
+            let (to_plugin, plugin_receiver) = channels::unbounded();
+            let (to_screen, screen_receiver) = channels::unbounded();
+            let senders = ThreadSenders {
+                to_plugin: Some(SenderWithContext::new(to_plugin)),
+                to_screen: Some(SenderWithContext::new(to_screen)),
+                should_silently_fail: true,
+                ..Default::default()
+            };
+            report_crash(&senders, 3, pane_slots.clone(), anyhow!("wasm trap"));
+            let recorded: Vec<PluginId> = plugin_receiver
+                .try_iter()
+                .filter_map(|(instruction, _)| match instruction {
+                    PluginInstruction::RecordPluginError(plugin_id, _) => Some(plugin_id),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(recorded, vec![3], "panes: {pane_slots:?}");
+            let shown: Vec<PluginId> = screen_receiver
+                .try_iter()
+                .filter_map(|(instruction, _)| match instruction {
+                    ScreenInstruction::UpdatePluginLoadingStage(plugin_id, _) => Some(plugin_id),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(shown, pane_slots);
+        }
     }
 
     #[test]

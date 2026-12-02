@@ -9813,6 +9813,26 @@ pub fn plugins_hear_only_of_the_actions_they_can_read() {
 }
 
 #[test]
+pub fn plugins_still_loading_keep_only_events_they_can_get() {
+    use super::wasm_bridge::kept_for_replay;
+    use zellij_utils::input::actions::Action;
+    let action = |action| Event::UserAction(action, 1, None, None);
+    assert!(kept_for_replay(&action(Action::Detach)));
+    assert!(kept_for_replay(&Event::TabUpdate(vec![])));
+    assert!(
+        !kept_for_replay(&action(Action::DumpDiagnostics {
+            sections: vec![],
+            output_json: false,
+        })),
+        "it would be skipped when replayed"
+    );
+    assert!(
+        !kept_for_replay(&Event::PluginApiTrace(Default::default())),
+        "the trace is live"
+    );
+}
+
+#[test]
 #[ignore]
 pub fn a_trace_subscriber_without_the_permission_is_still_traced() {
     // Plugin 1 subscribes to the trace as well, but is denied ReadDiagnostics:

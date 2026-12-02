@@ -1144,11 +1144,10 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::RecordPluginError(plugin_id, report) => {
-                wasm_bridge.record_plugin_errors(plugin_id, vec![report], 0);
+                wasm_bridge.record_plugin_errors(plugin_id, report.into());
             },
             PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
-                let (records, lost) = reports.take();
-                wasm_bridge.record_plugin_errors(plugin_id, records, lost);
+                wasm_bridge.record_plugin_errors(plugin_id, reports.take());
             },
             PluginInstruction::ApiTraceSubscriptionsChanged => {
                 wasm_bridge.refresh_api_trace();

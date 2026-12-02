@@ -1212,11 +1212,12 @@ impl WasmBridge {
                                     senders.clone(),
                                     &plugin_subs,
                                 ) {
-                                    Ok(()) => {
+                                    Ok(true) => {
                                         let _ = senders.send_to_screen(
                                             ScreenInstruction::PluginBytes(plugin_render_assets),
                                         );
                                     },
+                                    Ok(false) => {},
                                     Err(e) => {
                                         log::error!("{:?}", e);
 
@@ -1241,9 +1242,10 @@ impl WasmBridge {
         // loop once more to update the cached events for the pending plugins (probably currently
         // being loaded, we'll send them these events when they load)
         for (pid, cid, event) in updates.drain(..) {
-            // The trace is live: a plugin that wasn't running misses its
-            // batches rather than getting them all replayed.
-            if matches!(event, Event::PluginApiTrace(..)) {
+            if self.cached_events_for_pending_plugins.is_empty() {
+                break;
+            }
+            if !kept_for_replay(&event) {
                 continue;
             }
             for (plugin_id, cached_events) in self.cached_events_for_pending_plugins.iter_mut() {
@@ -1450,8 +1452,7 @@ impl WasmBridge {
     pub fn record_plugin_errors(
         &mut self,
         plugin_id: PluginId,
-        reports: Vec<super::error_log::ErrorReport>,
-        lost: u64,
+        arrivals: super::error_log::Arrivals,
     ) {
         let plugin_id = self
             .shared_slot_owner
@@ -1473,10 +1474,7 @@ impl WasmBridge {
                 .iter()
                 .any(|(loading_plugin_id, _)| *loading_plugin_id == plugin_id);
         if is_loaded {
-            for report in reports {
-                self.plugin_errors.record(plugin_id, report);
-            }
-            self.plugin_errors.count_lost(plugin_id, lost);
+            self.plugin_errors.take(plugin_id, arrivals);
         }
     }
     /// Where a plugin that is still loading, or failed to, comes from, as
@@ -2275,13 +2273,14 @@ impl WasmBridge {
                                                     senders.clone(),
                                                     &subs,
                                                 ) {
-                                                    Ok(()) => {
+                                                    Ok(true) => {
                                                         let _ = senders.send_to_screen(
                                                             ScreenInstruction::PluginBytes(
                                                                 plugin_render_assets,
                                                             ),
                                                         );
                                                     },
+                                                    Ok(false) => {},
                                                     Err(e) => {
                                                         log::error!("{}", e);
                                                     },
@@ -3920,6 +3919,22 @@ pub(crate) fn event_for_plugin(
     }
 }
 
+/// Whether a plugin still loading keeps `event`, to get it once loaded. Not
+/// the trace: it's live, so a plugin that wasn't running misses its batches
+/// rather than getting them all replayed. Not an action no plugin can read:
+/// it would only be skipped then. Telling takes converting the action, paid
+/// only while plugins load.
+pub(crate) fn kept_for_replay(event: &Event) -> bool {
+    match event {
+        Event::PluginApiTrace(..) => false,
+        Event::UserAction(..) => !matches!(event_for_plugin(event.clone(), None), Ok(None)),
+        _ => true,
+    }
+}
+
+/// Returns whether the plugin got the event: not when it can't read it,
+/// such as an action with no plugin form, or lacks the permission it
+/// needs. Then there's nothing for the screen.
 pub fn apply_event_to_plugin(
     plugin_id: PluginId,
     client_id: ClientId,
@@ -3928,8 +3943,9 @@ pub fn apply_event_to_plugin(
     plugin_render_assets: &mut Vec<PluginRenderAsset>,
     senders: ThreadSenders,
     plugin_subscriptions: &HashSet<EventType>,
-) -> Result<()> {
+) -> Result<bool> {
     let instance = running_plugin.instance.clone();
+    let mut delivered = false;
 
     let err_context = || format!("Failed to apply event to plugin {plugin_id}");
     // While the API trace runs, it tallies the events each plugin receives
@@ -3958,14 +3974,14 @@ pub fn apply_event_to_plugin(
             let is_permission_request_result = matches!(event, Event::PermissionRequestResult(..));
             let protobuf_event = match event_for_plugin(event, keybinds.as_deref()) {
                 Ok(Some(protobuf_event)) => Ok(protobuf_event),
-                Ok(None) => return Ok(()),
+                Ok(None) => return Ok(false),
                 Err(error) => Err(error),
             };
             let protobuf_event = match protobuf_event {
                 Ok(protobuf_event) if running_plugin.built_against_0_45 => {
                     match released_contract::event_for_0_45_plugin(protobuf_event) {
                         Some(protobuf_event) => Ok(protobuf_event),
-                        None => return Ok(()),
+                        None => return Ok(false),
                     }
                 },
                 other => other,
@@ -3981,6 +3997,7 @@ pub fn apply_event_to_plugin(
                     let should_render = update
                         .call(&mut running_plugin.store, ())
                         .with_context(err_context)?;
+                    delivered = true;
                     if let (Some(counter), Some(started)) = (&counter, update_started) {
                         counter.record_event(plugin_id, event_type, started.elapsed());
                     }
@@ -4053,7 +4070,7 @@ pub fn apply_event_to_plugin(
             );
         },
     }
-    Ok(())
+    Ok(delivered)
 }
 
 /// A crash, from the error the plugin's call ended in: recorded in its

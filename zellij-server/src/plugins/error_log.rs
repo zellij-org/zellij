@@ -6,11 +6,11 @@
 //! thread that hit the error sends it to the plugin thread, which owns the
 //! logs.
 //!
-//! An error's message comes in two forms, and the plugin thread keeps one as
-//! the error arrives: while `redact_diagnostics` is on, as it is by default,
-//! the redacted one, built from Zellij's own words and holding nothing the
-//! plugin passed in; otherwise the full one. Zellij's log always gets the
-//! full one.
+//! An error's message comes in two forms: the redacted one, built from
+//! Zellij's own words and holding nothing the plugin passed in, and the full
+//! one. Each form keeps its own history of a plugin's latest errors, and a
+//! report shows the one `redact_diagnostics` asks for when it's made.
+//! Zellij's log always gets the full one.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -44,14 +44,111 @@ const MESSAGE_READ_CHARS: usize = 4 * MESSAGE_MAX_CHARS;
 /// too little on its own, such as `"{}: {:?}"`.
 const FORMAT_MIN_LETTERS: usize = 12;
 
+/// One form of a plugin's error history: its latest errors, oldest first,
+/// at most `PLUGIN_ERROR_LOG_SIZE`. Each form keeps its own, so errors that
+/// differ only in what redaction leaves out are one row in the redacted
+/// history as they arrive, and never push out its other errors.
+#[derive(Debug, Default)]
+struct History {
+    records: VecDeque<PluginErrorRecord>,
+}
+
+/// What a history did with an error.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Taken {
+    /// Errors it counts, repeats included: none for the trap a panic
+    /// caused, which is the same crash.
+    counted: u64,
+    /// Errors pushed out to make room, repeats included.
+    pushed_out: u64,
+}
+
+impl History {
+    /// Errors go in by time: the mailboxes of a plugin's instances for
+    /// different clients can reach the plugin thread out of order. The same
+    /// error as the one before it only bumps that one's count and time, so
+    /// a plugin retrying a denied command in a loop can't flush the log.
+    fn take(&mut self, record: PluginErrorRecord) -> Taken {
+        let at = self
+            .records
+            .iter()
+            .rposition(|earlier| earlier.unix_time_ms <= record.unix_time_ms)
+            .map_or(0, |index| index + 1);
+        let repeats = record.repeats.max(1);
+        let before = at
+            .checked_sub(1)
+            .and_then(|index| self.records.get_mut(index));
+        if let Some(before) = before {
+            if is_same_crash(before, &record) {
+                // Keep the first report: it has the panic's own message.
+                return Taken::default();
+            }
+            if before.repeats_as(&record) {
+                before.repeats = before.repeats.saturating_add(repeats);
+                before.unix_time_ms = record.unix_time_ms;
+                return Taken {
+                    counted: u64::from(repeats),
+                    pushed_out: 0,
+                };
+            }
+        }
+        self.records.insert(at, record);
+        let pushed_out = if self.records.len() > PLUGIN_ERROR_LOG_SIZE {
+            self.records
+                .pop_front()
+                .map_or(0, |oldest| u64::from(oldest.repeats.max(1)))
+        } else {
+            0
+        };
+        Taken {
+            counted: u64::from(repeats),
+            pushed_out,
+        }
+    }
+
+    fn take_all(&mut self) -> Vec<PluginErrorRecord> {
+        std::mem::take(&mut self.records).into()
+    }
+}
+
+/// One panic reaches us twice: see `SAME_CRASH_WINDOW_MS`.
+fn is_same_crash(before: &PluginErrorRecord, record: &PluginErrorRecord) -> bool {
+    before.kind == PluginErrorKind::Crashed
+        && record.kind == PluginErrorKind::Crashed
+        && record.unix_time_ms.saturating_sub(before.unix_time_ms) < SAME_CRASH_WINDOW_MS
+}
+
+/// Errors on their way to a plugin's log, in both forms.
+#[derive(Debug, Default)]
+pub struct Arrivals {
+    full: Vec<PluginErrorRecord>,
+    redacted: Vec<PluginErrorRecord>,
+    /// Errors pushed out before they got here, repeats included, as the
+    /// full form counts them.
+    lost: u64,
+}
+
+impl From<ErrorReport> for Arrivals {
+    fn from(report: ErrorReport) -> Self {
+        let (full, redacted) = report.into_records();
+        Arrivals {
+            full: vec![full],
+            redacted: vec![redacted],
+            lost: 0,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct Log {
+    /// Every error, repeats included, as the full history counts them.
     total: u64,
-    reports: VecDeque<ErrorReport>,
+    full: History,
+    redacted: History,
 }
 
 /// Every plugin's log, by plugin id (for a shared plugin, its instance id).
-/// It keeps both forms of each message, and a report picks one: so turning
+/// It keeps a history in each form, and a report picks one: so turning
 /// redaction back on before sharing a report covers the errors logged while
 /// it was off.
 #[derive(Debug, Default)]
@@ -60,56 +157,25 @@ pub struct PluginErrorLogs {
 }
 
 impl PluginErrorLogs {
-    /// Errors that never made it into the log: counted in its total.
-    pub fn count_lost(&mut self, plugin_id: PluginId, lost: u64) {
-        if lost > 0 {
-            self.logs.entry(plugin_id).or_default().total += lost;
+    /// Takes in what arrived for a plugin.
+    pub fn take(&mut self, plugin_id: PluginId, arrivals: Arrivals) {
+        if arrivals.full.is_empty() && arrivals.redacted.is_empty() && arrivals.lost == 0 {
+            return;
+        }
+        let log = self.logs.entry(plugin_id).or_default();
+        log.total += arrivals.lost;
+        for record in arrivals.full {
+            log.total += log.full.take(record).counted;
+        }
+        for record in arrivals.redacted {
+            log.redacted.take(record);
         }
     }
 
-    /// Errors go in by time: the mailboxes of a plugin's instances for
-    /// different clients can reach the plugin thread out of order. The same
-    /// error as the one before it only bumps that one's count and time, so a
-    /// plugin retrying a denied command in a loop can't flush the log.
-    pub fn record(&mut self, plugin_id: PluginId, report: ErrorReport) {
-        let log = self.logs.entry(plugin_id).or_default();
-        let at = log
-            .reports
-            .iter()
-            .rposition(|earlier| earlier.record.unix_time_ms <= report.record.unix_time_ms)
-            .map_or(0, |index| index + 1);
-        let before = at.checked_sub(1);
-        let same_crash = before
-            .and_then(|index| log.reports.get(index))
-            .is_some_and(|before| {
-                before.record.kind == PluginErrorKind::Crashed
-                    && report.record.kind == PluginErrorKind::Crashed
-                    && report
-                        .record
-                        .unix_time_ms
-                        .saturating_sub(before.record.unix_time_ms)
-                        < SAME_CRASH_WINDOW_MS
-            });
-        if same_crash {
-            // Keep the first report: it has the panic's own message.
-            return;
-        }
-        log.total += u64::from(report.record.repeats.max(1));
-        match before.and_then(|index| log.reports.get_mut(index)) {
-            Some(before) if before.repeats_as(&report) => {
-                before.record.repeats = before
-                    .record
-                    .repeats
-                    .saturating_add(report.record.repeats.max(1));
-                before.record.unix_time_ms = report.record.unix_time_ms;
-            },
-            _ => {
-                log.reports.insert(at, report);
-                if log.reports.len() > PLUGIN_ERROR_LOG_SIZE {
-                    log.reports.pop_front();
-                }
-            },
-        }
+    /// One error, as the tests give them.
+    #[cfg(test)]
+    fn record(&mut self, plugin_id: PluginId, report: ErrorReport) {
+        self.take(plugin_id, report.into());
     }
 
     pub fn forget(&mut self, plugin_id: PluginId) {
@@ -117,26 +183,18 @@ impl PluginErrorLogs {
     }
 
     /// `(plugin id, total, records oldest first)` for every plugin with
-    /// errors, by plugin id, with their messages in the form `redact` asks
-    /// for. Redacted, errors in a row that differ only in what it leaves out
-    /// are one record.
+    /// errors, by plugin id, from the history `redact` asks for.
     pub fn logs(
         &self,
         redact: bool,
     ) -> impl Iterator<Item = (PluginId, u64, Vec<PluginErrorRecord>)> + '_ {
         self.logs.iter().map(move |(plugin_id, log)| {
-            let mut records: Vec<PluginErrorRecord> = Vec::with_capacity(log.reports.len());
-            for report in &log.reports {
-                let record = report.clone().into_record(redact);
-                match records.last_mut() {
-                    Some(newest) if newest.repeats_as(&record) => {
-                        newest.repeats = newest.repeats.saturating_add(record.repeats.max(1));
-                        newest.unix_time_ms = record.unix_time_ms;
-                    },
-                    _ => records.push(record),
-                }
-            }
-            (*plugin_id, log.total, records)
+            let history = if redact { &log.redacted } else { &log.full };
+            (
+                *plugin_id,
+                log.total,
+                history.records.iter().cloned().collect(),
+            )
         })
     }
 }
@@ -177,25 +235,23 @@ impl Message {
 /// An error on its way to its plugin's log.
 #[derive(Debug, Clone)]
 pub struct ErrorReport {
-    /// Its message stays empty until the plugin thread picks a form.
+    /// Its message stays empty: each form's record takes its own.
     record: PluginErrorRecord,
     message: Message,
 }
 
 impl ErrorReport {
-    /// The record the log keeps: its message in the form `redact` asks for.
-    pub fn into_record(self, redact: bool) -> PluginErrorRecord {
-        PluginErrorRecord {
-            message: self.message.into_shown(redact),
+    /// Its record in each form: full, then redacted.
+    fn into_records(self) -> (PluginErrorRecord, PluginErrorRecord) {
+        let redacted = PluginErrorRecord {
+            message: self.message.redacted,
+            ..self.record.clone()
+        };
+        let full = PluginErrorRecord {
+            message: self.message.full,
             ..self.record
-        }
-    }
-
-    /// The same error again, in both forms. Errors that differ only in what
-    /// the redacted form leaves out are merged when a redacted report is
-    /// made.
-    fn repeats_as(&self, other: &ErrorReport) -> bool {
-        self.record.repeats_as(&other.record) && self.message == other.message
+        };
+        (full, redacted)
     }
 }
 
@@ -233,9 +289,10 @@ fn report_of(
 
 /// The errors one plugin instance's commands run into, on their way to the
 /// plugin thread. A plugin retrying a failing command in a loop would queue
-/// a message per try. Instead, errors gather here, the same one again only
-/// counted, and one message at a time asks the plugin thread to take them
-/// all: nothing is lost, and the queue holds at most one per instance.
+/// a message per try. Instead, errors gather here in both forms, the same
+/// one again only counted, and one message at a time asks the plugin thread
+/// to take them all: nothing is lost, and the queue holds at most one per
+/// instance.
 #[derive(Debug, Clone, Default)]
 pub struct ErrorReports {
     pending: Arc<Mutex<PendingErrors>>,
@@ -243,8 +300,9 @@ pub struct ErrorReports {
 
 #[derive(Debug, Default)]
 struct PendingErrors {
-    reports: VecDeque<ErrorReport>,
-    /// Errors pushed out of `reports` before the plugin thread took them,
+    full: History,
+    redacted: History,
+    /// Errors pushed out of `full` before the plugin thread took them,
     /// repeats included.
     lost: u64,
     /// A message asking the plugin thread to take them is on its way.
@@ -275,32 +333,25 @@ impl ErrorReports {
         let Ok(mut pending) = self.pending.lock() else {
             return false;
         };
-        match pending.reports.back_mut() {
-            Some(newest) if newest.repeats_as(&report) => {
-                newest.record.repeats = newest.record.repeats.saturating_add(1);
-                newest.record.unix_time_ms = report.record.unix_time_ms;
-            },
-            _ => {
-                pending.reports.push_back(report);
-                if pending.reports.len() > PLUGIN_ERROR_LOG_SIZE {
-                    if let Some(oldest) = pending.reports.pop_front() {
-                        pending.lost += u64::from(oldest.record.repeats.max(1));
-                    }
-                }
-            },
-        }
+        let (full, redacted) = report.into_records();
+        let pushed_out = pending.full.take(full).pushed_out;
+        pending.lost += pushed_out;
+        pending.redacted.take(redacted);
         !std::mem::replace(&mut pending.queued, true)
     }
 
     /// For the plugin thread: everything gathered, oldest first, and how
     /// many errors were pushed out before it got here.
-    pub fn take(&self) -> (Vec<ErrorReport>, u64) {
+    pub fn take(&self) -> Arrivals {
         let Ok(mut pending) = self.pending.lock() else {
-            return (vec![], 0);
+            return Arrivals::default();
         };
         pending.queued = false;
-        let reports = std::mem::take(&mut pending.reports).into();
-        (reports, std::mem::take(&mut pending.lost))
+        Arrivals {
+            full: pending.full.take_all(),
+            redacted: pending.redacted.take_all(),
+            lost: std::mem::take(&mut pending.lost),
+        }
     }
 }
 
@@ -749,6 +800,13 @@ mod tests {
         )
     }
 
+    fn rows(records: &[PluginErrorRecord]) -> Vec<(String, u32)> {
+        records
+            .iter()
+            .map(|record| (record.message.clone(), record.repeats))
+            .collect()
+    }
+
     #[test]
     fn errors_wait_for_one_message_with_their_repeats_counted() {
         let reports = ErrorReports::default();
@@ -756,19 +814,13 @@ mod tests {
         assert!(reports.add(denied()), "the first asks the plugin thread");
         assert!(!reports.add(denied()), "one message at a time");
         assert!(!reports.add(failure("boom", "boom")));
-        let (gathered, lost) = reports.take();
-        let gathered: Vec<(String, u32)> = gathered
-            .into_iter()
-            .map(|report| {
-                let record = report.into_record(true);
-                (record.message, record.repeats)
-            })
-            .collect();
+        let arrivals = reports.take();
         assert_eq!(
-            gathered,
+            rows(&arrivals.redacted),
             vec![("denied".to_string(), 2), ("boom".to_string(), 1)]
         );
-        assert_eq!(lost, 0);
+        assert_eq!(rows(&arrivals.full), rows(&arrivals.redacted));
+        assert_eq!(arrivals.lost, 0);
         assert!(reports.add(denied()), "taken: the next one asks again");
     }
 
@@ -779,16 +831,52 @@ mod tests {
             let message = format!("error {n}");
             reports.add(failure(&message, &message));
         }
-        let (gathered, lost) = reports.take();
-        assert_eq!(gathered.len(), PLUGIN_ERROR_LOG_SIZE);
-        assert_eq!(lost, 5);
+        let arrivals = reports.take();
+        assert_eq!(arrivals.full.len(), PLUGIN_ERROR_LOG_SIZE);
+        assert_eq!(arrivals.lost, 5);
         let mut logs = PluginErrorLogs::default();
-        for report in gathered {
-            logs.record(1, report);
-        }
-        logs.count_lost(1, lost);
+        logs.take(1, arrivals);
         let (_, total, _) = logs.logs(true).next().unwrap();
         assert_eq!(total, PLUGIN_ERROR_LOG_SIZE as u64 + 5);
+    }
+
+    #[test]
+    fn errors_differing_only_in_what_redaction_hides_never_push_out_the_others() {
+        // A distinct failure, then more warnings than a history holds that
+        // differ only in an argument: redacted, they're one row, and the
+        // failure stays. Whether the mailbox is full before the plugin
+        // thread takes it, or the log is.
+        for taken_every in [usize::MAX, 20] {
+            let reports = ErrorReports::default();
+            let mut logs = PluginErrorLogs::default();
+            reports.add(failure("the plugin crashed; …", "crashed on /a"));
+            for n in 0..PLUGIN_ERROR_LOG_SIZE + 10 {
+                reports.add(failure("can't read …", &format!("can't read /file-{n}")));
+                if n % taken_every == taken_every - 1 {
+                    logs.take(1, reports.take());
+                }
+            }
+            logs.take(1, reports.take());
+            let (_, total, redacted) = logs.logs(true).next().unwrap();
+            assert_eq!(total, PLUGIN_ERROR_LOG_SIZE as u64 + 11);
+            assert_eq!(
+                rows(&redacted),
+                vec![
+                    ("the plugin crashed; …".to_string(), 1),
+                    (
+                        "can't read …".to_string(),
+                        PLUGIN_ERROR_LOG_SIZE as u32 + 10
+                    ),
+                ],
+                "taken every {taken_every}"
+            );
+            let (_, _, full) = logs.logs(false).next().unwrap();
+            assert_eq!(full.len(), PLUGIN_ERROR_LOG_SIZE, "in full, the latest");
+            assert_eq!(
+                full[0].message, "can't read /file-10",
+                "the failure and the first warnings are pushed out"
+            );
+        }
     }
 
     #[test]

@@ -216,7 +216,7 @@ pub fn summarize(command: &PluginCommand, redact: bool) -> Option<String> {
             if redact {
                 program(argv)
             } else {
-                command_line(argv)
+                command_line(argv, FULL_SUMMARY_MAX_CHARS)
             }
         },
         PluginCommand::WebRequest(_, verb, ..) if redact => verb_name(verb).to_string(),
@@ -310,23 +310,34 @@ fn program(argv: &[String]) -> String {
 }
 
 /// The command line as it would be typed, quoting the words that need it.
-fn command_line(argv: &[String]) -> String {
+/// It's cut to `max_chars` once made, so nothing past that is copied: a
+/// plugin can pass any number of arguments, of any length.
+fn command_line(argv: &[String], max_chars: usize) -> String {
     if argv.is_empty() {
         return "no program".to_string();
     }
-    let words: Vec<String> = argv
-        .iter()
-        .map(|word| {
-            let needs_quotes = word.is_empty()
-                || word.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'');
-            if needs_quotes {
-                format!("{word:?}")
-            } else {
-                word.clone()
-            }
-        })
-        .collect();
-    words.join(" ")
+    let mut line = String::new();
+    let mut chars = 0;
+    for word in argv {
+        if chars > max_chars {
+            break;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+            chars += 1;
+        }
+        let needs_quotes =
+            word.is_empty() || word.contains(|c: char| c.is_whitespace() || c == '"' || c == '\'');
+        let shown: String = word.chars().take(max_chars + 1).collect();
+        let shown = if needs_quotes {
+            format!("{shown:?}")
+        } else {
+            shown
+        };
+        chars += shown.chars().count();
+        line.push_str(&shown);
+    }
+    line
 }
 
 fn verb_name(verb: &HttpVerb) -> &'static str {
@@ -338,7 +349,8 @@ fn verb_name(verb: &HttpVerb) -> &'static str {
     }
 }
 
-/// The last part of a path, on either platform's separators.
+/// The last part of a path, on either platform's separators, no longer
+/// than a summary.
 fn file_name(path: &Path) -> String {
     let text = path.to_string_lossy();
     let name = text
@@ -348,7 +360,7 @@ fn file_name(path: &Path) -> String {
     if name.is_empty() {
         "(no name)".to_string()
     } else {
-        name.to_string()
+        name.chars().take(SUMMARY_MAX_CHARS + 1).collect()
     }
 }
 
@@ -1080,6 +1092,22 @@ mod tests {
             summarize(&PluginCommand::Write(b"rm -rf ~\n".to_vec()), false).as_deref(),
             Some("9 bytes")
         );
+        let many = PluginCommand::ExecCmd(
+            std::iter::once("echo".to_string())
+                .chain((0..100_000).map(|n| format!("argument-{n} with spaces")))
+                .collect(),
+        );
+        let summary = summarize(&many, false).unwrap();
+        assert_eq!(summary.chars().count(), FULL_SUMMARY_MAX_CHARS);
+        assert!(summary.starts_with("echo \"argument-0 with spaces\" \"argument-1"));
+        assert!(summary.ends_with('…'));
+        let long_word = PluginCommand::ExecCmd(vec!["echo".to_string(), "x".repeat(10_000) + " y"]);
+        let summary = summarize(&long_word, false).unwrap();
+        assert!(
+            summary.starts_with("echo \"xxx"),
+            "quoted, for the space far past the cut: {summary}"
+        );
+        assert_eq!(summary.chars().count(), FULL_SUMMARY_MAX_CHARS);
         let escape = PluginCommand::ExecCmd(vec!["echo".to_string(), "\u{1b}[2J".to_string()]);
         assert_eq!(
             summarize(&escape, false).as_deref(),

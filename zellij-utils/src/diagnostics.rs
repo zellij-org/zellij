@@ -310,7 +310,8 @@ pub enum PluginErrorKind {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginErrorRecord {
-    /// When it last happened, in milliseconds since the Unix epoch.
+    /// When it last happened, in milliseconds since the Unix epoch. Rows
+    /// are ordered by it.
     pub unix_time_ms: u64,
     pub kind: PluginErrorKind,
     /// The command's type, as `CommandType` names it. `None` for crashes,
@@ -322,7 +323,12 @@ pub struct PluginErrorRecord {
     /// it is by default, only Zellij's own words; otherwise the full
     /// message, and for a panic its own message and where it happened.
     pub message: String,
-    /// How many times in a row this same error happened.
+    /// How many times in a row this same error happened. Redacted, errors
+    /// that differ only in what redaction leaves out are the same. A
+    /// plugin's instances for different clients gather their errors apart
+    /// on the way to the log, so for such a plugin a row's repeats can span
+    /// errors its other instances had in between: a count of occurrences,
+    /// not proof that nothing else happened meanwhile.
     pub repeats: u32,
 }
 
@@ -346,7 +352,9 @@ pub struct PluginErrorLog {
     /// Every error since the plugin loaded, repeats included, even those the
     /// log no longer holds.
     pub total: u64,
-    /// The latest errors, oldest first.
+    /// The latest errors, oldest first. Redacted and in full, each form
+    /// keeps its own latest errors, so the redacted ones, with fewer
+    /// distinct rows, can reach further back.
     pub records: Vec<PluginErrorRecord>,
 }
 

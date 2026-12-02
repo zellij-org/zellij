@@ -123,11 +123,16 @@ impl LinearMemoryGauge {
             .map(|memory| memory.total.load(Ordering::Relaxed))
     }
 
-    /// Its largest memory; `None` once the store is gone.
-    pub fn largest_memory_bytes(&self) -> Option<u64> {
-        self.0
-            .upgrade()
-            .map(|memory| memory.largest.load(Ordering::Relaxed))
+    /// All its memories together, and its largest memory, never more than
+    /// the total: read while the store grows, or takes back a growth that
+    /// failed, the two can come from either side of the change. `None` once
+    /// the store is gone.
+    pub fn sample(&self) -> Option<(u64, u64)> {
+        self.0.upgrade().map(|memory| {
+            let total = memory.total.load(Ordering::Relaxed);
+            let largest = memory.largest.load(Ordering::Relaxed);
+            (total, largest.min(total))
+        })
     }
 }
 
@@ -171,7 +176,7 @@ impl LinearMemoryGauges {
         self.prune();
         let mut by_plugin: BTreeMap<PluginId, PluginLinearMemory> = BTreeMap::new();
         for (plugin_id, role, gauge) in &self.gauges {
-            let (Some(bytes), Some(largest)) = (gauge.bytes(), gauge.largest_memory_bytes()) else {
+            let Some((bytes, largest)) = gauge.sample() else {
                 continue;
             };
             let plugin = by_plugin.entry(*plugin_id).or_default();
@@ -233,15 +238,25 @@ mod tests {
         let gauge = limits.gauge();
         assert!(limits.memory_growing(0, 8 * PAGE, None).unwrap());
         assert!(limits.memory_growing(0, 8 * PAGE, None).unwrap());
-        assert_eq!(gauge.bytes(), Some(16 * PAGE as u64));
-        assert_eq!(gauge.largest_memory_bytes(), Some(8 * PAGE as u64));
+        assert_eq!(gauge.sample(), Some((16 * PAGE as u64, 8 * PAGE as u64)));
         assert!(limits.memory_growing(8 * PAGE, 10 * PAGE, None).unwrap());
         limits.memory_grow_failed(&LimiterError::OutOfSystemMemory);
         assert_eq!(
-            gauge.largest_memory_bytes(),
-            Some(8 * PAGE as u64),
+            gauge.sample(),
+            Some((16 * PAGE as u64, 8 * PAGE as u64)),
             "a growth that failed is taken back"
         );
+    }
+
+    #[test]
+    fn a_sample_never_has_its_largest_memory_above_the_total() {
+        // As read between a growth's two gauges, or while a failed one is
+        // taken back.
+        let memory = Arc::new(StoreMemory::default());
+        memory.total.store(8 * PAGE as u64, Ordering::Relaxed);
+        memory.largest.store(12 * PAGE as u64, Ordering::Relaxed);
+        let gauge = LinearMemoryGauge(Arc::downgrade(&memory));
+        assert_eq!(gauge.sample(), Some((8 * PAGE as u64, 8 * PAGE as u64)));
     }
 
     #[test]
