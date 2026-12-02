@@ -770,8 +770,9 @@ impl WasmBridge {
     /// `answering` can answer, as its load fails or ends, or its pane
     /// closes: nothing will.
     ///
-    /// - Those registered for it as being processed, for its clients with
-    ///   no instance, or for any client if it has none, cached or not (a
+    /// - Those registered for it as being processed, for clients with no
+    ///   instance (attached or gone since), or for any client if it has
+    ///   none, cached or not (a
     ///   popup's pipe isn't). They're released through that bookkeeping, so
     ///   a pipe still processed elsewhere, as by its instances that do
     ///   exist, waits for them.
@@ -806,15 +807,10 @@ impl WasmBridge {
         let mut releases = if answering.is_empty() {
             self.pending_pipes.unload_plugin(&plugin_id)
         } else {
-            let clients: Vec<ClientId> = self.connected_clients.lock().unwrap().clone();
-            clients
-                .into_iter()
-                .filter(|client_id| !answering.contains(client_id))
-                .flat_map(|client_id| {
-                    self.pending_pipes
-                        .unload_plugin_client(&plugin_id, &client_id)
-                })
-                .collect()
+            // Clients that have left included: their registrations stay,
+            // with no instance of theirs to clear them.
+            self.pending_pipes
+                .unload_plugin_clients_other_than(&plugin_id, answering)
         };
         for (pipe_id, target) in unanswerable {
             if self.pending_pipes.is_finished(&pipe_id)

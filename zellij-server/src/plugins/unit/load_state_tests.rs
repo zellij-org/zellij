@@ -382,3 +382,35 @@ fn a_pipe_for_every_instance_waits_only_for_those_that_exist() {
         "it waits for client 2's instance, never made: {releases:?}"
     );
 }
+
+#[test]
+fn a_pipe_for_every_instance_waits_for_none_whose_client_left_without_one() {
+    // As above, but client 2, whose instance was never made, leaves before
+    // the load ends: its registration stays, with no instance to clear it.
+    let plugin_dir = tempdir().unwrap();
+    let (mut bridge, server_receiver) = bridge_with_server(plugin_dir.path());
+    bridge.connected_clients.lock().unwrap().extend([1, 2]);
+    let plugin_id = 5;
+    bridge
+        .cached_events_for_pending_plugins
+        .insert(plugin_id, vec![cli_pipe("everyone")]);
+    bridge
+        .pending_pipes
+        .mark_being_processed("everyone", &plugin_id, &1);
+    bridge
+        .pending_pipes
+        .mark_being_processed("everyone", &plugin_id, &2);
+    bridge.remove_client(2);
+    bridge.release_unanswerable_cli_pipes(plugin_id, &HashSet::from([1]));
+    assert!(released_pipes(&server_receiver).is_empty());
+    let releases = bridge.pending_pipes.update_pipe_state_change(
+        "everyone",
+        crate::plugins::pipes::PipeStateChange::Unblock,
+        &plugin_id,
+        &1,
+    );
+    assert!(
+        releases.iter().any(|release| release.pipe_id == "everyone"),
+        "it waits for the instance of a client that left without one: {releases:?}"
+    );
+}
