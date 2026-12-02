@@ -1790,6 +1790,7 @@ fn route_action_with_origin(
                     layout: layout.clone(),
                     cwd: cwd.clone(),
                     switch_context: None,
+                    remote_url: None,
                 };
                 let instruction = if close_current {
                     ServerInstruction::SwitchSessionAndCloseCurrent(
@@ -3529,7 +3530,7 @@ pub(crate) fn route_thread_main(
                                 .read()
                                 .ok()
                                 .and_then(|s| {
-                                    s.as_ref().map(|s| s.web_sharing.web_clients_allowed())
+                                    s.as_ref().map(|s| !s.web_sharing.sharing_is_disabled())
                                 })
                                 .unwrap_or(false);
                             let should_allow_connection = !is_web_client || allow_web_connections;
@@ -3613,13 +3614,6 @@ pub(crate) fn route_thread_main(
                             let _ =
                                 to_server.send(ServerInstruction::DetachSession(client_ids, None));
                             should_break = true;
-                        },
-                        ClientToServerMsg::WebServerStarted { base_url } => {
-                            let _ = to_server.send(ServerInstruction::WebServerStarted(base_url));
-                        },
-                        ClientToServerMsg::FailedToStartWebServer { error } => {
-                            let _ =
-                                to_server.send(ServerInstruction::FailedToStartWebServer(error));
                         },
                         ClientToServerMsg::DesktopNotificationResponse { ref raw_bytes } => {
                             let _ = send_to_screen_or_retry_queue!(
@@ -3855,6 +3849,16 @@ pub(crate) fn route_thread_main(
                                         },
                                     ),
                                 );
+                            }
+                        },
+                        ClientToServerMsg::SetWebSharing { share } => {
+                            let instruction = if share {
+                                ServerInstruction::ShareCurrentSession(client_id)
+                            } else {
+                                ServerInstruction::StopSharingCurrentSession(client_id)
+                            };
+                            if let Some(senders) = senders.as_ref() {
+                                let _ = senders.send_to_server(instruction);
                             }
                         },
                         ClientToServerMsg::PaneMirror { .. } => {

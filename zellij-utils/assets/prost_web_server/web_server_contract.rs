@@ -2,7 +2,7 @@
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct InstructionForWebServer {
-    #[prost(oneof="instruction_for_web_server::Instruction", tags="1, 2")]
+    #[prost(oneof="instruction_for_web_server::Instruction", tags="1, 2, 5, 6, 7")]
     pub instruction: ::core::option::Option<instruction_for_web_server::Instruction>,
 }
 /// Nested message and enum types in `InstructionForWebServer`.
@@ -12,12 +12,31 @@ pub mod instruction_for_web_server {
     pub enum Instruction {
         #[prost(message, tag="1")]
         ShutdownWebServer(super::ShutdownWebServerMsg),
-        /// Future commands can be added here
-        /// RestartWebServerMsg restart_web_server = 3;
-        /// ReloadConfigMsg reload_config = 4;
         #[prost(message, tag="2")]
         QueryVersion(super::QueryVersionMsg),
+        #[prost(message, tag="5")]
+        ListConnections(super::ListConnectionsMsg),
+        #[prost(message, tag="6")]
+        DisconnectConnection(super::DisconnectConnectionMsg),
+        #[prost(message, tag="7")]
+        DisconnectToken(super::DisconnectTokenMsg),
     }
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ListConnectionsMsg {
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DisconnectConnectionMsg {
+    #[prost(string, tag="1")]
+    pub id: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct DisconnectTokenMsg {
+    #[prost(string, tag="1")]
+    pub token_name: ::prost::alloc::string::String,
 }
 /// Empty for now, but allows for future parameters like graceful timeout
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -31,7 +50,7 @@ pub struct QueryVersionMsg {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct WebServerResponse {
-    #[prost(oneof="web_server_response::Response", tags="1")]
+    #[prost(oneof="web_server_response::Response", tags="1, 2, 3")]
     pub response: ::core::option::Option<web_server_response::Response>,
 }
 /// Nested message and enum types in `WebServerResponse`.
@@ -41,7 +60,23 @@ pub mod web_server_response {
     pub enum Response {
         #[prost(message, tag="1")]
         Version(super::VersionResponseMsg),
+        #[prost(message, tag="2")]
+        Connections(super::ConnectionsResponseMsg),
+        #[prost(message, tag="3")]
+        Ack(super::AckResponseMsg),
     }
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ConnectionsResponseMsg {
+    #[prost(string, tag="1")]
+    pub connections_json: ::prost::alloc::string::String,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct AckResponseMsg {
+    #[prost(uint32, tag="1")]
+    pub closed: u32,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -52,4 +87,8 @@ pub struct VersionResponseMsg {
     pub ip: ::prost::alloc::string::String,
     #[prost(uint32, tag="3")]
     pub port: u32,
+    #[prost(string, optional, tag="4")]
+    pub fingerprint: ::core::option::Option<::prost::alloc::string::String>,
+    #[prost(bool, tag="5")]
+    pub https: bool,
 }

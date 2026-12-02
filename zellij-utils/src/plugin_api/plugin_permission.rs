@@ -34,6 +34,9 @@ impl TryFrom<ProtobufPermissionType> for PermissionType {
             ProtobufPermissionType::ReadSessionEnvironmentVariables => {
                 Ok(PermissionType::ReadSessionEnvironmentVariables)
             },
+            ProtobufPermissionType::ManageRemoteConnections => {
+                Ok(PermissionType::ManageRemoteConnections)
+            },
         }
     }
 }
@@ -68,6 +71,9 @@ impl TryFrom<PermissionType> for ProtobufPermissionType {
             PermissionType::WriteToClipboard => Ok(ProtobufPermissionType::WriteToClipboard),
             PermissionType::ReadSessionEnvironmentVariables => {
                 Ok(ProtobufPermissionType::ReadSessionEnvironmentVariables)
+            },
+            PermissionType::ManageRemoteConnections => {
+                Ok(ProtobufPermissionType::ManageRemoteConnections)
             },
         }
     }

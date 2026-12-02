@@ -726,6 +726,14 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the DesktopIntegration Event"),
             },
+            Some(ProtobufEventType::RemoteConnectionsUpdate) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::RemoteConnectionsUpdatePayload(payload)) => {
+                    crate::remote::RemoteConnections::from_json(&payload)
+                        .map(Event::RemoteConnectionsUpdate)
+                        .ok_or("Malformed payload for the RemoteConnectionsUpdate Event")
+                },
+                _ => Err("Malformed payload for the RemoteConnectionsUpdate Event"),
+            },
             Some(ProtobufEventType::PluginSettingsEntries) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::PluginSettingsEntriesPayload(payload)) => {
                     Ok(Event::PluginSettingsEntries(
@@ -1567,6 +1575,12 @@ impl TryFrom<Event> for ProtobufEvent {
                 name: ProtobufEventType::DesktopIntegration as i32,
                 payload: Some(event::Payload::DesktopIntegrationPayload(payload)),
             }),
+            Event::RemoteConnectionsUpdate(connections) => Ok(ProtobufEvent {
+                name: ProtobufEventType::RemoteConnectionsUpdate as i32,
+                payload: Some(event::Payload::RemoteConnectionsUpdatePayload(
+                    connections.to_json(),
+                )),
+            }),
             Event::PluginSettingsEntries(entries) => Ok(ProtobufEvent {
                 name: ProtobufEventType::PluginSettingsEntries as i32,
                 payload: Some(event::Payload::PluginSettingsEntriesPayload(
@@ -1965,6 +1979,7 @@ impl TryFrom<SessionInfo> for ProtobufSessionManifest {
                 .map(|p| ProtobufPluginInfo::from(p))
                 .collect(),
             web_clients_allowed: session_info.web_clients_allowed,
+            web_sharing_disabled: session_info.web_sharing_disabled,
             web_client_count: session_info.web_client_count as u32,
             tab_history: session_info
                 .tab_history
@@ -2090,6 +2105,7 @@ impl TryFrom<ProtobufSessionManifest> for SessionInfo {
             pane_history,
             creation_time: Duration::from_secs(protobuf_session_manifest.creation_time),
             attention_muted: protobuf_session_manifest.attention_muted,
+            web_sharing_disabled: protobuf_session_manifest.web_sharing_disabled,
         })
     }
 }
@@ -2958,6 +2974,7 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::GlobalAttentionUpdate => EventType::GlobalAttentionUpdate,
             ProtobufEventType::SessionHistoryUpdate => EventType::SessionHistoryUpdate,
             ProtobufEventType::DesktopIntegration => EventType::DesktopIntegration,
+            ProtobufEventType::RemoteConnectionsUpdate => EventType::RemoteConnectionsUpdate,
             ProtobufEventType::PluginSettingsEntries => EventType::PluginSettingsEntries,
             ProtobufEventType::LiveViewStateChanged => EventType::LiveViewStateChanged,
             ProtobufEventType::CommandChanged => EventType::CommandChanged,
@@ -3038,6 +3055,7 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::GlobalAttentionUpdate => ProtobufEventType::GlobalAttentionUpdate,
             EventType::SessionHistoryUpdate => ProtobufEventType::SessionHistoryUpdate,
             EventType::DesktopIntegration => ProtobufEventType::DesktopIntegration,
+            EventType::RemoteConnectionsUpdate => ProtobufEventType::RemoteConnectionsUpdate,
             EventType::PluginSettingsEntries => ProtobufEventType::PluginSettingsEntries,
             EventType::LiveViewStateChanged => ProtobufEventType::LiveViewStateChanged,
             EventType::CommandChanged => ProtobufEventType::CommandChanged,
@@ -3835,6 +3853,7 @@ fn serialize_session_update_event_with_non_default_values() {
         tab_history,
         pane_history: Default::default(),
         creation_time: Duration::from_secs(100),
+        web_sharing_disabled: false,
         attention_muted: Default::default(),
     };
     let session_info_2 = SessionInfo {
@@ -3870,6 +3889,7 @@ fn serialize_session_update_event_with_non_default_values() {
         tab_history: Default::default(),
         pane_history: Default::default(),
         creation_time: Duration::from_secs(200),
+        web_sharing_disabled: false,
         attention_muted: Default::default(),
     };
     let session_infos = vec![session_info_1, session_info_2];
@@ -5380,6 +5400,7 @@ fn mirror_closed_reason_to_protobuf(reason: MirrorClosedReason) -> ProtobufMirro
         MirrorClosedReason::ConnectionLost => ProtobufMirrorClosedReason::MirrorConnectionLost,
         MirrorClosedReason::ProtocolError => ProtobufMirrorClosedReason::MirrorProtocolError,
         MirrorClosedReason::ContainsViewer => ProtobufMirrorClosedReason::MirrorContainsViewer,
+        MirrorClosedReason::NotShared => ProtobufMirrorClosedReason::MirrorNotShared,
     }
 }
 
@@ -5404,6 +5425,7 @@ fn mirror_closed_reason_from_protobuf(value: Option<i32>) -> MirrorClosedReason 
         Some(ProtobufMirrorClosedReason::MirrorContainsViewer) => {
             MirrorClosedReason::ContainsViewer
         },
+        Some(ProtobufMirrorClosedReason::MirrorNotShared) => MirrorClosedReason::NotShared,
         Some(ProtobufMirrorClosedReason::MirrorRejected) | None => MirrorClosedReason::Rejected,
     }
 }

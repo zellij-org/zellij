@@ -612,6 +612,15 @@ fn may_change_desktop_integration(location: &RunPluginLocation) -> bool {
     matches!(location, RunPluginLocation::Zellij(_))
 }
 
+fn remote_connections(env: &PluginEnv, command: zellij_utils::remote::RemoteCommand) {
+    let client_id = acting_client(env);
+    let _ = env
+        .senders
+        .send_to_background_jobs(crate::background_jobs::BackgroundJob::Remote(
+            crate::remote_service::RemoteJob::Command { client_id, command },
+        ));
+}
+
 fn desktop_integration(env: &PluginEnv, request: String) {
     let send_plugin_instructions = env.senders.to_plugin.clone();
     let plugin_id = env.plugin_id;
@@ -835,6 +844,9 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
                     PluginCommand::UnregisterSettingsEntry => unregister_settings_entry(env),
                     PluginCommand::DesktopIntegration(request) => {
                         desktop_integration(env, request)
+                    },
+                    PluginCommand::RemoteConnections(command) => {
+                        remote_connections(env, command)
                     },
                     PluginCommand::RunContextMenuItem(index) => {
                         run_context_menu_item(env, index)
@@ -4109,6 +4121,7 @@ fn switch_session(
                     c.disconnect_others,
                 )
             }),
+            remote_url: None,
         };
         env.senders
             .send_to_server(ServerInstruction::SwitchSession(
@@ -6268,7 +6281,7 @@ fn load_new_plugin(
 fn start_web_server(env: &PluginEnv) {
     let _ = env
         .senders
-        .send_to_server(ServerInstruction::StartWebServer(acting_client(env)));
+        .send_to_server(ServerInstruction::StartWebServer);
 }
 
 fn stop_web_server(_env: &PluginEnv) {
@@ -6386,9 +6399,16 @@ fn generate_web_login_token(env: &PluginEnv, _token_label: Option<String>, _read
 #[cfg(feature = "web_server_capability")]
 fn revoke_web_login_token(env: &PluginEnv, token_label: String) {
     let serialized = match revoke_token(&token_label) {
-        Ok(true) => RevokeTokenResponse {
-            successfully_revoked: true,
-            error: None,
+        Ok(true) => {
+            zellij_utils::web_server_commands::disconnect_everywhere(
+                zellij_utils::web_server_commands::InstructionForWebServer::DisconnectToken(
+                    token_label.clone(),
+                ),
+            );
+            RevokeTokenResponse {
+                successfully_revoked: true,
+                error: None,
+            }
         },
         Ok(false) => RevokeTokenResponse {
             successfully_revoked: false,
@@ -6411,7 +6431,18 @@ fn revoke_web_login_token(env: &PluginEnv, _token_label: String) {
 
 #[cfg(feature = "web_server_capability")]
 fn revoke_all_web_login_tokens(env: &PluginEnv) {
-    let serialized = match revoke_all_tokens() {
+    let names: Vec<String> = list_tokens()
+        .map(|tokens| tokens.into_iter().map(|t| t.name).collect())
+        .unwrap_or_default();
+    let revoked = revoke_all_tokens();
+    if revoked.is_ok() {
+        for name in names {
+            zellij_utils::web_server_commands::disconnect_everywhere(
+                zellij_utils::web_server_commands::InstructionForWebServer::DisconnectToken(name),
+            );
+        }
+    }
+    let serialized = match revoked {
         Ok(_) => RevokeAllWebTokensResponse {
             successfully_revoked: true,
             error: None,
@@ -6687,6 +6718,10 @@ pub(crate) fn check_command_permission(
 
 fn additional_required_permissions(command: &PluginCommand) -> &'static [PermissionType] {
     match command {
+        PluginCommand::SetLiveView(Some(view)) if view.target.host.is_some() => &[
+            PermissionType::WriteToStdin,
+            PermissionType::ManageRemoteConnections,
+        ],
         PluginCommand::SetLiveView(..) | PluginCommand::SetLiveViewInput(..) => {
             &[PermissionType::WriteToStdin]
         },
@@ -6925,6 +6960,7 @@ fn required_permission(command: &PluginCommand) -> Option<PermissionType> {
         | PluginCommand::RenameWebLoginToken(..)
         | PluginCommand::ListWebLoginTokens
         | PluginCommand::StartWebServer => PermissionType::StartWebServer,
+        PluginCommand::RemoteConnections(..) => PermissionType::ManageRemoteConnections,
         PluginCommand::InterceptKeyPresses | PluginCommand::ClearKeyPressesIntercepts => {
             PermissionType::InterceptInput
         },
@@ -6989,6 +7025,34 @@ mod prompt_tests {
             },
             other => panic!("unexpected {:?}", other),
         }
+    }
+
+    #[test]
+    fn a_live_view_of_a_remote_pane_also_needs_permission_to_use_remote_logins() {
+        let view = |host: Option<&str>| {
+            PluginCommand::SetLiveView(Some(zellij_utils::data::LiveView::new(
+                zellij_utils::data::PaneAddress {
+                    host: host.map(|h| zellij_utils::data::HostId(h.to_owned())),
+                    session: "api".to_owned(),
+                    pane_id: zellij_utils::data::PaneId::Terminal(1),
+                },
+                0,
+                0,
+                10,
+                5,
+            )))
+        };
+        assert_eq!(
+            additional_required_permissions(&view(None)),
+            &[PermissionType::WriteToStdin]
+        );
+        assert_eq!(
+            additional_required_permissions(&view(Some("https://box:8082"))),
+            &[
+                PermissionType::WriteToStdin,
+                PermissionType::ManageRemoteConnections
+            ]
+        );
     }
 
     #[test]

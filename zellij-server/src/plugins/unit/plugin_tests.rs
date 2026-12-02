@@ -14559,6 +14559,7 @@ pub fn session_history_update_reaches_a_subscribed_plugin() {
                 arrived_from: Some("before".to_owned()),
                 arrival: Some(zellij_utils::session_history::SessionArrival::Toggle),
                 arrived_at_ms: 7,
+                home: None,
             },
         ));
     });

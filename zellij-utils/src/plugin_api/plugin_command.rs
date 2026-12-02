@@ -1377,6 +1377,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                             payload.startup_card.as_deref(),
                             payload.disconnect_others,
                         ),
+                        remote_url: None,
                     }))
                 },
                 _ => Err("Mismatched payload for SwitchSession"),
@@ -2779,6 +2780,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                                     payload.startup_card.as_deref(),
                                     payload.disconnect_others,
                                 ),
+                                remote_url: None,
                             },
                         ))
                     },
@@ -2945,6 +2947,14 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                     Ok(PluginCommand::DesktopIntegration(request))
                 },
                 _ => Err("Mismatched payload for DesktopIntegration"),
+            },
+            Some(CommandName::RemoteConnections) => match protobuf_plugin_command.payload {
+                Some(Payload::RemoteConnectionsPayload(request)) => {
+                    crate::remote::RemoteCommand::from_json(&request)
+                        .map(PluginCommand::RemoteConnections)
+                        .ok_or("Malformed payload for RemoteConnections")
+                },
+                _ => Err("Mismatched payload for RemoteConnections"),
             },
             Some(CommandName::RegisterSettingsEntry) => match protobuf_plugin_command.payload {
                 Some(Payload::RegisterSettingsEntryPayload(title)) => {
@@ -5198,6 +5208,10 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
             PluginCommand::DesktopIntegration(request) => Ok(ProtobufPluginCommand {
                 name: CommandName::DesktopIntegration as i32,
                 payload: Some(Payload::DesktopIntegrationPayload(request)),
+            }),
+            PluginCommand::RemoteConnections(command) => Ok(ProtobufPluginCommand {
+                name: CommandName::RemoteConnections as i32,
+                payload: Some(Payload::RemoteConnectionsPayload(command.to_json())),
             }),
             PluginCommand::DeleteThemeFile { name } => Ok(ProtobufPluginCommand {
                 name: CommandName::DeleteThemeFile as i32,

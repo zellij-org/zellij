@@ -9,8 +9,8 @@ use crate::{
         ClientExitedMsg, ClientPaneMirrorMsg, ClientToServerMsg as ProtoClientToServerMsg,
         ClipboardPasteSupportMsg, ColorRegistersMsg, ConfigFileUpdatedMsg, ConnStatusMsg,
         ConnectedMsg, DesktopNotificationResponseMsg, DetachSessionMsg, EmitNestedSessionFrameMsg,
-        ExitMsg, ExitReason as ProtoExitReason, FailedToStartWebServerMsg, FirstClientConnectedMsg,
-        FontFamiliesMsg, ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
+        ExitMsg, ExitReason as ProtoExitReason, FirstClientConnectedMsg, FontFamiliesMsg,
+        ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
         HostProgramStatus as ProtoHostProgramStatus, HostProgramStatusMsg,
         HostTerminalFocusChangedMsg, HostTerminalThemeChangedMsg,
         HostTerminalThemeIndication as ProtoHostTerminalThemeIndication, HostThemeModeMsg,
@@ -23,11 +23,11 @@ use crate::{
         RenderFrameMsg, RenderMsg, RequestSessionAttentionMsg, RequestSessionListMsg,
         RequestSessionPreviewMsg, ServerPaneMirrorMsg, ServerToClientMsg as ProtoServerToClientMsg,
         SessionAttentionMsg, SessionEventMsg, SessionPreviewMsg, SetMobileRenderPreferencesMsg,
-        SetSoftKeyboardMsg, SixelSupportMsg, SoftKeyboardVisibilityChangedMsg, StartWebServerMsg,
+        SetSoftKeyboardMsg, SetWebSharingMsg, SixelSupportMsg, SoftKeyboardVisibilityChangedMsg,
         StructuredRenderSupportMsg, SubscribeToEventsMsg, SubscribeToPaneRendersMsg,
         SubscribedPaneClosedMsg, SwitchSessionMsg, TabMetadata as ProtoTabMetadata,
         TerminalPixelDimensionsMsg, TerminalResizeMsg, TerminalSettingsMsg, UnblockCliPipeInputMsg,
-        UnblockInputThreadMsg, WebServerStartedMsg,
+        UnblockInputThreadMsg,
     },
     data::{HostTerminalThemeMode, InputMode, PaneId},
     errors::prelude::*,
@@ -126,14 +126,6 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             ClientToServerMsg::ConnStatus => {
                 client_to_server_msg::Message::ConnStatus(ConnStatusMsg {})
             },
-            ClientToServerMsg::WebServerStarted { base_url } => {
-                client_to_server_msg::Message::WebServerStarted(WebServerStartedMsg { base_url })
-            },
-            ClientToServerMsg::FailedToStartWebServer { error } => {
-                client_to_server_msg::Message::FailedToStartWebServer(FailedToStartWebServerMsg {
-                    error,
-                })
-            },
             ClientToServerMsg::SubscribeToPaneRenders {
                 pane_ids,
                 scrollback,
@@ -204,6 +196,9 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                 client_to_server_msg::Message::RequestSessionAttention(RequestSessionAttentionMsg {
                     include_command_text,
                 })
+            },
+            ClientToServerMsg::SetWebSharing { share } => {
+                client_to_server_msg::Message::SetWebSharing(SetWebSharingMsg { share })
             },
             ClientToServerMsg::PeerAttentionChanged {
                 session_name,
@@ -372,16 +367,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                 Ok(ClientToServerMsg::KillSession)
             },
             Some(client_to_server_msg::Message::ConnStatus(_)) => Ok(ClientToServerMsg::ConnStatus),
-            Some(client_to_server_msg::Message::WebServerStarted(web_server)) => {
-                Ok(ClientToServerMsg::WebServerStarted {
-                    base_url: web_server.base_url,
-                })
-            },
-            Some(client_to_server_msg::Message::FailedToStartWebServer(failed)) => {
-                Ok(ClientToServerMsg::FailedToStartWebServer {
-                    error: failed.error,
-                })
-            },
             Some(client_to_server_msg::Message::SubscribeToPaneRenders(msg)) => {
                 let pane_ids: Result<Vec<PaneId>> =
                     msg.pane_ids.into_iter().map(|p| p.try_into()).collect();
@@ -453,6 +438,9 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                 Ok(ClientToServerMsg::RequestSessionAttention {
                     include_command_text: msg.include_command_text,
                 })
+            },
+            Some(client_to_server_msg::Message::SetWebSharing(msg)) => {
+                Ok(ClientToServerMsg::SetWebSharing { share: msg.share })
             },
             Some(client_to_server_msg::Message::PeerAttentionChanged(msg)) => {
                 Ok(ClientToServerMsg::PeerAttentionChanged {
@@ -578,9 +566,6 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
             },
             ServerToClientMsg::QueryTerminalSize => {
                 server_to_client_msg::Message::QueryTerminalSize(QueryTerminalSizeMsg {})
-            },
-            ServerToClientMsg::StartWebServer => {
-                server_to_client_msg::Message::StartWebServer(StartWebServerMsg {})
             },
             ServerToClientMsg::RenamedSession { name } => {
                 server_to_client_msg::Message::RenamedSession(RenamedSessionMsg { name })
@@ -863,9 +848,6 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
             },
             Some(server_to_client_msg::Message::QueryTerminalSize(_)) => {
                 Ok(ServerToClientMsg::QueryTerminalSize)
-            },
-            Some(server_to_client_msg::Message::StartWebServer(_)) => {
-                Ok(ServerToClientMsg::StartWebServer)
             },
             Some(server_to_client_msg::Message::RenamedSession(renamed)) => {
                 Ok(ServerToClientMsg::RenamedSession { name: renamed.name })
@@ -4070,6 +4052,7 @@ impl From<crate::data::ConnectToSession>
             layout: connect.layout.map(|l| l.into()),
             cwd: connect.cwd.map(|p| p.to_string_lossy().to_string()),
             switch_context: connect.switch_context.map(|c| c.into()),
+            remote_url: connect.remote_url,
         }
     }
 }
@@ -4088,6 +4071,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::ConnectToSes
             layout: connect.layout.map(|l| l.try_into()).transpose()?,
             cwd: connect.cwd.map(PathBuf::from),
             switch_context: connect.switch_context.map(|c| c.try_into()).transpose()?,
+            remote_url: connect.remote_url,
         })
     }
 }

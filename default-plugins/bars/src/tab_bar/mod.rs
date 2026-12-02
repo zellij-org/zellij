@@ -98,6 +98,7 @@ struct SlotConfig {
 
 #[derive(Debug, Default)]
 struct ClientState {
+    home: Option<String>,
     last_left_click: Option<(Option<SlotId>, ClickTarget)>,
     tabs: Vec<TabInfo>,
     active_tab_idx: usize,
@@ -171,6 +172,7 @@ impl TabBar {
             EventType::ActionComplete,
             EventType::GlobalAttentionUpdate,
             EventType::SessionCountsUpdate,
+            EventType::SessionHistoryUpdate,
         ]);
     }
 
@@ -308,6 +310,12 @@ impl TabBar {
             .unwrap_or(&empty_slot_client);
         let mut should_render = false;
         match event {
+            Event::SessionHistoryUpdate(history) => {
+                if client.home != history.home {
+                    client.home = history.home.clone();
+                    should_render = true;
+                }
+            },
             Event::InitialKeybinds(_) => {
                 should_render = true;
             },
@@ -378,7 +386,10 @@ impl TabBar {
                     let col = *col;
                     if let Some((start, end)) = slot_client.session_indicator_range {
                         if col >= start && col < end {
-                            self.session_indicator.clicked((*line).max(0) as usize, col);
+                            let _ = line;
+                            self.session_indicator
+                                .for_client(client.home.clone())
+                                .clicked_at(col, start, end);
                             return should_render;
                         }
                     }
@@ -592,7 +603,7 @@ impl TabBar {
             client.mode_info.style.colors,
             client.mode_info.capabilities,
             crate::session_name_hidden(&client.mode_info),
-            &self.session_indicator,
+            &self.session_indicator.for_client(client.home.clone()),
             &background,
             client.active_pane_scroll,
             hint_text,

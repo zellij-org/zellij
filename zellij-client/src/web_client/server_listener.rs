@@ -1,6 +1,7 @@
 use crate::os_input_output::ClientOsApi;
 use crate::web_client::control_message::{SetConfigPayload, WebServerToWebClientControlMessage};
 use crate::web_client::host_query_seed::build_host_query_seed_msgs;
+use crate::web_client::relay::{run_relay, RelayOutcome, RelayRequest};
 use crate::web_client::session_management::{
     build_initial_connection, create_first_message, create_ipc_pipe,
 };
@@ -25,6 +26,7 @@ use zellij_utils::{
 };
 
 pub fn zellij_server_listener(
+    runtime: tokio::runtime::Handle,
     os_input: Box<dyn ClientOsApi>,
     connection_table: Arc<Mutex<ConnectionTable>>,
     session_name: Option<String>,
@@ -38,6 +40,8 @@ pub fn zellij_server_listener(
     client_pixel_dims: Option<SizeInPixels>,
     pending_welcome_sessions: PendingWelcomeSessions,
     is_structured_client: bool,
+    focus_pane: Option<(u32, bool)>,
+    came_from: Option<String>,
 ) {
     let _server_listener_thread = std::thread::Builder::new()
         .name("server_listener".to_string())
@@ -57,11 +61,84 @@ pub fn zellij_server_listener(
                             return;
                         },
                     };
+                if let (Some(connect), Some((pane_id, is_plugin))) =
+                    (reconnect_to_session.as_mut(), focus_pane)
+                {
+                    let pane = if is_plugin {
+                        zellij_utils::data::PaneId::Plugin(pane_id)
+                    } else {
+                        zellij_utils::data::PaneId::Terminal(pane_id)
+                    };
+                    connect.pane_id = Some((pane_id, is_plugin));
+                    connect.switch_context = Some(zellij_utils::session_history::SwitchContext {
+                        arrival: Some(zellij_utils::session_history::SessionArrival::Attention {
+                            pane_id: pane,
+                        }),
+                        ..Default::default()
+                    });
+                }
+                if let (Some(connect), Some(home)) = (
+                    reconnect_to_session.as_mut(),
+                    came_from
+                        .as_deref()
+                        .and_then(zellij_utils::session_history::home_entry),
+                ) {
+                    let session = connect.name.clone().unwrap_or_default();
+                    let context = connect.switch_context.get_or_insert_with(Default::default);
+                    context.history.record_switch(&home, &session);
+                    context.from_session = Some(home);
+                    if context.arrival.is_none() {
+                        context.arrival =
+                            Some(zellij_utils::session_history::SessionArrival::Switch);
+                    }
+                }
                 let mut attachment_complete_tx = attachment_complete_tx;
                 let mut host_query_seed_msgs: Option<Vec<ClientToServerMsg>> = None;
                 let mut switched_from_previous_session = false;
                 'reconnect_loop: loop {
                     let reconnect_info = reconnect_to_session.take();
+                    if let Some(remote_target) =
+                        reconnect_info.as_ref().filter(|r| r.remote_url.is_some())
+                    {
+                        let watch_only = connection_table
+                            .lock()
+                            .unwrap()
+                            .is_client_read_only(&web_client_id);
+                        if let Some(tx) = attachment_complete_tx.take() {
+                            let _ = tx.send(());
+                        }
+                        let outcome = run_relay(RelayRequest {
+                            runtime: &runtime,
+                            connection_table: &connection_table,
+                            web_client_id: &web_client_id,
+                            target: remote_target,
+                            watch_only,
+                            structured: is_structured_client,
+                            size: client_size,
+                        });
+                        match outcome {
+                            RelayOutcome::ClientGone => return,
+                            RelayOutcome::Ended => {},
+                            RelayOutcome::Failed(error) => {
+                                log::error!("Could not open the remote session: {}", error);
+                                client_connection_bus.send_control(
+                                    WebServerToWebClientControlMessage::LogError {
+                                        lines: vec![format!(
+                                            "Could not open the remote session: {}",
+                                            error
+                                        )],
+                                    },
+                                );
+                            },
+                        }
+                        let Some(way_back) = remote_target.way_back() else {
+                            client_connection_bus.close_connection();
+                            return;
+                        };
+                        reconnect_to_session = Some(way_back);
+                        switched_from_previous_session = true;
+                        continue 'reconnect_loop;
+                    }
                     let initial_layout = reconnect_info.as_ref().and_then(|r| r.layout.clone());
                     let switch_context =
                         reconnect_info.as_ref().and_then(|r| r.switch_context.clone());
@@ -174,6 +251,10 @@ pub fn zellij_server_listener(
                         let _ = tx.send(());
                     }
 
+                    connection_table
+                        .lock()
+                        .unwrap()
+                        .set_client_session(&web_client_id, Some(session_name.clone()));
                     if switched_from_previous_session {
                         client_connection_bus.send_control(
                             WebServerToWebClientControlMessage::SwitchedSession {
@@ -205,7 +286,6 @@ pub fn zellij_server_listener(
                             Some(ServerToClientMsg::TerminalSettingsChanged { .. }) => {},
                             Some(ServerToClientMsg::CliPipeOutput { .. } ) => {},
                             Some(ServerToClientMsg::UnblockCliPipeInput { .. } ) => {},
-                            Some(ServerToClientMsg::StartWebServer { .. } ) => {},
                             Some(ServerToClientMsg::Exit{exit_reason}) => {
                                 handle_exit_reason(&mut client_connection_bus, exit_reason, is_structured_client);
                                 os_input.send_to_server(ClientToServerMsg::ClientExited);
@@ -285,7 +365,13 @@ pub fn zellij_server_listener(
                             Some(ServerToClientMsg::PaneRenderUpdate { .. }) => {},
                             Some(ServerToClientMsg::SubscribedPaneClosed { .. }) => {},
                             Some(ServerToClientMsg::SessionEvent { .. }) => {},
-                            Some(ServerToClientMsg::EmitNestedSessionFrame { .. }) => {},
+                            Some(ServerToClientMsg::EmitNestedSessionFrame { payload_bytes }) => {
+                                client_connection_bus.send_control(
+                                    WebServerToWebClientControlMessage::NestedSessionFrame {
+                                        payload_bytes,
+                                    },
+                                );
+                            },
                             Some(ServerToClientMsg::HostProgramStatus { .. }) => {},
                             Some(ServerToClientMsg::SessionAttention { .. }) => {},
                             Some(ServerToClientMsg::SessionPreview { .. }) => {},

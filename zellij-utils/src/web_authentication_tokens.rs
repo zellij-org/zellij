@@ -11,6 +11,7 @@ pub struct TokenInfo {
     pub name: String,
     pub created_at: String,
     pub read_only: bool,
+    pub last_used_at: Option<String>,
 }
 
 #[derive(Debug)]
@@ -125,6 +126,15 @@ fn init_db(conn: &Connection) -> Result<()> {
             let err_msg = e.to_string();
             // "duplicate column name" is the expected error when the column already exists
             if !err_msg.contains("duplicate column name") {
+                return Err(TokenError::Database(e));
+            }
+        },
+    }
+
+    match conn.execute("ALTER TABLE tokens ADD COLUMN last_used_at DATETIME", []) {
+        Ok(_) => {},
+        Err(e) => {
+            if !e.to_string().contains("duplicate column name") {
                 return Err(TokenError::Database(e));
             }
         },
@@ -354,13 +364,15 @@ pub fn rename_token(old_name: &str, new_name: &str) -> Result<()> {
 pub fn list_tokens() -> Result<Vec<TokenInfo>> {
     let conn = open_db()?;
 
-    let mut stmt =
-        conn.prepare("SELECT name, created_at, read_only FROM tokens ORDER BY created_at")?;
+    let mut stmt = conn.prepare(
+        "SELECT name, created_at, read_only, last_used_at FROM tokens ORDER BY created_at",
+    )?;
     let rows = stmt.query_map([], |row| {
         Ok(TokenInfo {
             name: row.get::<_, String>(0)?,
             created_at: row.get::<_, String>(1)?,
             read_only: row.get::<_, i64>(2)? != 0,
+            last_used_at: row.get::<_, Option<String>>(3)?,
         })
     })?;
 
@@ -387,6 +399,41 @@ pub fn validate_token(token: &str) -> Result<bool> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM tokens WHERE token_hash = ?1",
         [&token_hash],
+        |row| row.get(0),
+    )?;
+    Ok(count > 0)
+}
+
+pub fn token_name_for_session_token(session_token: &str) -> Result<Option<String>> {
+    let conn = open_db()?;
+    let session_token_hash = hash_token(session_token);
+    match conn.query_row(
+        "SELECT t.name FROM tokens t
+         JOIN session_tokens st ON st.auth_token_hash = t.token_hash
+         WHERE st.session_token_hash = ?1 AND st.expires_at > datetime('now')",
+        [&session_token_hash],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(name) => Ok(Some(name)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(TokenError::Database(e)),
+    }
+}
+
+pub fn touch_token(name: &str) -> Result<()> {
+    let conn = open_db()?;
+    conn.execute(
+        "UPDATE tokens SET last_used_at = CURRENT_TIMESTAMP WHERE name = ?1",
+        [&name],
+    )?;
+    Ok(())
+}
+
+pub fn token_exists(name: &str) -> Result<bool> {
+    let conn = open_db()?;
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM tokens WHERE name = ?1",
+        [&name],
         |row| row.get(0),
     )?;
     Ok(count > 0)

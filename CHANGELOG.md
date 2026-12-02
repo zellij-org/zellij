@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: reload config when starting new sessions from the desktop (https://github.com/zellij-org/zellij/pull/6006)
 * fix: new pane cwd in resurrected sessions (https://github.com/zellij-org/zellij/pull/6007)
 * fix: let programs in the macOS app ask for microphone access (https://github.com/zellij-org/zellij/pull/6001)
+* feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
+* fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
 * fix: focus-last-pane with stacked pane lists (https://github.com/zellij-org/zellij/pull/6023)
 
 ## [0.46.1] - 2026-11-24

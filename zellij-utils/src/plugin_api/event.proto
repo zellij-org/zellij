@@ -95,6 +95,7 @@ enum EventType {
     DesktopIntegration = 69;
     LiveViewStateChanged = 71;
     PluginSettingsEntries = 72;
+    RemoteConnectionsUpdate = 73;
 }
 
 message EventNameList {
@@ -166,6 +167,7 @@ message Event {
     string desktop_integration_payload = 61;
     LiveViewStateChangedPayload live_view_state_changed_payload = 63;
     PluginSettingsEntriesPayload plugin_settings_entries_payload = 64;
+    string remote_connections_update_payload = 65;
   }
 }
 
@@ -197,6 +199,8 @@ message SessionAttention {
 message GlobalSessionAttention {
   string name = 1;
   SessionAttention attention = 2;
+  optional string host_url = 3;
+  optional string host_name = 4;
 }
 
 message GlobalAttentionUpdatePayload {
@@ -204,6 +208,7 @@ message GlobalAttentionUpdatePayload {
   repeated GlobalSessionAttention sessions = 2;
   repeated StatusColor badge_colors = 3;
   bool attention_disabled = 4;
+  repeated string remote_problems = 5;
 }
 
 message StatusColor {
@@ -219,6 +224,7 @@ message SessionHistoryUpdatePayload {
   optional string arrived_from = 5;
   optional SessionArrival arrival = 6;
   uint64 arrived_at_ms = 7;
+  optional string home = 8;
 }
 
 message SwitchArrival {}
@@ -727,6 +733,7 @@ message SessionManifest {
   repeated ClientPaneHistory pane_history = 11;
   uint64 creation_time = 12;
   bool attention_muted = 13;
+  bool web_sharing_disabled = 14;
 }
 
 message ClientTabHistory {
@@ -1098,6 +1105,7 @@ enum MirrorClosedReason {
   MirrorConnectionLost = 7;
   MirrorProtocolError = 8;
   MirrorContainsViewer = 9;
+  MirrorNotShared = 10;
 }
 
 message MirrorState {

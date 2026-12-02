@@ -90,8 +90,12 @@ impl Desktop {
                 windows: &self.windows,
                 background,
             };
-            self.conductor
-                .window_showing(to.name.as_deref(), key, &world)
+            if to.remote_url.is_some() {
+                None
+            } else {
+                self.conductor
+                    .window_showing(to.name.as_deref(), key, &world)
+            }
         };
         let switched = match self.windows.get_mut(&key) {
             Some(app) => app.on_switch(to, showing),

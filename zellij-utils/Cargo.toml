@@ -57,6 +57,13 @@ suggest = { workspace = true }
 names = { workspace = true }
 rusqlite = { version = "0.30", default-features = false, features = ["bundled"] }
 notify = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+rustls-pki-types = "1"
+rustls-native-certs = "0.8"
+rustls-pemfile = "2"
+tokio-rustls = "0.26"
+tokio-tungstenite = "0.28"
+futures-util = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
