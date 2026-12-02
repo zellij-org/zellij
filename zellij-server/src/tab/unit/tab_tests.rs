@@ -2211,6 +2211,41 @@ pub fn adding_floating_pane_while_fullscreen_unsets_fullscreen() {
 }
 
 #[test]
+pub fn adding_unfocused_floating_pane_while_fullscreen_keeps_fullscreen() {
+    let mut tab = create_tab_with_two_floating_panes();
+    let active_pane_id = tab
+        .floating_panes
+        .active_pane_id(1)
+        .expect("a floating pane is focused");
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(tab.is_fullscreen_active(), "Fullscreen active before add");
+
+    tab.new_floating_pane(PaneId::Terminal(4), None, None, false, false, None, None)
+        .unwrap();
+
+    assert_eq!(
+        tab.floating_panes.fullscreen_pane_id(),
+        Some(active_pane_id),
+        "Adding a floating pane without focusing it keeps the fullscreen pane"
+    );
+    assert_eq!(
+        tab.floating_panes.active_pane_id(1),
+        Some(active_pane_id),
+        "Focus stays on the fullscreen pane"
+    );
+    assert!(
+        tab.floating_panes.panes_contain(&PaneId::Terminal(4)),
+        "The new pane is added behind the fullscreen pane"
+    );
+
+    tab.toggle_active_pane_fullscreen(1);
+    assert!(
+        !tab.floating_panes.fullscreen_is_active(),
+        "Fullscreen can still be toggled off"
+    );
+}
+
+#[test]
 pub fn hiding_floating_layer_while_fullscreen_unsets_fullscreen() {
     let mut tab = create_tab_with_two_floating_panes();
     tab.toggle_active_pane_fullscreen(1);

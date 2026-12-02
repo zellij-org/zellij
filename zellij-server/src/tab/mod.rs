@@ -8905,7 +8905,9 @@ impl Tab {
         client_id: Option<ClientId>,
     ) -> Result<Option<Box<dyn Pane>>> {
         let err_context = || format!("failed to add floating pane");
-        if self.floating_panes.fullscreen_is_active() {
+        // a pane added without focus (eg. the compact bar tooltip) stays hidden behind
+        // the fullscreen pane rather than taking it out of fullscreen
+        if should_focus_new_pane && self.floating_panes.fullscreen_is_active() {
             self.floating_panes.unset_fullscreen();
         }
         if let Some(mut new_pane_geom) = self.floating_panes.find_room_for_new_pane() {
