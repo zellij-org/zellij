@@ -208,7 +208,8 @@ impl LoadingContext {
     }
 }
 
-pub type PluginCache = Arc<Mutex<HashMap<PathBuf, Module>>>;
+pub type CachedModule = (Module, String);
+pub type PluginCache = Arc<Mutex<HashMap<PathBuf, CachedModule>>>;
 
 const SLOT_ADDED_WAIT_MS: u64 = 200;
 
@@ -339,7 +340,7 @@ impl WasmBridge {
     ) -> Self {
         let plugin_map = Arc::new(Mutex::new(PluginMap::default()));
         let connected_clients: Arc<Mutex<Vec<ClientId>>> = Arc::new(Mutex::new(vec![]));
-        let plugin_cache: Arc<Mutex<HashMap<PathBuf, Module>>> =
+        let plugin_cache: PluginCache =
             Arc::new(Mutex::new(HashMap::new()));
         let watcher = None;
         let downloader = Downloader::new(ZELLIJ_CACHE_DIR.to_path_buf());
@@ -2295,6 +2296,7 @@ impl WasmBridge {
         permissions: Vec<PermissionType>,
         status: PermissionStatus,
         cache_path: Option<PathBuf>,
+        from_cache: bool,
     ) -> Result<()> {
         let err_context = || format!("Failed to write plugin permission {plugin_id}");
 
@@ -2333,12 +2335,19 @@ impl WasmBridge {
         }
 
         let mut permission_cache = PermissionCache::from_path_or_default(cache_path);
-        permission_cache.cache(
-            running_plugin.store.data().plugin.location.to_string(),
-            permissions,
-        );
-
-        permission_cache.write_to_file().with_context(err_context)
+        let env = running_plugin.store.data();
+        let plugin_name = env.plugin.location.to_string();
+        let record_fingerprint = !from_cache && !permissions.is_empty();
+        permission_cache.cache(plugin_name.clone(), permissions);
+        permission_cache.write_to_file().with_context(err_context)?;
+        if record_fingerprint {
+            if let Err(err) =
+                permission_cache.record_fingerprint(&plugin_name, &env.plugin_fingerprint)
+            {
+                log::warn!("Failed to record plugin content fingerprint: {}", err);
+            }
+        }
+        Ok(())
     }
     pub fn cache_plugin_events(&mut self, plugin_id: PluginId) {
         if self.shared_instance_of(plugin_id).is_some() {
