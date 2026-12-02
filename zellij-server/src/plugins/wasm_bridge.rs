@@ -711,21 +711,27 @@ impl WasmBridge {
         }
         self.release_pipes_of_failed_load(plugin_id);
     }
-    /// A reload queued for `run_plugin` while `pid` loaded it was for it,
-    /// once its pane closed, unless another plugin of the same location and
-    /// configuration still loads or runs: that one gets it. Otherwise the
-    /// next one loaded would be reloaded as soon as it loaded.
+    /// A reload queued for `run_plugin` while `pid` loaded it, once `pid`'s
+    /// pane closed. Another plugin of the same location and configuration
+    /// still loading takes it when its load ends. Otherwise it's taken now:
+    /// it goes to those that run, and nothing is left for the next one
+    /// loaded, which would be reloaded as soon as it loaded.
     fn drop_reloads_queued_for(&mut self, pid: PluginId, run_plugin: &RunPlugin) {
         let still_loading = self
             .loading_plugins
             .iter()
             .any(|(id, loading)| *id != pid && same_plugin(loading, run_plugin));
-        let still_running = self
+        if still_loading || !self.take_queued_reload(run_plugin) {
+            return;
+        }
+        let survivors: BTreeSet<PluginId> = self
             .all_plugin_ids_for_plugin_location(&run_plugin.location, &run_plugin.configuration)
-            .map(|ids| ids.iter().any(|id| *id != pid))
-            .unwrap_or(false);
-        if !still_loading && !still_running {
-            self.take_queued_reload(run_plugin);
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|id| *id != pid)
+            .collect();
+        for survivor in survivors {
+            self.reload_plugin_with_id(survivor).non_fatal();
         }
     }
     /// Takes the reload queued for `run_plugin`'s location and
@@ -739,29 +745,89 @@ impl WasmBridge {
     /// A CLI pipe waiting on a failed load, for a client with no instance of
     /// the plugin to answer it.
     fn release_pipes_of_failed_load(&mut self, plugin_id: PluginId) {
-        let running_for: HashSet<ClientId> = self
-            .plugin_map
-            .lock()
-            .unwrap()
-            .all_plugin_ids()
-            .into_iter()
-            .filter(|(running_plugin_id, _)| *running_plugin_id == plugin_id)
-            .map(|(_, client_id)| client_id)
-            .collect();
-        let pipes_to_release = if running_for.is_empty() {
-            self.pending_pipes.unload_plugin(&plugin_id)
-        } else {
+        let running_for = self.clients_with_instance_of(plugin_id);
+        self.release_unanswerable_cli_pipes(plugin_id, &running_for);
+        if !running_for.is_empty() {
+            // Those registered for its clients with no instance, cached or not.
             let clients: Vec<ClientId> = self.connected_clients.lock().unwrap().clone();
-            clients
+            let pipes_to_release = clients
                 .into_iter()
                 .filter(|client_id| !running_for.contains(client_id))
                 .flat_map(|client_id| {
                     self.pending_pipes
                         .unload_plugin_client(&plugin_id, &client_id)
                 })
-                .collect()
+                .collect();
+            self.send_pipe_releases(pipes_to_release);
+        }
+    }
+    fn clients_with_instance_of(&self, plugin_id: PluginId) -> HashSet<ClientId> {
+        self.plugin_map
+            .lock()
+            .unwrap()
+            .all_plugin_ids()
+            .into_iter()
+            .filter(|(running_plugin_id, _)| *running_plugin_id == plugin_id)
+            .map(|(_, client_id)| client_id)
+            .collect()
+    }
+    /// Releases the CLI pipes whose messages wait for `plugin_id`, still
+    /// loading, with no instance among `answering` to take them, for their
+    /// client or at all; those messages leave its cache. Nothing will answer
+    /// them. A pipe registered as being processed is released through that
+    /// bookkeeping, so one another plugin still processes waits for it; one
+    /// that isn't, as in a session with no client attached, directly.
+    fn release_unanswerable_cli_pipes(
+        &mut self,
+        plugin_id: PluginId,
+        answering: &HashSet<ClientId>,
+    ) {
+        // Only a plugin still loading has messages waiting for it: a shared
+        // one, or one that runs, has none.
+        let Some(cached) = self.cached_events_for_pending_plugins.get_mut(&plugin_id) else {
+            return;
         };
-        self.send_pipe_releases(pipes_to_release);
+        let answered = |target: &Option<ClientId>| match target {
+            Some(client_id) => answering.contains(client_id),
+            None => !answering.is_empty(),
+        };
+        let mut unanswerable: Vec<(String, Option<ClientId>)> = vec![];
+        cached.retain(|waiting| match waiting {
+            EventOrPipeMessage::PipeMessage(pipe_message, target) => match &pipe_message.source {
+                PipeSource::Cli(pipe_id) if !answered(target) => {
+                    unanswerable.push((pipe_id.clone(), *target));
+                    false
+                },
+                _ => true,
+            },
+            EventOrPipeMessage::Event(..) => true,
+        });
+        let mut releases = if answering.is_empty() {
+            self.pending_pipes.unload_plugin(&plugin_id)
+        } else {
+            vec![]
+        };
+        for (pipe_id, target) in unanswerable {
+            if self.pending_pipes.is_finished(&pipe_id)
+                || releases.iter().any(|release| release.pipe_id == pipe_id)
+            {
+                continue;
+            }
+            if self.pending_pipes.is_pending(&pipe_id) {
+                if let Some(client_id) = target {
+                    releases.extend(
+                        self.pending_pipes
+                            .unload_plugin_client(&plugin_id, &client_id),
+                    );
+                }
+            } else {
+                releases.push(PipeRelease {
+                    pipe_id,
+                    exit_code: None,
+                });
+            }
+        }
+        self.send_pipe_releases(releases);
     }
     /// After a load: a plugin asked for by an alias that resolved to
     /// nothing failed under that alias, and its error log says so.
@@ -792,7 +858,9 @@ impl WasmBridge {
             self.loading_plugins
                 .retain(|(loading_plugin_id, _)| *loading_plugin_id != pid);
             self.plugins_to_unload_once_loaded.insert(pid);
-            // Unloaded as soon as it loads, if it ever does.
+            // Unloaded as soon as it loads, if it ever does: what waited for
+            // it goes, and CLI pipes among it are released.
+            self.release_unanswerable_cli_pipes(pid, &HashSet::new());
             self.forget_pending_events(pid);
             self.drop_reloads_queued_for(pid, &run_plugin);
         }
@@ -1960,6 +2028,20 @@ impl WasmBridge {
     ) -> Result<()> {
         let mut applied_plugin_paths = HashSet::new();
         for plugin_id in plugin_ids {
+            if self.plugins_to_unload_once_loaded.remove(&plugin_id) {
+                // Its pane closed while it loaded: nothing it waited for, a
+                // permission answer included, matters any more. Unloaded now,
+                // not once an answer comes, which may never.
+                self.plugin_ids_waiting_for_permission_request
+                    .remove(&plugin_id);
+                self.release_unanswerable_cli_pipes(plugin_id, &HashSet::new());
+                self.forget_pending_events(plugin_id);
+                self.loading_plugins
+                    .retain(|(p_id, _run_plugin)| p_id != &plugin_id);
+                self.clear_plugin_map_cache();
+                self.unload_plugin(plugin_id).non_fatal();
+                continue;
+            }
             if !done_receiving_permissions
                 && self
                     .plugin_ids_waiting_for_permission_request
@@ -1969,6 +2051,8 @@ impl WasmBridge {
             }
             self.plugin_ids_waiting_for_permission_request
                 .remove(&plugin_id);
+            let answering = self.clients_with_instance_of(plugin_id);
+            self.release_unanswerable_cli_pipes(plugin_id, &answering);
             self.apply_cached_events_and_resizes_for_plugin(plugin_id, shutdown_sender.clone())?;
             if let Some(run_plugin) = self.run_plugin_of_loading_plugin_id(plugin_id) {
                 applied_plugin_paths.insert(run_plugin.clone());
@@ -1976,9 +2060,6 @@ impl WasmBridge {
             self.loading_plugins
                 .retain(|(p_id, _run_plugin)| p_id != &plugin_id);
             self.clear_plugin_map_cache();
-            if self.plugins_to_unload_once_loaded.remove(&plugin_id) {
-                self.unload_plugin(plugin_id).non_fatal();
-            }
         }
         for run_plugin in applied_plugin_paths.drain() {
             if self.take_queued_reload(&run_plugin) {
@@ -2828,6 +2909,7 @@ impl WasmBridge {
                     ) {
                         return vec![(loading_plugin_id, None)];
                     }
+                    let location = run_plugin.location.to_string();
                     match self.load_plugin(
                         &Some(run_plugin),
                         None,
@@ -2838,6 +2920,11 @@ impl WasmBridge {
                     ) {
                         Ok((plugin_id, client_id)) => {
                             let is_shared = self.shared_slot_owner.contains_key(&plugin_id);
+                            // Failed before any load began, as a built-in that
+                            // doesn't exist: its pane shows why, and the pipe
+                            // has no recipient, so it's released.
+                            let failed_outright = !is_shared
+                                && self.run_plugin_of_loading_plugin_id(plugin_id).is_none();
                             let start_suppressed = false;
                             drop(self.senders.send_to_screen(ScreenInstruction::AddPlugin(
                                 Some(should_float),
@@ -2855,7 +2942,19 @@ impl WasmBridge {
                                 Some(client_id),
                                 None,
                             )));
-                            if is_shared {
+                            if failed_outright {
+                                if let Some(cli_client_id) =
+                                    cli_client_id.filter(|cli| *cli != client_id)
+                                {
+                                    let _ =
+                                        self.senders.send_to_server(ServerInstruction::LogError(
+                                            vec![format!("Failed to resolve plugin {location}")],
+                                            cli_client_id,
+                                            None,
+                                        ));
+                                }
+                                vec![]
+                            } else if is_shared {
                                 vec![(plugin_id, None)]
                             } else {
                                 vec![(plugin_id, Some(client_id))]

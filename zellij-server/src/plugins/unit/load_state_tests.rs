@@ -16,10 +16,51 @@ fn bridge(plugin_dir: &Path) -> (WasmBridge, Receiver<(PluginInstruction, ErrorC
         should_silently_fail: true,
         ..Default::default()
     };
+    (bridge_sending_to(plugin_dir, senders), plugin_receiver)
+}
+
+/// A bridge whose messages to the server, such as pipe releases, can be
+/// read.
+fn bridge_with_server(
+    plugin_dir: &Path,
+) -> (WasmBridge, Receiver<(ServerInstruction, ErrorContext)>) {
+    let (to_server, server_receiver) = channels::unbounded();
+    let senders = ThreadSenders {
+        to_server: Some(SenderWithContext::new(to_server)),
+        should_silently_fail: true,
+        ..Default::default()
+    };
+    (bridge_sending_to(plugin_dir, senders), server_receiver)
+}
+
+fn released_pipes(server_receiver: &Receiver<(ServerInstruction, ErrorContext)>) -> Vec<String> {
+    server_receiver
+        .try_iter()
+        .filter_map(|(instruction, _)| match instruction {
+            ServerInstruction::UnblockCliPipeInput(pipe_id, _) => Some(pipe_id),
+            _ => None,
+        })
+        .collect()
+}
+
+fn cli_pipe(pipe_id: &str) -> EventOrPipeMessage {
+    EventOrPipeMessage::PipeMessage(
+        PipeMessage::new(
+            PipeSource::Cli(pipe_id.to_owned()),
+            "message_name",
+            &None,
+            &None,
+            true,
+        ),
+        None,
+    )
+}
+
+fn bridge_sending_to(plugin_dir: &Path, senders: ThreadSenders) -> WasmBridge {
     let mut config = wasmi::Config::default();
     config.set_max_stack_height(1024 * 1024);
     config.set_max_recursion_depth(1000);
-    let bridge = WasmBridge::new(
+    WasmBridge::new(
         senders,
         wasmi::Engine::new(&config),
         plugin_dir.to_path_buf(),
@@ -32,8 +73,7 @@ fn bridge(plugin_dir: &Path) -> (WasmBridge, Receiver<(PluginInstruction, ErrorC
         vec![],
         Default::default(),
         Default::default(),
-    );
-    (bridge, plugin_receiver)
+    )
 }
 
 fn shutdown_sender() -> Sender<()> {
@@ -170,4 +210,134 @@ fn a_reload_waits_only_for_a_load_of_its_own_configuration() {
     );
     let _ = bridge.reload_plugin(&b);
     assert!(bridge.pending_plugin_reloads.contains(&b));
+}
+
+#[test]
+fn a_cli_pipe_that_arrives_after_a_failure_is_reported_is_released_when_the_load_ends() {
+    let plugin_dir = tempdir().unwrap();
+    let (mut bridge, server_receiver) = bridge_with_server(plugin_dir.path());
+    let plugin_id = 7;
+    bridge
+        .loading_plugins
+        .insert((plugin_id, profile("failing")));
+    bridge
+        .cached_events_for_pending_plugins
+        .insert(plugin_id, vec![]);
+    bridge.load_failed(plugin_id);
+    // Still loading until its load ends: a pipe sent now waits for it.
+    bridge
+        .cached_events_for_pending_plugins
+        .get_mut(&plugin_id)
+        .unwrap()
+        .push(cli_pipe("late"));
+    bridge
+        .pending_pipes
+        .mark_being_processed("late", &plugin_id, &1);
+    bridge
+        .apply_cached_events(vec![plugin_id], false, shutdown_sender())
+        .unwrap();
+    assert_eq!(released_pipes(&server_receiver), vec!["late".to_owned()]);
+}
+
+#[test]
+fn a_cli_pipe_no_client_registered_is_released_when_nothing_can_answer_it() {
+    // A session with no client attached: the pipe waits for the plugin, but
+    // isn't registered for any client.
+    let plugin_dir = tempdir().unwrap();
+    let (mut bridge, server_receiver) = bridge_with_server(plugin_dir.path());
+    let plugin_id = 8;
+    bridge
+        .loading_plugins
+        .insert((plugin_id, profile("failing")));
+    bridge
+        .cached_events_for_pending_plugins
+        .insert(plugin_id, vec![cli_pipe("first"), cli_pipe("second")]);
+    bridge.load_failed(plugin_id);
+    assert_eq!(
+        released_pipes(&server_receiver),
+        vec!["first".to_owned(), "second".to_owned()]
+    );
+}
+
+#[test]
+fn a_pane_that_closed_while_its_plugin_loaded_ends_the_load_though_it_waits_on_permission() {
+    let plugin_dir = tempdir().unwrap();
+    let (mut bridge, server_receiver) = bridge_with_server(plugin_dir.path());
+    let plugin_id = 9;
+    bridge
+        .loading_plugins
+        .insert((plugin_id, profile("closed")));
+    bridge
+        .cached_events_for_pending_plugins
+        .insert(plugin_id, vec![]);
+    bridge.unload_plugin(plugin_id).unwrap();
+    // Then its guest asks for a permission, which no one will answer for a
+    // pane that's gone, and a pipe waits for it.
+    bridge.cache_plugin_events(plugin_id);
+    bridge
+        .cached_events_for_pending_plugins
+        .get_mut(&plugin_id)
+        .unwrap()
+        .push(cli_pipe("held"));
+    bridge
+        .apply_cached_events(vec![plugin_id], false, shutdown_sender())
+        .unwrap();
+    assert!(!bridge
+        .plugin_ids_waiting_for_permission_request
+        .contains(&plugin_id));
+    assert!(!bridge
+        .cached_events_for_pending_plugins
+        .contains_key(&plugin_id));
+    assert!(!bridge.plugins_to_unload_once_loaded.contains(&plugin_id));
+    assert!(released_pipes(&server_receiver).contains(&"held".to_owned()));
+}
+
+#[test]
+#[ignore]
+fn a_reload_queued_for_a_closed_pane_goes_to_the_same_plugin_still_running() {
+    let plugin_dir = tempdir().unwrap();
+    let (mut bridge, plugin_receiver) = bridge(plugin_dir.path());
+    let run = RunPlugin::from_url(&format!(
+        "file:{}",
+        e2e_plugin_path("fixture-plugin-for-tests").display()
+    ))
+    .unwrap();
+    let (running_id, _) = bridge
+        .load_plugin_with_kind(
+            &Some(run),
+            None,
+            Size { rows: 5, cols: 80 },
+            None,
+            false,
+            Some(1),
+            true,
+        )
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match plugin_receiver.recv_deadline(deadline).unwrap().0 {
+            PluginInstruction::ApplyCachedEvents { plugin_ids, .. }
+                if plugin_ids.contains(&running_id) =>
+            {
+                break
+            },
+            _ => {},
+        }
+    }
+    bridge
+        .apply_cached_events(vec![running_id], true, shutdown_sender())
+        .unwrap();
+    bridge.connected_clients.lock().unwrap().push(1);
+    // The same plugin in another pane, loading, with a reload queued for
+    // when it's loaded; then that pane closes.
+    let run = bridge.run_plugin_of_plugin_id(running_id).unwrap();
+    let closed_id = 99;
+    bridge.loading_plugins.insert((closed_id, run.clone()));
+    bridge.pending_plugin_reloads.insert(run.clone());
+    bridge.unload_plugin(closed_id).unwrap();
+    assert!(bridge.pending_plugin_reloads.is_empty());
+    assert!(
+        bridge.run_plugin_of_loading_plugin_id(running_id).is_some(),
+        "the one still running is reloaded"
+    );
 }

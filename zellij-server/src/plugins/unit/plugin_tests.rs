@@ -10829,6 +10829,111 @@ pub fn a_cli_pipe_sent_after_a_plugin_failed_to_load_is_released() {
     );
 }
 
+/// A `zellij pipe` to `plugin`, from the CLI client `cli_client_id`.
+fn cli_pipe_to(
+    pipe_id: &str,
+    plugin: &str,
+    cli_client_id: zellij_utils::data::ClientId,
+) -> PluginInstruction {
+    PluginInstruction::CliPipe {
+        pipe_id: pipe_id.to_owned(),
+        name: "message_name".to_owned(),
+        payload: None,
+        plugin: Some(plugin.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    }
+}
+
+/// Whether the pipes `pipe_ids` are all released within ten seconds.
+fn pipes_released(
+    received_server_instruction: &Arc<Mutex<Vec<ServerInstruction>>>,
+    pipe_ids: &[&str],
+) -> bool {
+    let released = || {
+        let received = received_server_instruction.lock().unwrap();
+        pipe_ids.iter().all(|pipe_id| {
+            received.iter().any(|i| {
+                matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == pipe_id)
+            })
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !released() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    released()
+}
+
+#[test]
+#[ignore]
+pub fn cli_pipes_to_a_failing_download_are_released_with_no_client_attached() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        2
+    );
+    // No client attached, as a session scripts pipe to: no pipe is
+    // registered for one. The first loads the plugin, the second waits on
+    // that load.
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let _ = plugin_thread_sender.send(cli_pipe_to("first_pipe_id", missing_url, 7));
+    let _ = plugin_thread_sender.send(cli_pipe_to("second_pipe_id", missing_url, 8));
+    let released = pipes_released(
+        &received_server_instruction,
+        &["first_pipe_id", "second_pipe_id"],
+    );
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to a plugin whose download fails stays blocked: {:?}",
+        received_server_instruction.lock().unwrap()
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    let _ = plugin_thread_sender.send(cli_pipe_to("input_pipe_id", "zellij:misspelled-builtin", 2));
+    let released = pipes_released(&received_server_instruction, &["input_pipe_id"]);
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to a built-in that doesn't exist stays blocked"
+    );
+}
+
 /// Loads a plugin from `location`, which fails, and returns the error log
 /// a report shows for it.
 fn load_failure_log(
