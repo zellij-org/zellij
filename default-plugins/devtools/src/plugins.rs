@@ -430,15 +430,12 @@ impl LoadLog {
             missed_us: batch.missed_us,
             plugins: BTreeMap::new(),
         };
-        for record in &batch.records {
-            let plugin = tally.plugins.entry(record.plugin_id).or_default();
-            plugin.commands += 1.0;
-            if record.outcome != ApiCommandOutcome::Ok {
-                plugin.failures += 1.0;
-            }
-        }
+        // Commands come from the counts, not the records: a full buffer on
+        // the server can drop records, never counts.
         for load in &batch.events {
             let plugin = tally.plugins.entry(load.plugin_id).or_default();
+            plugin.commands += f64::from(load.commands);
+            plugin.failures += f64::from(load.failed_commands);
             for count in &load.events {
                 *plugin.events.entry(count.event.clone()).or_default() += f64::from(count.count);
             }
@@ -666,9 +663,35 @@ mod tests {
                 })
                 .collect(),
             update_time_us: update_us,
-            renders: 0,
-            render_time_us: 0,
+            ..Default::default()
         }
+    }
+
+    fn with_commands(load: PluginEventLoad, commands: u32, failed: u32) -> PluginEventLoad {
+        PluginEventLoad {
+            commands,
+            failed_commands: failed,
+            ..load
+        }
+    }
+
+    #[test]
+    fn commands_count_though_the_server_dropped_their_records() {
+        // A plugin flooding failing commands: the buffer kept none of their
+        // records, but every one is counted.
+        let mut log = LoadLog::default();
+        log.push(
+            &ApiTraceBatch {
+                window_us: 1_000_000,
+                dropped: 10_000,
+                events: vec![with_commands(load(3, &[], 0), 10_000, 10_000)],
+                ..Default::default()
+            },
+            1_000,
+        );
+        let rows = log.rows(&BTreeMap::new(), 1_000);
+        assert_eq!(rows[0].commands_per_sec, 10_000.0);
+        assert_eq!(rows[0].failures, 10_000);
     }
 
     #[test]
@@ -677,11 +700,11 @@ mod tests {
         log.push(
             &ApiTraceBatch {
                 window_us: 1_000_000,
-                records: vec![
-                    traced(0, 1, 7, ApiCommandOutcome::Ok),
-                    traced(1, 2, 7, ApiCommandOutcome::Denied),
-                ],
-                events: vec![load(7, &[("Timer", 40), ("TabUpdate", 2)], 50_000)],
+                events: vec![with_commands(
+                    load(7, &[("Timer", 40), ("TabUpdate", 2)], 50_000),
+                    2,
+                    1,
+                )],
                 ..Default::default()
             },
             0,
@@ -819,8 +842,7 @@ mod tests {
                 window_us: 250_000,
                 missed_us: 20_000_000,
                 dropped: 40,
-                records: vec![traced(41, 2, 2, ApiCommandOutcome::Failed)],
-                events: vec![load(2, &[("Key", 5)], 0)],
+                events: vec![with_commands(load(2, &[("Key", 5)], 0), 1, 1)],
                 ..Default::default()
             },
             21_250,
@@ -845,7 +867,7 @@ mod tests {
         log.push(
             &ApiTraceBatch {
                 window_us: 2_000_000,
-                records: vec![traced(0, 1, 7, ApiCommandOutcome::Denied)],
+                events: vec![with_commands(load(7, &[], 0), 1, 1)],
                 ..Default::default()
             },
             2_000,

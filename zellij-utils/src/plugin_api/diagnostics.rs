@@ -402,6 +402,8 @@ impl From<ProtobufPluginEventLoad> for PluginEventLoad {
             update_time_us: load.update_time_us,
             renders: load.renders,
             render_time_us: load.render_time_us,
+            commands: load.commands,
+            failed_commands: load.failed_commands,
         }
     }
 }
@@ -421,6 +423,8 @@ impl From<PluginEventLoad> for ProtobufPluginEventLoad {
             update_time_us: load.update_time_us,
             renders: load.renders,
             render_time_us: load.render_time_us,
+            commands: load.commands,
+            failed_commands: load.failed_commands,
         }
     }
 }
@@ -830,6 +834,8 @@ mod tests {
                 update_time_us: 1_200,
                 renders: 25,
                 render_time_us: 9_000,
+                commands: 12,
+                failed_commands: 3,
             }],
             records: vec![
                 ApiTraceRecord {

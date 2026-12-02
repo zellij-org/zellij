@@ -64,6 +64,11 @@ pub struct PluginEventLoad {
     pub renders: u32,
     #[prost(uint64, tag="5")]
     pub render_time_us: u64,
+    /// All its commands in the window, though records of some can be dropped.
+    #[prost(uint32, tag="6")]
+    pub commands: u32,
+    #[prost(uint32, tag="7")]
+    pub failed_commands: u32,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

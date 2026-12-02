@@ -58,13 +58,28 @@ struct Buffer {
     window_started: Option<Instant>,
 }
 
-/// What one plugin received during the current window.
+/// What one plugin received and did during the current window.
 #[derive(Debug, Default)]
 struct Load {
     events: HashMap<EventType, u32>,
     update: Duration,
     renders: u32,
     render: Duration,
+    /// Its commands, those that didn't succeed apart: counted as they're
+    /// recorded, before a full buffer can push their records out.
+    commands: u32,
+    failed_commands: u32,
+}
+
+/// The part of a call that took `spent` and just ended that falls inside
+/// the current window. A plugin's calls run one at a time, on its executor
+/// thread, so its time in a window never exceeds the window: a call that
+/// ran through earlier windows, while they showed it idle, counts only for
+/// its part in this one.
+fn within_window(buffer: &Buffer, spent: Duration) -> Duration {
+    buffer
+        .window_started
+        .map_or(spent, |started| spent.min(started.elapsed()))
 }
 
 #[derive(Debug)]
@@ -590,6 +605,7 @@ impl ApiTrace {
     /// An event delivered to a plugin, and the time its `update` took.
     pub fn record_event(&self, plugin_id: PluginId, event_type: EventType, update: Duration) {
         if let Ok(mut buffer) = self.inner.buffer.lock() {
+            let update = within_window(&buffer, update);
             let load = buffer.loads.entry(plugin_id).or_default();
             *load.events.entry(event_type).or_default() += 1;
             load.update += update;
@@ -599,6 +615,7 @@ impl ApiTrace {
     /// A render that events led to, and the time it took.
     pub fn record_render(&self, plugin_id: PluginId, render: Duration) {
         if let Ok(mut buffer) = self.inner.buffer.lock() {
+            let render = within_window(&buffer, render);
             let load = buffer.loads.entry(plugin_id).or_default();
             load.renders += 1;
             load.render += render;
@@ -634,6 +651,11 @@ impl ApiTrace {
             let Ok(mut buffer) = self.inner.buffer.lock() else {
                 return;
             };
+            let load = buffer.loads.entry(plugin_id).or_default();
+            load.commands = load.commands.saturating_add(1);
+            if record.outcome != ApiCommandOutcome::Ok {
+                load.failed_commands = load.failed_commands.saturating_add(1);
+            }
             if !outcome.redacted && self.redacts() {
                 // Redaction came on while the command ran.
                 buffer.dropped += 1;
@@ -689,6 +711,8 @@ impl ApiTrace {
                     update_time_us: load.update.as_micros() as u64,
                     renders: load.renders,
                     render_time_us: load.render.as_micros() as u64,
+                    commands: load.commands,
+                    failed_commands: load.failed_commands,
                 }
             })
             .collect();
@@ -1199,6 +1223,48 @@ mod tests {
     }
 
     #[test]
+    fn a_call_counts_only_for_its_time_in_the_window() {
+        // A thirty-second call ends just after a batch: it ran through the
+        // windows before, and counts here only for its part in this one.
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let _ = trace.take_batch(&BTreeSet::new());
+        trace.record_event(1, EventType::Timer, Duration::from_secs(30));
+        trace.record_render(1, Duration::from_secs(30));
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        let load = &batch.events[0];
+        assert!(
+            load.update_time_us <= batch.window_us && load.render_time_us <= batch.window_us,
+            "{load:?} in a window of {} us",
+            batch.window_us
+        );
+    }
+
+    #[test]
+    fn commands_are_counted_though_a_full_buffer_drops_their_records() {
+        let trace = ApiTrace::default();
+        let senders = ThreadSenders::default();
+        let commands = CAPACITY + 100;
+        for _ in 0..commands {
+            trace.record(
+                &senders,
+                4,
+                Some(CommandType::RunCommand),
+                failed(true),
+                Instant::now(),
+            );
+        }
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        assert_eq!(batch.records.len(), CAPACITY);
+        assert_eq!(batch.dropped, 100);
+        let load = &batch.events[0];
+        assert_eq!(
+            (load.plugin_id, load.commands, load.failed_commands),
+            (4, commands as u32, commands as u32)
+        );
+    }
+
+    #[test]
     fn a_full_buffer_drops_the_oldest_and_says_how_many() {
         let trace = ApiTrace::default();
         let senders = ThreadSenders::default();
@@ -1221,6 +1287,8 @@ mod tests {
     fn events_are_tallied_per_plugin_with_the_time_they_cost() {
         let trace = ApiTrace::default();
         trace.set_active(true);
+        // Long enough a window for the calls below to fit in it.
+        std::thread::sleep(Duration::from_millis(5));
         trace.record_event(5, EventType::Timer, Duration::from_micros(100));
         trace.record_event(5, EventType::Timer, Duration::from_micros(50));
         trace.record_event(5, EventType::TabUpdate, Duration::from_micros(10));

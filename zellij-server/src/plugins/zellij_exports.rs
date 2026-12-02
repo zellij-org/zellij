@@ -303,6 +303,22 @@ fn self_command_has_response(command: &PluginCommand) -> bool {
     )
 }
 
+/// A command answering its plugin with an error, such as a layout that
+/// exists already or a pane that's gone: the plugin gets the error as ever,
+/// and the trace and the plugin's error log count the command as failed.
+/// Redacted, in Zellij's own words: the message can name what the plugin
+/// passed in.
+fn answering_error(message: String) -> String {
+    zellij_utils::errors::note_swallowed_error(
+        &format!(
+            "the command answered with an error; {}",
+            zellij_utils::errors::DETAILS_IN_LOG
+        ),
+        &message,
+    );
+    message
+}
+
 fn self_command_is_forbidden(env: &PluginEnv, command: &PluginCommand) -> bool {
     match env.shared.as_ref() {
         Some(shared) => {
@@ -326,6 +342,7 @@ fn slot_command_target(env: &PluginEnv, slot_id: PluginId) -> std::result::Resul
 }
 
 fn write_slot_command_response(env: &PluginEnv, result: std::result::Result<(), String>) {
+    let result = result.map_err(answering_error);
     let response = ProtobufSlotCommandResponse::from(result);
     wasi_write_object(env, &response.encode_to_vec())
         .with_context(|| format!("failed to write slot command response"))
@@ -1946,7 +1963,9 @@ fn dump_layout(env: &PluginEnv, layout_name: String) {
             result: Some(dump_layout_response::Result::LayoutContent(layout_content)),
         },
         Err(e) => ProtobufDumpLayoutResponse {
-            result: Some(dump_layout_response::Result::Error(e.to_string())),
+            result: Some(dump_layout_response::Result::Error(answering_error(
+                e.to_string(),
+            ))),
         },
     };
 
@@ -2232,16 +2251,18 @@ fn get_focused_pane_info(env: &PluginEnv) {
                 env.plugin_id,
                 acting_client(env)
             );
-            GetFocusedPaneInfoResponse::Err("Timeout retrieving focused pane info".to_string())
+            GetFocusedPaneInfoResponse::Err(answering_error(
+                "Timeout retrieving focused pane info".to_string(),
+            ))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
                 "GetFocusedPaneInfo channel disconnected for plugin {}",
                 env.plugin_id
             );
-            GetFocusedPaneInfoResponse::Err(
+            GetFocusedPaneInfoResponse::Err(answering_error(
                 "Channel disconnected while retrieving focused pane info".to_string(),
-            )
+            ))
         },
     };
 
@@ -3803,7 +3824,7 @@ fn save_keybinds_as_preset(env: &PluginEnv, new_name: String) {
     let response = ProtobufCopyKeybindPresetResponse {
         result: Some(match result {
             Ok(new_name) => CopyResult::NewName(new_name),
-            Err(error) => CopyResult::Error(error),
+            Err(error) => CopyResult::Error(answering_error(error)),
         }),
     };
     wasi_write_object(env, &response.encode_to_vec())
@@ -3837,7 +3858,7 @@ fn write_theme_file(
     let response = ProtobufWriteThemeFileResponse {
         result: Some(match result {
             Ok(path) => WriteResult::Path(path),
-            Err(error) => WriteResult::Error(error),
+            Err(error) => WriteResult::Error(answering_error(error)),
         }),
     };
     wasi_write_object(env, &response.encode_to_vec())
@@ -3864,7 +3885,7 @@ fn delete_theme_file(env: &PluginEnv, name: String) {
     let response = ProtobufWriteThemeFileResponse {
         result: Some(match result {
             Ok(path) => WriteResult::Path(path),
-            Err(error) => WriteResult::Error(error),
+            Err(error) => WriteResult::Error(answering_error(error)),
         }),
     };
     wasi_write_object(env, &response.encode_to_vec())
@@ -3897,7 +3918,7 @@ fn copy_keybind_preset(env: &PluginEnv, preset: String, new_name: String) {
     let response = ProtobufCopyKeybindPresetResponse {
         result: Some(match result {
             Ok(new_name) => CopyResult::NewName(new_name),
-            Err(error) => CopyResult::Error(error),
+            Err(error) => CopyResult::Error(answering_error(error)),
         }),
     };
     wasi_write_object(env, &response.encode_to_vec())
@@ -4825,7 +4846,7 @@ fn kill_sessions_and_reply(env: &PluginEnv, session_names: Vec<String>) {
     });
     let response = match result {
         Ok(()) => KillSessionsResponse::Ok,
-        Err(e) => KillSessionsResponse::Err(e),
+        Err(e) => KillSessionsResponse::Err(answering_error(e)),
     };
     let protobuf_response = ProtobufKillSessionsResponse::from(response);
     wasi_write_object(env, &protobuf_response.encode_to_vec())
@@ -4838,16 +4859,16 @@ fn delete_dead_session_and_reply(env: &PluginEnv, session_name: String) {
     let id = zellij_utils::sessions::resolve_session_id(&session_name)
         .unwrap_or_else(|| session_name.clone());
     let response = match validate_session_folder_name(&id) {
-        Err(e) => DeleteDeadSessionResponse::Err(e),
+        Err(e) => DeleteDeadSessionResponse::Err(answering_error(e)),
         Ok(()) => {
             delete_session_index_row(&session_name);
             notify_session_index_changed(env);
             match std::fs::remove_dir_all(&*ZELLIJ_SESSION_INFO_CACHE_DIR.join(&id)) {
                 Ok(()) => DeleteDeadSessionResponse::Ok,
-                Err(e) => DeleteDeadSessionResponse::Err(format!(
+                Err(e) => DeleteDeadSessionResponse::Err(answering_error(format!(
                     "Failed to delete dead session {}: {}",
                     session_name, e
-                )),
+                ))),
             }
         },
     };
@@ -4872,7 +4893,7 @@ fn delete_all_dead_sessions_and_reply(env: &PluginEnv) {
     });
     let response = match result {
         Ok(()) => DeleteAllDeadSessionsResponse::Ok,
-        Err(e) => DeleteAllDeadSessionsResponse::Err(e),
+        Err(e) => DeleteAllDeadSessionsResponse::Err(answering_error(e)),
     };
     let protobuf_response = ProtobufDeleteAllDeadSessionsResponse::from(response);
     wasi_write_object(env, &protobuf_response.encode_to_vec())
@@ -4906,10 +4927,9 @@ fn dump_session_layout(env: &PluginEnv, tab_index: Option<usize>) {
 
     if let Err(e) = send_result {
         let error_response = ProtobufDumpSessionLayoutResponse {
-            result: Some(dump_session_layout_response::Result::Error(format!(
-                "Failed to send dump layout request: {}",
-                e
-            ))),
+            result: Some(dump_session_layout_response::Result::Error(
+                answering_error(format!("Failed to send dump layout request: {}", e)),
+            )),
             metadata: None,
         };
         let _ = wasi_write_object(env, &error_response.encode_to_vec());
@@ -4922,10 +4942,9 @@ fn dump_session_layout(env: &PluginEnv, tab_index: Option<usize>) {
             Ok(resp) => resp,
             Err(e) => {
                 let error_response = ProtobufDumpSessionLayoutResponse {
-                    result: Some(dump_session_layout_response::Result::Error(format!(
-                        "Timeout waiting for session layout: {}",
-                        e
-                    ))),
+                    result: Some(dump_session_layout_response::Result::Error(
+                        answering_error(format!("Timeout waiting for session layout: {}", e)),
+                    )),
                     metadata: None,
                 };
                 let _ = wasi_write_object(env, &error_response.encode_to_vec());
@@ -4953,7 +4972,9 @@ fn dump_session_layout(env: &PluginEnv, tab_index: Option<usize>) {
             metadata: protobuf_metadata,
         },
         Err(error) => ProtobufDumpSessionLayoutResponse {
-            result: Some(dump_session_layout_response::Result::Error(error)),
+            result: Some(dump_session_layout_response::Result::Error(
+                answering_error(error),
+            )),
             metadata: None,
         },
     };
@@ -5557,10 +5578,10 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
                 env.plugin_id,
                 pane_id
             );
-            PaneScrollbackResponse::Err(format!(
+            PaneScrollbackResponse::Err(answering_error(format!(
                 "Timeout retrieving scrollback for pane {:?}",
                 pane_id
-            ))
+            )))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5568,10 +5589,10 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
                 env.plugin_id,
                 pane_id
             );
-            PaneScrollbackResponse::Err(format!(
+            PaneScrollbackResponse::Err(answering_error(format!(
                 "Channel disconnected while retrieving scrollback for pane {:?}",
                 pane_id
-            ))
+            )))
         },
     };
 
@@ -5676,7 +5697,10 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
                 env.plugin_id,
                 pane_id
             );
-            GetPanePidResponse::Err(format!("Timeout retrieving PID for pane {:?}", pane_id))
+            GetPanePidResponse::Err(answering_error(format!(
+                "Timeout retrieving PID for pane {:?}",
+                pane_id
+            )))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5684,10 +5708,10 @@ fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
                 env.plugin_id,
                 pane_id
             );
-            GetPanePidResponse::Err(format!(
+            GetPanePidResponse::Err(answering_error(format!(
                 "Channel disconnected while retrieving PID for pane {:?}",
                 pane_id
-            ))
+            )))
         },
     };
 
@@ -5737,7 +5761,9 @@ fn get_session_list(env: &PluginEnv) {
             };
             GetSessionListResponse::Ok(snapshot)
         },
-        None => GetSessionListResponse::Err("Session-scan state not initialized".to_string()),
+        None => GetSessionListResponse::Err(answering_error(
+            "Session-scan state not initialized".to_string(),
+        )),
     };
 
     let protobuf_response = ProtobufGetSessionListResponse::from(response);
@@ -5776,10 +5802,10 @@ fn await_pane_running_command_response(
                 env.plugin_id,
                 pane_id
             );
-            GetPaneRunningCommandResponse::Err(format!(
+            GetPaneRunningCommandResponse::Err(answering_error(format!(
                 "Timeout retrieving running command for pane {:?}",
                 pane_id
-            ))
+            )))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5787,10 +5813,10 @@ fn await_pane_running_command_response(
                 env.plugin_id,
                 pane_id
             );
-            GetPaneRunningCommandResponse::Err(format!(
+            GetPaneRunningCommandResponse::Err(answering_error(format!(
                 "Channel disconnected while retrieving running command for pane {:?}",
                 pane_id
-            ))
+            )))
         },
     }
 }
@@ -5844,7 +5870,10 @@ fn await_pane_cwd_response(
                 env.plugin_id,
                 pane_id
             );
-            GetPaneCwdResponse::Err(format!("Timeout retrieving CWD for pane {:?}", pane_id))
+            GetPaneCwdResponse::Err(answering_error(format!(
+                "Timeout retrieving CWD for pane {:?}",
+                pane_id
+            )))
         },
         Err(RecvTimeoutError::Disconnected) => {
             log_plugin_error!(
@@ -5852,10 +5881,10 @@ fn await_pane_cwd_response(
                 env.plugin_id,
                 pane_id
             );
-            GetPaneCwdResponse::Err(format!(
+            GetPaneCwdResponse::Err(answering_error(format!(
                 "Channel disconnected while retrieving CWD for pane {:?}",
                 pane_id
-            ))
+            )))
         },
     }
 }
@@ -5872,7 +5901,7 @@ fn save_layout(env: &PluginEnv, layout_name: String, layout_kdl: String, overwri
 
     let response = try_save_layout(env, &layout_name, &layout_kdl, overwrite)
         .map(|_| SaveLayoutResponse::Ok(()))
-        .unwrap_or_else(SaveLayoutResponse::Err);
+        .unwrap_or_else(|error| SaveLayoutResponse::Err(answering_error(error)));
 
     // Serialize and send response back to plugin
     let protobuf_response = ProtobufSaveLayoutResponse::from(response);
@@ -5944,7 +5973,7 @@ fn delete_layout(env: &PluginEnv, layout_name: String) {
 
     let response = try_delete_layout(env, &layout_name)
         .map(|_| DeleteLayoutResponse::Ok(()))
-        .unwrap_or_else(|e| DeleteLayoutResponse::Err(e));
+        .unwrap_or_else(|e| DeleteLayoutResponse::Err(answering_error(e)));
 
     let protobuf_response: ProtobufDeleteLayoutResponse = response.into();
     let serialized = protobuf_response.encode_to_vec();
@@ -5963,7 +5992,7 @@ fn rename_layout(env: &PluginEnv, old_layout_name: String, new_layout_name: Stri
 
     let response = try_rename_layout(env, &old_layout_name, &new_layout_name)
         .map(|_| RenameLayoutResponse::Ok(()))
-        .unwrap_or_else(|e| RenameLayoutResponse::Err(e));
+        .unwrap_or_else(|e| RenameLayoutResponse::Err(answering_error(e)));
 
     let protobuf_response: ProtobufRenameLayoutResponse = response.into();
     let serialized = protobuf_response.encode_to_vec();
@@ -6046,7 +6075,7 @@ fn edit_layout(env: &PluginEnv, layout_name: String, context: BTreeMap<String, S
 
     let response = try_edit_layout(env, &layout_name, context)
         .map(|_| EditLayoutResponse::Ok(()))
-        .unwrap_or_else(|e| EditLayoutResponse::Err(e));
+        .unwrap_or_else(|e| EditLayoutResponse::Err(answering_error(e)));
 
     let protobuf_response: ProtobufEditLayoutResponse = response.into();
     let serialized = protobuf_response.encode_to_vec();

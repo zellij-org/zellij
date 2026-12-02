@@ -75,6 +75,9 @@ message PluginEventLoad {
   uint64 update_time_us = 3;
   uint32 renders = 4;
   uint64 render_time_us = 5;
+  // All its commands in the window, though records of some can be dropped.
+  uint32 commands = 6;
+  uint32 failed_commands = 7;
 }
 
 message EventCount {

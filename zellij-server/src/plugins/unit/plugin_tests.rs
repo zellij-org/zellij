@@ -10151,6 +10151,76 @@ pub fn a_denied_command_lands_in_the_plugins_error_log() {
 /// The error log record of a failing `exec_cmd`, from a report made with
 /// `redact_diagnostics` as `redact` says: turned off after the error, if
 /// not.
+#[test]
+#[ignore]
+pub fn a_command_answering_with_an_error_counts_as_failed() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadApplicationState,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(&plugin_thread_sender, client_id, &[], false);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // The fixture renames a layout that doesn't exist.
+    let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+        None,
+        Some(client_id),
+        Event::Key(
+            KeyWithModifier::new(BareKey::Char('f'))
+                .with_ctrl_modifier()
+                .with_alt_modifier(),
+        ),
+    )]));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::RedactDiagnostics(false));
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        DiagnosticsReport {
+            sections: vec![DiagnosticsSection::PluginErrors],
+            ..Default::default()
+        },
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let report = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers");
+    teardown();
+    screen_thread.join().unwrap();
+    let answered = received_screen_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|instruction| match instruction {
+            ScreenInstruction::PluginBytes(assets) => assets.iter().any(|asset| {
+                String::from_utf8_lossy(&asset.bytes).contains("Rename nonexistent layout error")
+            }),
+            _ => false,
+        });
+    assert!(answered, "the plugin gets its answer as ever");
+    let record = report
+        .plugin_errors
+        .iter()
+        .flat_map(|log| log.records.iter())
+        .find(|record| record.command.as_deref() == Some("RenameLayout"))
+        .unwrap_or_else(|| panic!("the error answered is recorded: {:?}", report.plugin_errors));
+    assert_eq!(record.kind, PluginErrorKind::Failed, "{record:?}");
+    assert!(record.message.contains("nonexistent_layout"), "{record:?}");
+}
+
 fn exec_cmd_error_record(
     allow_exec_host_cmd: bool,
     redact: bool,
@@ -10248,11 +10318,49 @@ pub fn an_error_a_command_swallows_lands_in_the_plugins_error_log() {
     );
 }
 
+/// The plugin error logs, once they hold `expected` crashes, and a moment
+/// more: a crash recorded twice would show by then. Crashes come from
+/// plugin calls on other threads, so a fixed wait can come too early.
+fn error_logs_once_they_hold_crashes(
+    plugin_thread_sender: &SenderWithContext<PluginInstruction>,
+    expected: u64,
+) -> zellij_utils::diagnostics::DiagnosticsReport {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let report = || {
+        let (sender, receiver) = crossbeam::channel::bounded(1);
+        let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+            DiagnosticsReport {
+                sections: vec![DiagnosticsSection::PluginErrors],
+                ..Default::default()
+            },
+            DiagnosticsReplyTo::Channel(sender),
+        ));
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the plugin thread answers")
+    };
+    let crashes = |report: &DiagnosticsReport| -> u64 {
+        report
+            .plugin_errors
+            .iter()
+            .flat_map(|log| log.records.iter())
+            .filter(|record| record.kind == PluginErrorKind::Crashed)
+            .map(|record| u64::from(record.repeats))
+            .sum()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while crashes(&report()) < expected && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    report()
+}
+
 #[test]
 #[ignore]
 pub fn a_plugin_panic_lands_once_in_its_error_log() {
-    use crate::diagnostics::DiagnosticsReplyTo;
-    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    use zellij_utils::diagnostics::PluginErrorKind;
     let temp_folder = tempdir().unwrap();
     let plugin_host_folder = PathBuf::from(temp_folder.path());
     let cache_path = plugin_host_folder.join("permissions_test.kdl");
@@ -10290,18 +10398,7 @@ pub fn a_plugin_panic_lands_once_in_its_error_log() {
         popup_capture_all_keys: false,
         popup_outside_click: zellij_utils::data::OutsideClick::Block,
     });
-    std::thread::sleep(std::time::Duration::from_millis(1000));
-    let (sender, receiver) = crossbeam::channel::bounded(1);
-    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
-        DiagnosticsReport {
-            sections: vec![DiagnosticsSection::PluginErrors],
-            ..Default::default()
-        },
-        DiagnosticsReplyTo::Channel(sender),
-    ));
-    let report = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the plugin thread answers");
+    let report = error_logs_once_they_hold_crashes(&plugin_thread_sender, 1);
     teardown();
     screen_thread.join().unwrap();
     let crashes: Vec<_> = report
@@ -10334,8 +10431,7 @@ pub fn a_plugin_panic_lands_once_in_its_error_log() {
 pub fn each_instance_s_crash_lands_in_its_plugin_s_error_log() {
     // Both clients' instances panic on the same pipe, within a second of
     // each other: two crashes. Each panic's own trap isn't a third.
-    use crate::diagnostics::DiagnosticsReplyTo;
-    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    use zellij_utils::diagnostics::PluginErrorKind;
     let temp_folder = tempdir().unwrap();
     let plugin_host_folder = PathBuf::from(temp_folder.path());
     let cache_path = plugin_host_folder.join("permissions_test.kdl");
@@ -10375,18 +10471,7 @@ pub fn each_instance_s_crash_lands_in_its_plugin_s_error_log() {
         popup_capture_all_keys: false,
         popup_outside_click: zellij_utils::data::OutsideClick::Block,
     });
-    std::thread::sleep(std::time::Duration::from_millis(1000));
-    let (sender, receiver) = crossbeam::channel::bounded(1);
-    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
-        DiagnosticsReport {
-            sections: vec![DiagnosticsSection::PluginErrors],
-            ..Default::default()
-        },
-        DiagnosticsReplyTo::Channel(sender),
-    ));
-    let report = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
-        .expect("the plugin thread answers");
+    let report = error_logs_once_they_hold_crashes(&plugin_thread_sender, 2);
     teardown();
     screen_thread.join().unwrap();
     let crashes: Vec<_> = report

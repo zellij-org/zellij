@@ -252,13 +252,22 @@ pub struct PluginEventLoad {
     pub plugin_id: u32,
     /// By event type, as `EventType` names it. Ordered by name.
     pub events: Vec<EventCount>,
-    /// Time spent in the plugin's `update` for these events.
+    /// Time spent in the plugin's `update` for these events, within the
+    /// window: a call that began in an earlier one counts only for its
+    /// part since, so a plugin's time never exceeds the window.
     pub update_time_us: u64,
-    /// Render requests the events led to, and the time they took. A shared
-    /// plugin's one request can draw several slots, or none, and its time
-    /// includes handing the result to the screen.
+    /// Render requests the events led to, and the time they took, within
+    /// the window too. A shared plugin's one request can draw several
+    /// slots, or none, and its time includes handing the result to the
+    /// screen.
     pub renders: u32,
     pub render_time_us: u64,
+    /// The plugin's commands in the window, and those that didn't succeed:
+    /// all of them, though a full buffer can drop their records.
+    #[serde(default)]
+    pub commands: u32,
+    #[serde(default)]
+    pub failed_commands: u32,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

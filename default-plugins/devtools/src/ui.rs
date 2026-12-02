@@ -564,11 +564,11 @@ pub fn plugins(
         Text::from(format!("Executor: {}", view.executor)).color_substring(2, "Executor");
     if view.contended {
         executor = Text::from(format!(
-            "Executor: {} · plugins are waiting on each other",
+            "Executor: {} · jobs queued on a thread plugins share",
             view.executor
         ))
         .color_substring(2, "Executor")
-        .error_color_substring("waiting on each other");
+        .error_color_substring("jobs queued on a thread plugins share");
     }
     let mut top = vec![
         Text::from(format!(

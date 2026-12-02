@@ -225,16 +225,21 @@ fn plugin_threads(report: &DiagnosticsReport) -> Check {
         None => check.is(
             Level::Ok,
             format!(
-                "{} thread{} · no plugin waiting on another",
+                "{} thread{} · no jobs queued on a thread plugins share",
                 threads.len(),
                 plural(threads.len())
             ),
         ),
+        // Whose jobs they are isn't known: one plugin's can be queued
+        // behind its own. On a shared thread, they delay the others all
+        // the same.
         Some(thread) => check.is(
             Level::Warning,
             format!(
-                "plugins on thread #{} are waiting on each other ({} jobs)",
-                thread.index, thread.jobs_in_flight
+                "{} jobs queued on thread #{}, shared by {} plugins",
+                thread.jobs_in_flight,
+                thread.index,
+                thread.plugin_ids.len()
             ),
         ),
     };
@@ -326,15 +331,13 @@ fn memory_use(report: &DiagnosticsReport, memory: &MemoryDiagnostics) -> Check {
         .process_rss_bytes
         .map(bytes)
         .unwrap_or_else(|| "unknown".to_string());
-    let at_limit = report
-        .panes
-        .iter()
-        .filter(|pane| {
-            pane.grid
-                .as_ref()
-                .is_some_and(|grid| grid.lines_discarded > 0)
-        })
+    // At the limit now, by its lines; having dropped lines is history: a
+    // cleared pane has dropped some, and has room again.
+    let grids = || report.panes.iter().filter_map(|pane| pane.grid.as_ref());
+    let at_limit = grids()
+        .filter(|grid| grid.scrollback_limit > 0 && grid.scrollback_lines >= grid.scrollback_limit)
         .count();
+    let dropped_lines = grids().filter(|grid| grid.lines_discarded > 0).count();
     let mut summary = format!(
         "process {process} · scrollback {} · plugins {}",
         bytes(memory.scrollback_bytes_estimate),
@@ -346,6 +349,17 @@ fn memory_use(report: &DiagnosticsReport, memory: &MemoryDiagnostics) -> Check {
             plural(at_limit)
         ));
     }
+    let check = if dropped_lines > 0 {
+        check.detail(
+            "Scrollback",
+            format!(
+                "{dropped_lines} pane{} dropped lines at the limit since opened",
+                plural(dropped_lines)
+            ),
+        )
+    } else {
+        check
+    };
     check
         .is(Level::Info, summary)
         .detail(
@@ -515,6 +529,43 @@ mod tests {
         );
         let later = super::checks(&report, None, Some(1), 400_000);
         assert_eq!(later[0].level, Level::Warning, "an old error only warns");
+    }
+
+    #[test]
+    fn checks_claim_only_what_their_counters_show() {
+        let mut report = report(&SECTIONS);
+        report.plugin_executor_threads[0].jobs_in_flight = 2;
+        let pane = |id, lines, discarded| PaneDiagnostics {
+            pane_id: PaneId::Terminal(id),
+            tab_position: 0,
+            grid_count: 1,
+            grid: Some(GridDiagnostics {
+                scrollback_lines: lines,
+                scrollback_limit: 10_000,
+                lines_discarded: discarded,
+                ..Default::default()
+            }),
+        };
+        // One full now; one cleared since it dropped lines.
+        report.panes = vec![pane(1, 10_000, 5), pane(2, 30, 9_000)];
+        let checks = checks(&report, None, Some(1), 0);
+        let named = |area: &str| checks.iter().find(|check| check.area == area).unwrap();
+        assert_eq!(
+            named("Plugin threads").summary,
+            "2 jobs queued on thread #0, shared by 2 plugins",
+            "whose jobs they are isn't known"
+        );
+        let memory = named("Memory");
+        assert!(
+            memory.summary.ends_with("1 pane at the scrollback limit"),
+            "{}",
+            memory.summary
+        );
+        assert!(memory
+            .details
+            .iter()
+            .any(|(label, value)| *label == "Scrollback"
+                && value.starts_with("2 panes dropped lines")));
     }
 
     #[test]
