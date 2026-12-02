@@ -18,5 +18,6 @@ pub use zellij_utils::prompt::{
     ChoiceItem, FormField, FormFieldKind, FormSpec, PromptElement, PromptPlacement, PromptRequest,
     PromptResult, PromptSpec, PromptValue,
 };
+pub use zellij_utils::remote;
 pub use zellij_utils::session_history::SwitchContext;
 pub use zellij_utils::session_history::{SessionArrival, SessionHistoryInfo};

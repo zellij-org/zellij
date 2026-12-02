@@ -329,8 +329,18 @@ pub fn resolve_watch(
 }
 
 pub fn refuse_self_attach(client: &ClientInfo) -> Result<(), ResolutionFailure> {
-    match std::env::var(envs::SESSION_NAME_ENV_KEY) {
-        Ok(val) if val == *client.get_session_name() => Err(ResolutionFailure::to_stderr(
+    refuse_attaching_from(
+        client,
+        std::env::var(envs::SESSION_NAME_ENV_KEY).ok().as_deref(),
+    )
+}
+
+pub fn refuse_attaching_from(
+    client: &ClientInfo,
+    current_session: Option<&str>,
+) -> Result<(), ResolutionFailure> {
+    match current_session {
+        Some(val) if val == client.get_session_name() => Err(ResolutionFailure::to_stderr(
             format!(
                 "You are trying to attach to the current session (\"{}\"). This is not supported.",
                 val

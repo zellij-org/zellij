@@ -26,6 +26,7 @@ pub mod pane_mirror;
 mod plugins;
 mod pty;
 mod pty_writer;
+mod remote_service;
 mod route;
 mod screen;
 mod session_layout_metadata;
@@ -106,7 +107,7 @@ use zellij_utils::{
         ClientAttributes, ClientToServerMsg, ExitReason, IpcReceiveError, IpcReceiverWithContext,
         ServerToClientMsg,
     },
-    shared::web_server_base_url,
+    shared::{web_server_base_url, web_server_base_url_from_config},
 };
 
 pub use zellij_utils::data::ClientId;
@@ -238,7 +239,7 @@ pub enum ServerInstruction {
         triggers: Vec<(InputMode, MouseTrigger)>,
         write_config_to_disk: bool,
     },
-    StartWebServer(ClientId),
+    StartWebServer,
     ShareCurrentSession(ClientId),
     StopSharingCurrentSession(ClientId),
     SendWebClientsForbidden(ClientId),
@@ -308,7 +309,7 @@ impl From<&ServerInstruction> for ServerContext {
             ServerInstruction::SaveKeybindsAsPreset { .. } => ServerContext::SaveKeybindsAsPreset,
             ServerInstruction::WriteThemeFile { .. } => ServerContext::WriteThemeFile,
             ServerInstruction::DeleteThemeFile { .. } => ServerContext::DeleteThemeFile,
-            ServerInstruction::StartWebServer(..) => ServerContext::StartWebServer,
+            ServerInstruction::StartWebServer => ServerContext::StartWebServer,
             ServerInstruction::ShareCurrentSession(..) => ServerContext::ShareCurrentSession,
             ServerInstruction::StopSharingCurrentSession(..) => {
                 ServerContext::StopSharingCurrentSession
@@ -3400,6 +3401,23 @@ fn handle_new_connection(
             );
             return Ok(());
         },
+        ClientToServerMsg::SetWebSharing { share } => {
+            if let Some(session_data) = session_data.read().unwrap().as_ref() {
+                let instruction = if share {
+                    ServerInstruction::ShareCurrentSession(0)
+                } else {
+                    ServerInstruction::StopSharingCurrentSession(0)
+                };
+                let _ = session_data.senders.send_to_server(instruction);
+            }
+            answer_before_registration(
+                &receiver,
+                #[cfg(windows)]
+                reply_stream,
+                ServerToClientMsg::Connected,
+            );
+            return Ok(());
+        },
         ClientToServerMsg::PeerAttentionChanged {
             session_name,
             attention,
@@ -4046,6 +4064,9 @@ pub fn start_server_impl(
                     client_attributes.size,
                     is_web_client,
                 );
+                if starts_web_server_with_session(&runtime_config_options) {
+                    start_web_server(&session_data);
+                }
 
                 session_data
                     .read()
@@ -4778,10 +4799,16 @@ pub fn start_server_impl(
                     history_move,
                     client_id,
                 ) {
-                    Ok(connect_to_session) => {
+                    Ok(HistoryStep::Switch(connect_to_session)) => {
                         let _ = to_server.send(ServerInstruction::SwitchSession(
                             connect_to_session,
                             client_id,
+                            completion_tx,
+                        ));
+                    },
+                    Ok(HistoryStep::GoHome) => {
+                        let _ = to_server.send(ServerInstruction::DetachSession(
+                            vec![client_id],
                             completion_tx,
                         ));
                     },
@@ -4799,7 +4826,9 @@ pub fn start_server_impl(
                 }
             },
             ServerInstruction::SwitchSession(mut connect_to_session, client_id, completion_tx) => {
-                if connect_to_session.name.as_deref() == Some(own_session_name.as_str()) {
+                if connect_to_session.remote_url.is_none()
+                    && connect_to_session.name.as_deref() == Some(own_session_name.as_str())
+                {
                     log::error!("Cannot attach to same session");
                 } else {
                     attach_switch_context(
@@ -5209,15 +5238,9 @@ pub fn start_server_impl(
                     client_id,
                 );
             },
-            ServerInstruction::StartWebServer(client_id) => {
+            ServerInstruction::StartWebServer => {
                 if cfg!(feature = "web_server_capability") {
-                    send_to_client!(
-                        client_id,
-                        os_input,
-                        ServerToClientMsg::StartWebServer,
-                        session_state,
-                        session_data
-                    );
+                    start_web_server(&session_data);
                 } else {
                     // TODO: test this
                     log::error!("Cannot start web server: this instance of Zellij was compiled without web_server_capability");
@@ -6172,7 +6195,8 @@ fn history_move_switch(
     live_sessions: &crate::attention::peers::LiveSessions,
     history_move: zellij_utils::session_history::HistoryMove,
     client_id: ClientId,
-) -> std::result::Result<ConnectToSession, zellij_utils::session_history::SessionHistory> {
+) -> std::result::Result<HistoryStep, zellij_utils::session_history::SessionHistory> {
+    use zellij_utils::session_history::HistoryEntry;
     let mut history = client_histories
         .get(&client_id)
         .cloned()
@@ -6188,35 +6212,63 @@ fn history_move_switch(
                         &target,
                         zellij_utils::session_history::SessionArrival::Toggle,
                     );
-                    return Ok(ConnectToSession {
+                    return Ok(HistoryStep::Switch(ConnectToSession {
                         name: Some(target),
                         switch_context: Some(context),
                         ..Default::default()
-                    });
+                    }));
                 }
             }
             client_histories.insert(client_id, history.clone());
             return Err(history);
         };
-        let is_live = live_sessions
-            .is_live(&target)
-            .unwrap_or_else(|| zellij_utils::consts::session_socket_path(&target).exists());
-        if is_live {
-            history.apply(history_move, own_session_name);
-            return Ok(ConnectToSession {
-                name: Some(target),
-                switch_context: Some(zellij_utils::session_history::SwitchContext {
-                    history,
-                    arrival: Some(history_move.into()),
-                    from_session: Some(own_session_name.to_owned()),
-                    startup_card: None,
-                    disconnect_others: false,
-                }),
-                ..Default::default()
-            });
+        let switch_context = |history| zellij_utils::session_history::SwitchContext {
+            history,
+            arrival: Some(history_move.into()),
+            from_session: Some(own_session_name.to_owned()),
+            startup_card: None,
+            disconnect_others: false,
+        };
+        match HistoryEntry::parse(&target) {
+            HistoryEntry::Home { .. } => {
+                history.apply(history_move, own_session_name);
+                client_histories.insert(client_id, history);
+                return Ok(HistoryStep::GoHome);
+            },
+            HistoryEntry::Remote { url, session } => {
+                if zellij_utils::remote_http::saved_login(url).is_some() {
+                    let (url, session) = (url.to_owned(), session.to_owned());
+                    history.apply(history_move, own_session_name);
+                    return Ok(HistoryStep::Switch(ConnectToSession {
+                        name: Some(session),
+                        remote_url: Some(url),
+                        switch_context: Some(switch_context(history)),
+                        ..Default::default()
+                    }));
+                }
+            },
+            HistoryEntry::Local(_) => {
+                let is_live = live_sessions
+                    .is_live(&target)
+                    .unwrap_or_else(|| zellij_utils::consts::session_socket_path(&target).exists());
+                if is_live {
+                    history.apply(history_move, own_session_name);
+                    return Ok(HistoryStep::Switch(ConnectToSession {
+                        name: Some(target),
+                        switch_context: Some(switch_context(history)),
+                        ..Default::default()
+                    }));
+                }
+            },
         }
         history.remove_session(&target);
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum HistoryStep {
+    Switch(ConnectToSession),
+    GoHome,
 }
 
 fn next_live_session(
@@ -6253,7 +6305,15 @@ fn attach_switch_context(
     client_id: ClientId,
 ) {
     let mut switch_context = connect_to_session.switch_context.take().unwrap_or_default();
-    if switch_context.from_session.is_none() {
+    if connect_to_session.remote_url.is_some() {
+        if switch_context.from_session.is_none() {
+            switch_context.history = client_histories
+                .get(&client_id)
+                .cloned()
+                .unwrap_or_default();
+            switch_context.from_session = Some(own_session_name.to_owned());
+        }
+    } else if switch_context.from_session.is_none() {
         let mut history = client_histories
             .get(&client_id)
             .cloned()
@@ -6437,6 +6497,64 @@ fn notify_every_client_that_the_config_file_changed(
                 .send_to_plugin(PluginInstruction::ConfigFileChangedSinceRead(client_id));
         }
     }
+}
+
+fn start_web_server(session_data: &Arc<RwLock<Option<SessionMetaData>>>) {
+    let Some((config_file, config_dir, base_url, senders)) =
+        session_data.read().unwrap().as_ref().map(|session_data| {
+            (
+                session_data.config_file_path.clone(),
+                session_data.config_file.config_dir.clone(),
+                web_server_base_url_from_config(
+                    session_data
+                        .session_configuration
+                        .saved_configuration()
+                        .options
+                        .clone(),
+                ),
+                session_data.senders.clone(),
+            )
+        })
+    else {
+        return;
+    };
+    let started = thread::Builder::new()
+        .name("web_server_start".to_owned())
+        .spawn(move || {
+            let instruction = web_server_start_outcome(
+                zellij_utils::web_server_commands::local_web_server().running,
+                base_url,
+                || {
+                    zellij_utils::web_server_commands::start_web_server_process(
+                        config_file.as_deref(),
+                        config_dir.as_deref(),
+                    )
+                },
+            );
+            let _ = senders.send_to_server(instruction);
+        });
+    if let Err(e) = started {
+        log::error!("Failed to start the web server: {}", e);
+    }
+}
+
+fn web_server_start_outcome(
+    already_running: bool,
+    base_url: String,
+    launch: impl FnOnce() -> std::result::Result<(), String>,
+) -> ServerInstruction {
+    let outcome = if already_running { Ok(()) } else { launch() };
+    match outcome {
+        Ok(()) => ServerInstruction::WebServerStarted(base_url),
+        Err(error) => {
+            log::error!("Failed to start the web server: {}", error);
+            ServerInstruction::FailedToStartWebServer(error)
+        },
+    }
+}
+
+fn starts_web_server_with_session(options: &Options) -> bool {
+    cfg!(feature = "web_server_capability") && options.web_server == Some(true)
 }
 
 fn load_saved_config_from_disk(
@@ -6664,6 +6782,95 @@ mod adopted_history_tests {
             adopt_client_history(&mut client_histories, "s2", 4, SessionHistory::default())
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod web_server_start_tests {
+    use super::*;
+
+    #[test]
+    fn a_running_web_server_is_reported_as_started_without_launching_another() {
+        let mut launched = false;
+        let instruction = web_server_start_outcome(true, "https://box:8082".to_owned(), || {
+            launched = true;
+            Ok(())
+        });
+        assert!(!launched);
+        assert!(
+            matches!(instruction, ServerInstruction::WebServerStarted(ref url) if url == "https://box:8082")
+        );
+    }
+
+    #[test]
+    fn a_stopped_web_server_is_launched_and_its_failure_is_passed_on() {
+        let mut launched = false;
+        let started = web_server_start_outcome(false, "http://127.0.0.1:8082".to_owned(), || {
+            launched = true;
+            Ok(())
+        });
+        assert!(launched);
+        assert!(matches!(started, ServerInstruction::WebServerStarted(_)));
+        let failed = web_server_start_outcome(false, String::new(), || {
+            Err("port 8082 is in use".to_owned())
+        });
+        assert!(
+            matches!(failed, ServerInstruction::FailedToStartWebServer(ref error) if error == "port 8082 is in use")
+        );
+    }
+
+    #[test]
+    fn only_web_server_true_starts_the_web_server_with_the_session() {
+        let mut options = Options::default();
+        assert!(!starts_web_server_with_session(&options));
+        options.web_server = Some(false);
+        assert!(!starts_web_server_with_session(&options));
+        options.web_server = Some(true);
+        assert_eq!(
+            starts_web_server_with_session(&options),
+            cfg!(feature = "web_server_capability")
+        );
+    }
+}
+
+#[cfg(test)]
+mod way_home_tests {
+    use super::*;
+    use zellij_utils::session_history::{home_entry, HistoryMove, SessionHistory};
+
+    #[test]
+    fn toggling_back_past_a_remote_arrival_goes_home_to_the_other_machine() {
+        let home = home_entry("A-laptop on laptop").unwrap();
+        let mut history = SessionHistory::default();
+        history.record_switch(&home, "B-main");
+        let mut client_histories = HashMap::new();
+        client_histories.insert(3, history);
+        let step = history_move_switch(
+            &mut client_histories,
+            "B-main",
+            &crate::attention::peers::LiveSessions::default(),
+            HistoryMove::Toggle,
+            3,
+        );
+        assert_eq!(step, Ok(HistoryStep::GoHome));
+    }
+
+    #[test]
+    fn a_session_on_a_machine_this_one_is_not_logged_in_to_is_skipped() {
+        let remote =
+            zellij_utils::session_history::remote_entry("https://nowhere.invalid:1", "api");
+        let mut history = SessionHistory::default();
+        history.record_switch(&remote, "A-laptop");
+        let mut client_histories = HashMap::new();
+        client_histories.insert(4, history);
+        let step = history_move_switch(
+            &mut client_histories,
+            "A-laptop",
+            &crate::attention::peers::LiveSessions::default(),
+            HistoryMove::Back,
+            4,
+        );
+        assert!(step.is_err());
     }
 }
 

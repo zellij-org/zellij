@@ -1662,6 +1662,8 @@ pub struct ConnectToSession {
     pub cwd: ::core::option::Option<::prost::alloc::string::String>,
     #[prost(message, optional, tag="7")]
     pub switch_context: ::core::option::Option<SwitchContext>,
+    #[prost(string, optional, tag="8")]
+    pub remote_url: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4269,7 +4271,7 @@ impl AppStartupMode {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ClientToServerMsg {
-    #[prost(oneof="client_to_server_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38")]
+    #[prost(oneof="client_to_server_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39")]
     pub message: ::core::option::Option<client_to_server_msg::Message>,
 }
 /// Nested message and enum types in `ClientToServerMsg`.
@@ -4303,10 +4305,6 @@ pub mod client_to_server_msg {
         KillSession(super::KillSessionMsg),
         #[prost(message, tag="13")]
         ConnStatus(super::ConnStatusMsg),
-        #[prost(message, tag="14")]
-        WebServerStarted(super::WebServerStartedMsg),
-        #[prost(message, tag="15")]
-        FailedToStartWebServer(super::FailedToStartWebServerMsg),
         #[prost(message, tag="16")]
         AttachWatcherClient(super::AttachWatcherClientMsg),
         #[prost(message, tag="17")]
@@ -4353,6 +4351,8 @@ pub mod client_to_server_msg {
         ClipboardPasteSupport(super::ClipboardPasteSupportMsg),
         #[prost(message, tag="38")]
         SubscribeToEvents(super::SubscribeToEventsMsg),
+        #[prost(message, tag="39")]
+        SetWebSharing(super::SetWebSharingMsg),
     }
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
@@ -4458,18 +4458,6 @@ pub struct ConnStatusMsg {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
-pub struct WebServerStartedMsg {
-    #[prost(string, tag="1")]
-    pub base_url: ::prost::alloc::string::String,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct FailedToStartWebServerMsg {
-    #[prost(string, tag="1")]
-    pub error: ::prost::alloc::string::String,
-}
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct SubscribeToPaneRendersMsg {
     #[prost(message, repeated, tag="1")]
     pub pane_ids: ::prost::alloc::vec::Vec<PaneId>,
@@ -4565,6 +4553,12 @@ pub struct RequestSessionPreviewMsg {
 pub struct RequestSessionAttentionMsg {
     #[prost(bool, tag="1")]
     pub include_command_text: bool,
+}
+#[allow(clippy::derive_partial_eq_without_eq)]
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetWebSharingMsg {
+    #[prost(bool, tag="1")]
+    pub share: bool,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4834,7 +4828,7 @@ impl MirrorCloseReason {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct ServerToClientMsg {
-    #[prost(oneof="server_to_client_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28")]
+    #[prost(oneof="server_to_client_msg::Message", tags="1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28")]
     pub message: ::core::option::Option<server_to_client_msg::Message>,
 }
 /// Nested message and enum types in `ServerToClientMsg`.
@@ -4862,8 +4856,6 @@ pub mod server_to_client_msg {
         CliPipeOutput(super::CliPipeOutputMsg),
         #[prost(message, tag="10")]
         QueryTerminalSize(super::QueryTerminalSizeMsg),
-        #[prost(message, tag="11")]
-        StartWebServer(super::StartWebServerMsg),
         #[prost(message, tag="12")]
         RenamedSession(super::RenamedSessionMsg),
         #[prost(message, tag="13")]
@@ -4998,11 +4990,6 @@ pub struct CliPipeOutputMsg {
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct QueryTerminalSizeMsg {
-}
-/// Empty message
-#[allow(clippy::derive_partial_eq_without_eq)]
-#[derive(Clone, PartialEq, ::prost::Message)]
-pub struct StartWebServerMsg {
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]

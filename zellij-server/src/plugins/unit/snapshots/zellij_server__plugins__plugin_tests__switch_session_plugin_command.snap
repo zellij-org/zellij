@@ -1,6 +1,5 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
-assertion_line: 7080
 expression: "format!(\"{:#?}\",\nswitch_session_event).replace(&format!(\"{:?}\", temp_folder.path()), \"\\\"CWD\\\"\")"
 ---
 Some(
@@ -16,6 +15,7 @@ Some(
                 "CWD",
             ),
             switch_context: None,
+            remote_url: None,
         },
         1,
         Some(
