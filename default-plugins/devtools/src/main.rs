@@ -722,14 +722,7 @@ impl DevTools {
     /// when switching tabs, so a tab never waits a full period.
     fn poll_diagnostics(&self) {
         if self.permission == Some(PermissionStatus::Granted) {
-            let request = DiagnosticsRequest::new(sections_for(self.tab));
-            // The Overview needs only each plugin's latest error, and the
-            // counts: whole logs are for the Errors view.
-            let request = match self.tab {
-                Tab::Overview => request.with_error_records_per_plugin(1),
-                _ => request,
-            };
-            request_diagnostics_with(request);
+            request_diagnostics_with(diagnostics_request(self.tab));
         }
     }
 
@@ -873,6 +866,7 @@ impl DevTools {
                 errors,
                 plugins_with_errors,
                 total,
+                rows_per_plugin: report.and_then(|report| report.error_records_per_plugin),
                 now_ms,
                 unsupported: unsupported.as_deref(),
             });
@@ -1035,6 +1029,23 @@ fn mouse_across(tables: &mut [TableState], focus: &mut usize, mouse: Mouse) -> M
 }
 
 /// The diagnostics sections a tab shows.
+/// Each plugin's latest error rows the Errors view shows. The server keeps
+/// more, which `zellij action dump-diagnostics` lists: all of them, from
+/// many failing plugins, could outgrow this plugin's memory.
+const ERROR_ROWS_SHOWN: u32 = 16;
+
+/// What a tab polls for. Errors come capped, per plugin, to the latest few:
+/// the counts still cover them all.
+fn diagnostics_request(tab: Tab) -> DiagnosticsRequest {
+    let request = DiagnosticsRequest::new(sections_for(tab));
+    match tab {
+        // Each plugin's latest error, for the Overview's check.
+        Tab::Overview => request.with_error_records_per_plugin(1),
+        Tab::Plugins => request.with_error_records_per_plugin(ERROR_ROWS_SHOWN),
+        Tab::Memory | Tab::Threads => request,
+    }
+}
+
 fn sections_for(tab: Tab) -> &'static [DiagnosticsSection] {
     match tab {
         Tab::Overview => &health::SECTIONS,
@@ -1047,6 +1058,21 @@ fn sections_for(tab: Tab) -> &'static [DiagnosticsSection] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tabs_ask_for_few_error_rows_of_each_plugin() {
+        let rows = |tab| diagnostics_request(tab).error_records_per_plugin;
+        assert_eq!(rows(Tab::Overview), Some(1));
+        assert_eq!(rows(Tab::Plugins), Some(ERROR_ROWS_SHOWN));
+        for tab in [Tab::Memory, Tab::Threads] {
+            assert!(
+                !diagnostics_request(tab)
+                    .sections
+                    .contains(&DiagnosticsSection::PluginErrors),
+                "{tab:?} asks for no errors at all"
+            );
+        }
+    }
 
     #[test]
     fn a_permission_granted_while_hidden_waits_to_be_shown() {

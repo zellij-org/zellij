@@ -1,5 +1,6 @@
 use super::PluginId;
 use crate::background_jobs::BackgroundJob;
+use crate::plugins::api_trace::CallKind;
 use crate::plugins::pipes::{pipes_to_block_or_unblock, PipeStateChange};
 use crate::plugins::plugin_loader::PluginLoader;
 use crate::plugins::plugin_map::{PluginMap, RunningPlugin, SharedSlot, Subscriptions};
@@ -549,13 +550,15 @@ pub fn apply_events_job(
         }
         let mut event = event.clone();
         super::wasm_bridge::redact_event_for_plugin(running_plugin.store.data(), &mut event);
-        let update_started = counter.is_some().then(std::time::Instant::now);
+        let traced_update = counter
+            .as_ref()
+            .map(|counter| counter.start_call(instance_id, CallKind::Update));
         match call_update(&mut running_plugin, &event, keybinds.as_deref(), context) {
             // Neither counted nor rendered: the plugin never got it.
             Ok(None) => {},
             Ok(Some(requested)) => {
-                if let (Some(counter), Some(started)) = (&counter, update_started) {
-                    counter.record_event(instance_id, event_type, started.elapsed());
+                if let Some(call) = traced_update {
+                    call.delivered(event_type);
                 }
                 render = render.merge(requested);
                 if event_type == EventType::PermissionRequestResult {
@@ -569,14 +572,16 @@ pub fn apply_events_job(
         }
     }
     send_pipe_changes(&senders, &mut running_plugin, instance_id, None);
-    let render_started = (counter.is_some() && !matches!(render, RenderResponse::Nothing))
-        .then(std::time::Instant::now);
+    let traced_render = counter
+        .as_ref()
+        .filter(|_| !matches!(render, RenderResponse::Nothing))
+        .map(|counter| counter.start_call(instance_id, CallKind::Render));
     if let Err(e) = render_request(&senders, &mut running_plugin, render) {
         report_instance_error(&senders, &running_plugin, e);
         return;
     }
-    if let (Some(counter), Some(started)) = (&counter, render_started) {
-        counter.record_render(instance_id, started.elapsed());
+    if let Some(call) = traced_render {
+        call.rendered();
     }
 }
 

@@ -687,6 +687,9 @@ pub struct ErrorsView<'a> {
     pub errors: &'a [ErrorRow],
     pub plugins_with_errors: usize,
     pub total: u64,
+    /// The latest rows of each plugin's log the report holds, if it's
+    /// capped: the total counts them all.
+    pub rows_per_plugin: Option<u32>,
     /// For the ages, in milliseconds since the Unix epoch.
     pub now_ms: u64,
     pub unsupported: Option<&'a str>,
@@ -709,14 +712,23 @@ pub fn plugin_errors(
         Text::from("No plugin errors since the plugins loaded.")
             .color_substring(2, "No plugin errors")
     } else {
+        let shown = match view.rows_per_plugin {
+            Some(rows) => format!("latest {rows} per plugin shown"),
+            None => "latest kept per plugin".to_string(),
+        };
         Text::from(format!(
-            "{} errors in {} plugins since they loaded (latest kept per plugin)",
+            "{} errors in {} plugins since they loaded ({shown})",
             view.total, view.plugins_with_errors
         ))
         .color_substring(2, "errors")
     };
     let explanation = match view.unsupported {
         Some(sections) => unsupported_line(sections),
+        None if view.rows_per_plugin.is_some() => Text::from(
+            "Failed, denied, forbidden and unreadable commands, and crashes. \
+             `zellij action dump-diagnostics` lists all kept.",
+        )
+        .dim_all(),
         None => {
             Text::from("Failed, denied, forbidden and unreadable commands, and crashes.").dim_all()
         },

@@ -281,12 +281,13 @@ pub struct PluginEventLoad {
     pub plugin_id: u32,
     /// By event type, as `EventType` names it. Ordered by name.
     pub events: Vec<EventCount>,
-    /// Time spent in the plugin's `update` for these events, within the
-    /// window: a call that began in an earlier one counts only for its
-    /// part since, so a plugin's time never exceeds the window.
+    /// Time the plugin spent in `update` within the window. A call counts
+    /// in every window it runs through, for its part in each, and its
+    /// event once it ends: a plugin stuck in a long call shows busy while
+    /// it's stuck, and its time never exceeds the window.
     pub update_time_us: u64,
-    /// Render requests the events led to, and the time they took, within
-    /// the window too. A shared plugin's one request can draw several
+    /// Render requests the events led to, and the time they took, counted
+    /// the same way. A shared plugin's one request can draw several
     /// slots, or none, and its time includes handing the result to the
     /// screen.
     pub renders: u32,

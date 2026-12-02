@@ -230,16 +230,17 @@ fn plugin_threads(report: &DiagnosticsReport) -> Check {
                 plural(threads.len())
             ),
         ),
-        // Whose jobs they are isn't known: one plugin's can be queued
-        // behind its own. On a shared thread, they delay the others all
-        // the same.
+        // In flight counts the job running, and those waiting behind it.
+        // Whose jobs they are isn't known: one plugin's can wait behind its
+        // own. On a shared thread, they delay the others all the same.
         Some(thread) => check.is(
             Level::Warning,
             format!(
-                "{} jobs queued on thread #{}, shared by {} plugins",
+                "{} jobs in flight on thread #{}, shared by {} plugins ({} waiting)",
                 thread.jobs_in_flight,
                 thread.index,
-                thread.plugin_ids.len()
+                thread.plugin_ids.len(),
+                thread.jobs_in_flight - 1
             ),
         ),
     };
@@ -552,8 +553,8 @@ mod tests {
         let named = |area: &str| checks.iter().find(|check| check.area == area).unwrap();
         assert_eq!(
             named("Plugin threads").summary,
-            "2 jobs queued on thread #0, shared by 2 plugins",
-            "whose jobs they are isn't known"
+            "2 jobs in flight on thread #0, shared by 2 plugins (1 waiting)",
+            "one runs, one waits; whose they are isn't known"
         );
         let memory = named("Memory");
         assert!(

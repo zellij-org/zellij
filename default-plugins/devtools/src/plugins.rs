@@ -189,7 +189,7 @@ pub fn executor_summary(threads: &[ExecutorThreadDiagnostics]) -> (String, bool)
         .map(|thread| {
             let plugins = thread.plugin_ids.len();
             format!(
-                "#{} {} plugin{}, {} job{}",
+                "#{} {} plugin{}, {} job{} in flight",
                 thread.index,
                 plugins,
                 if plugins == 1 { "" } else { "s" },
@@ -1123,7 +1123,7 @@ mod tests {
         assert_eq!(
             executor_summary(&threads),
             (
-                "#0 2 plugins, 0 jobs · #1 1 plugin, 1 job".to_string(),
+                "#0 2 plugins, 0 jobs in flight · #1 1 plugin, 1 job in flight".to_string(),
                 false
             )
         );

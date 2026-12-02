@@ -56,6 +56,8 @@ struct Buffer {
     /// The current batch's window started here: when the trace came on, or
     /// at the previous batch.
     window_started: Option<Instant>,
+    /// Plugin calls running now, by the id their `TracedCall` holds.
+    running: HashMap<u64, RunningCall>,
 }
 
 /// What one plugin received and did during the current window.
@@ -71,15 +73,76 @@ struct Load {
     failed_commands: u32,
 }
 
-/// The part of a call that took `spent` and just ended that falls inside
-/// the current window. A plugin's calls run one at a time, on its executor
-/// thread, so its time in a window never exceeds the window: a call that
-/// ran through earlier windows, while they showed it idle, counts only for
-/// its part in this one.
-fn within_window(buffer: &Buffer, spent: Duration) -> Duration {
-    buffer
-        .window_started
-        .map_or(spent, |started| spent.min(started.elapsed()))
+/// A plugin's `update` or `render` call, while it runs.
+#[derive(Debug)]
+struct RunningCall {
+    plugin_id: PluginId,
+    kind: CallKind,
+    /// Its time before this is counted already, in earlier batches.
+    counted_until: Instant,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallKind {
+    Update,
+    Render,
+}
+
+/// What a call that ended counts as, besides its time.
+#[derive(Debug, Clone, Copy)]
+enum CallEnd {
+    /// The plugin got this event.
+    Event(EventType),
+    Render,
+    /// It failed, or never reached the plugin: its time counts, no event or
+    /// render does.
+    Uncounted,
+}
+
+/// A call's time from `from` to `now` that falls in the current window. A
+/// plugin's calls run one at a time, on its executor thread, so its time
+/// in a window never exceeds the window.
+fn spent_in_window(window_started: Option<Instant>, from: Instant, now: Instant) -> Duration {
+    let from = window_started.map_or(from, |started| from.max(started));
+    now.saturating_duration_since(from)
+}
+
+/// A plugin's `update` or `render` call the trace times, from
+/// [`ApiTrace::start_call`] until it's dropped. Each batch while it runs
+/// counts the part of it in its window, so a plugin stuck in a long call
+/// shows busy while it's stuck; the batch after it ends counts the rest.
+/// Dropped without saying how it ended, as when the call fails, its time
+/// still counts.
+#[derive(Debug)]
+pub struct TracedCall {
+    trace: ApiTrace,
+    id: u64,
+    ended: bool,
+}
+
+impl TracedCall {
+    /// The `update` call ended, and the plugin got `event_type`.
+    pub fn delivered(mut self, event_type: EventType) {
+        self.end_at(CallEnd::Event(event_type), Instant::now());
+    }
+
+    /// The `render` call ended.
+    pub fn rendered(mut self) {
+        self.end_at(CallEnd::Render, Instant::now());
+    }
+
+    fn end_at(&mut self, end: CallEnd, now: Instant) {
+        self.ended = true;
+        self.trace.end_call(self.id, end, now);
+    }
+}
+
+impl Drop for TracedCall {
+    fn drop(&mut self) {
+        if !self.ended {
+            self.end_at(CallEnd::Uncounted, Instant::now());
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -90,6 +153,9 @@ struct Inner {
     started_at: Instant,
     started_at_unix_us: u64,
     next_seq: AtomicU64,
+    /// Out of the buffer, which turning the trace off and on replaces: a
+    /// call from before then never takes the id of one after.
+    next_call: AtomicU64,
     buffer: Mutex<Buffer>,
     flush_requested: AtomicBool,
     flusher_running: AtomicBool,
@@ -151,6 +217,7 @@ impl Default for ApiTrace {
                 started_at: Instant::now(),
                 started_at_unix_us,
                 next_seq: AtomicU64::new(0),
+                next_call: AtomicU64::new(0),
                 buffer: Mutex::new(Buffer::default()),
                 flush_requested: AtomicBool::new(false),
                 flusher_running: AtomicBool::new(false),
@@ -604,23 +671,49 @@ impl ApiTrace {
         }
     }
 
-    /// An event delivered to a plugin, and the time its `update` took.
-    pub fn record_event(&self, plugin_id: PluginId, event_type: EventType, update: Duration) {
+    /// A plugin's `update` call, or the `render` that events led to,
+    /// starting now: timed until the `TracedCall` ends.
+    pub fn start_call(&self, plugin_id: PluginId, kind: CallKind) -> TracedCall {
+        self.start_call_at(plugin_id, kind, Instant::now())
+    }
+
+    fn start_call_at(&self, plugin_id: PluginId, kind: CallKind, started: Instant) -> TracedCall {
+        let id = self.inner.next_call.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut buffer) = self.inner.buffer.lock() {
-            let update = within_window(&buffer, update);
-            let load = buffer.loads.entry(plugin_id).or_default();
-            *load.events.entry(event_type).or_default() += 1;
-            load.update += update;
+            buffer.running.insert(
+                id,
+                RunningCall {
+                    plugin_id,
+                    kind,
+                    counted_until: started,
+                },
+            );
+        }
+        TracedCall {
+            trace: self.clone(),
+            id,
+            ended: false,
         }
     }
 
-    /// A render that events led to, and the time it took.
-    pub fn record_render(&self, plugin_id: PluginId, render: Duration) {
-        if let Ok(mut buffer) = self.inner.buffer.lock() {
-            let render = within_window(&buffer, render);
-            let load = buffer.loads.entry(plugin_id).or_default();
-            load.renders += 1;
-            load.render += render;
+    fn end_call(&self, id: u64, end: CallEnd, now: Instant) {
+        let Ok(mut buffer) = self.inner.buffer.lock() else {
+            return;
+        };
+        // Gone if the trace went off meanwhile.
+        let Some(call) = buffer.running.remove(&id) else {
+            return;
+        };
+        let spent = spent_in_window(buffer.window_started, call.counted_until, now);
+        let load = buffer.loads.entry(call.plugin_id).or_default();
+        match call.kind {
+            CallKind::Update => load.update += spent,
+            CallKind::Render => load.render += spent,
+        }
+        match end {
+            CallEnd::Event(event_type) => *load.events.entry(event_type).or_default() += 1,
+            CallEnd::Render => load.renders += 1,
+            CallEnd::Uncounted => {},
         }
     }
 
@@ -685,10 +778,35 @@ impl ApiTrace {
     pub fn take_batch(&self, excluded: &BTreeSet<PluginId>) -> Option<ApiTraceBatch> {
         self.inner.flush_requested.store(false, Ordering::Relaxed);
         let mut buffer = self.inner.buffer.lock().ok()?;
-        if buffer.records.is_empty() && buffer.dropped == 0 && buffer.loads.is_empty() {
+        let calls_running = buffer
+            .running
+            .values()
+            .any(|call| !excluded.contains(&call.plugin_id));
+        if buffer.records.is_empty()
+            && buffer.dropped == 0
+            && buffer.loads.is_empty()
+            && !calls_running
+        {
             return None;
         }
         let now = Instant::now();
+        // Calls still running count for their part in this window, and go
+        // on counting in the next.
+        let Buffer {
+            running,
+            loads,
+            window_started,
+            ..
+        } = &mut *buffer;
+        for call in running.values_mut() {
+            let spent = spent_in_window(*window_started, call.counted_until, now);
+            call.counted_until = now;
+            let load = loads.entry(call.plugin_id).or_default();
+            match call.kind {
+                CallKind::Update => load.update += spent,
+                CallKind::Render => load.render += spent,
+            }
+        }
         let window_started = buffer.window_started.replace(now).unwrap_or(now);
         let mut records = std::mem::take(&mut buffer.records);
         records.retain(|record| !excluded.contains(&record.plugin_id));
@@ -1284,15 +1402,32 @@ mod tests {
         assert!(flushes >= 1);
     }
 
+    /// A call of `micros`, which starts after the current window does.
+    fn timed_call(trace: &ApiTrace, plugin_id: PluginId, end: CallEnd, micros: u64) {
+        let kind = match end {
+            CallEnd::Render => CallKind::Render,
+            _ => CallKind::Update,
+        };
+        let started = Instant::now();
+        let mut call = trace.start_call_at(plugin_id, kind, started);
+        call.end_at(end, started + Duration::from_micros(micros));
+    }
+
     #[test]
     fn a_call_counts_only_for_its_time_in_the_window() {
-        // A thirty-second call ends just after a batch: it ran through the
-        // windows before, and counts here only for its part in this one.
+        // Calls that began thirty seconds ago, before the trace came on,
+        // end just after a batch: they count here only for their part in
+        // this window.
         let trace = ApiTrace::default();
+        let long_ago = Instant::now()
+            .checked_sub(Duration::from_secs(30))
+            .unwrap_or_else(Instant::now);
         trace.set_active(true);
+        let mut update = trace.start_call_at(1, CallKind::Update, long_ago);
+        let mut render = trace.start_call_at(1, CallKind::Render, long_ago);
         let _ = trace.take_batch(&BTreeSet::new());
-        trace.record_event(1, EventType::Timer, Duration::from_secs(30));
-        trace.record_render(1, Duration::from_secs(30));
+        update.end_at(CallEnd::Event(EventType::Timer), Instant::now());
+        render.end_at(CallEnd::Render, Instant::now());
         let batch = trace.take_batch(&BTreeSet::new()).unwrap();
         let load = &batch.events[0];
         assert!(
@@ -1346,16 +1481,82 @@ mod tests {
     }
 
     #[test]
+    fn a_long_call_counts_in_every_window_it_runs_through() {
+        // Batches come every so often, as other plugins keep the trace
+        // busy, while one plugin is stuck in its `update`: each shows it
+        // busy, and all of them together the whole of its call.
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let started = Instant::now();
+        let mut call = trace.start_call_at(3, CallKind::Update, started);
+        let mut counted_us = 0;
+        for _ in 0..3 {
+            std::thread::sleep(Duration::from_millis(20));
+            let batch = trace
+                .take_batch(&BTreeSet::new())
+                .expect("a call running is something to show");
+            let load = &batch.events[0];
+            assert_eq!(load.plugin_id, 3);
+            assert!(load.events.is_empty(), "its event counts once it ends");
+            assert!(
+                load.update_time_us > 10_000 && load.update_time_us <= batch.window_us,
+                "{load:?} in a window of {} us",
+                batch.window_us
+            );
+            counted_us += load.update_time_us;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+        let ended = Instant::now();
+        call.end_at(CallEnd::Event(EventType::Timer), ended);
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        assert_eq!(batch.events[0].events.len(), 1, "counted at the end");
+        counted_us += batch.events[0].update_time_us;
+        let elapsed_us = ended.duration_since(started).as_micros() as u64;
+        // Each batch rounds down to the microsecond.
+        assert!(
+            counted_us <= elapsed_us && counted_us + 4 >= elapsed_us,
+            "{counted_us} us counted of a {elapsed_us} us call"
+        );
+    }
+
+    #[test]
+    fn a_call_that_fails_counts_its_time_but_no_event() {
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let call = trace.start_call(6, CallKind::Update);
+        std::thread::sleep(Duration::from_millis(2));
+        drop(call);
+        let batch = trace.take_batch(&BTreeSet::new()).unwrap();
+        let load = &batch.events[0];
+        assert!(
+            load.events.is_empty() && load.update_time_us >= 2_000,
+            "{load:?}"
+        );
+        assert!(
+            trace.take_batch(&BTreeSet::new()).is_none(),
+            "it ended: nothing runs"
+        );
+    }
+
+    #[test]
+    fn a_reader_running_no_call_shows_none() {
+        // The trace's own reader is left out of it, while a call of its
+        // runs too.
+        let trace = ApiTrace::default();
+        trace.set_active(true);
+        let _call = trace.start_call(8, CallKind::Render);
+        assert!(trace.take_batch(&BTreeSet::from([8])).is_none());
+    }
+
+    #[test]
     fn events_are_tallied_per_plugin_with_the_time_they_cost() {
         let trace = ApiTrace::default();
         trace.set_active(true);
-        // Long enough a window for the calls below to fit in it.
-        std::thread::sleep(Duration::from_millis(5));
-        trace.record_event(5, EventType::Timer, Duration::from_micros(100));
-        trace.record_event(5, EventType::Timer, Duration::from_micros(50));
-        trace.record_event(5, EventType::TabUpdate, Duration::from_micros(10));
-        trace.record_render(5, Duration::from_micros(400));
-        trace.record_event(2, EventType::Key, Duration::from_micros(1));
+        timed_call(&trace, 5, CallEnd::Event(EventType::Timer), 100);
+        timed_call(&trace, 5, CallEnd::Event(EventType::Timer), 50);
+        timed_call(&trace, 5, CallEnd::Event(EventType::TabUpdate), 10);
+        timed_call(&trace, 5, CallEnd::Render, 400);
+        timed_call(&trace, 2, CallEnd::Event(EventType::Key), 1);
         let batch = trace.take_batch(&BTreeSet::new()).unwrap();
         let ids: Vec<u32> = batch.events.iter().map(|load| load.plugin_id).collect();
         assert_eq!(ids, vec![2, 5]);
@@ -1417,7 +1618,7 @@ mod tests {
                 ok(),
                 Instant::now(),
             );
-            trace.record_event(plugin_id, EventType::Timer, Duration::from_micros(1));
+            timed_call(&trace, plugin_id, CallEnd::Event(EventType::Timer), 1);
         }
         let batch = trace.take_batch(&BTreeSet::from([3])).unwrap();
         let plugins: Vec<u32> = batch
