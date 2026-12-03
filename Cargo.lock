@@ -1196,6 +1196,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "devtools"
+version = "0.1.0"
+dependencies = [
+ "zellij-tile",
+]
+
+[[package]]
 name = "dialoguer"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6652,6 +6659,7 @@ dependencies = [
  "url",
  "uuid",
  "wasmi",
+ "wasmi_core",
  "wasmi_wasi",
  "windows-sys 0.59.0",
  "zellij-utils",

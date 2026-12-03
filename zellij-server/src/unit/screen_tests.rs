@@ -21399,3 +21399,186 @@ fn pasting_into_a_held_pane_reports_its_closing() {
     let names = event_names(&run.events);
     assert!(names.contains(&"pane_closed".to_owned()), "{:?}", names);
 }
+
+/// Sends `request` to a screen with two panes in its first tab and one in
+/// its second, and returns what the screen forwarded to the plugin thread.
+fn diagnostics_forwarded_for(
+    request: zellij_utils::diagnostics::DiagnosticsRequest,
+) -> (
+    zellij_utils::diagnostics::DiagnosticsReport,
+    crate::diagnostics::DiagnosticsReplyTo,
+) {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    let size = Size { cols: 80, rows: 10 };
+    let mut initial_layout = TiledPaneLayout::default();
+    initial_layout.children_split_direction = SplitDirection::Vertical;
+    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let mut mock_screen = MockScreen::new(size);
+    mock_screen.new_tab(TiledPaneLayout::default());
+    let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
+    let received_plugin_instructions = Arc::new(Mutex::new(vec![]));
+    let plugin_receiver = mock_screen.plugin_receiver.take().unwrap();
+    let plugin_thread = log_actions_in_thread!(
+        received_plugin_instructions,
+        PluginInstruction::Exit,
+        plugin_receiver
+    );
+    let reply_to = DiagnosticsReplyTo::Plugin {
+        plugin_id: 7,
+        client_id: 1,
+    };
+    let _ = mock_screen
+        .to_screen
+        .send(ScreenInstruction::RequestDiagnostics(
+            request,
+            reply_to.clone(),
+        ));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    mock_screen.teardown(vec![plugin_thread, screen_thread]);
+    let delivered = received_plugin_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|instruction| match instruction {
+            PluginInstruction::DeliverDiagnostics(report, to) => Some((report.clone(), to.clone())),
+            _ => None,
+        });
+    let (report, to) = delivered.expect("the screen forwarded a diagnostics report");
+    assert!(
+        matches!(
+            to,
+            DiagnosticsReplyTo::Plugin {
+                plugin_id: 7,
+                client_id: 1
+            }
+        ),
+        "{to:?}"
+    );
+    (report, to)
+}
+
+#[test]
+pub fn a_request_for_only_unknown_diagnostics_sections_is_answered_with_what_was_unsupported() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Unknown(99)]));
+    assert!(report.sections.is_empty(), "{report:?}");
+    assert!(report.panes.is_empty(), "{report:?}");
+    assert_eq!(
+        report.unsupported_sections,
+        vec![DiagnosticsSection::Unknown(99)]
+    );
+}
+
+#[test]
+pub fn a_cap_on_error_rows_reaches_the_plugin_thread_that_fills_them_in() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) = diagnostics_forwarded_for(
+        DiagnosticsRequest::new(&[DiagnosticsSection::PluginErrors])
+            .with_error_records_per_plugin(1),
+    );
+    assert_eq!(report.error_records_per_plugin, Some(1));
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::PluginErrors]));
+    assert_eq!(report.error_records_per_plugin, None, "no cap asked");
+}
+
+#[test]
+pub fn a_diagnostics_request_reaches_the_plugin_thread_with_every_pane() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) = diagnostics_forwarded_for(DiagnosticsRequest::new(&[
+        DiagnosticsSection::Panes,
+        DiagnosticsSection::Unknown(99),
+    ]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Panes]);
+    assert_eq!(
+        report.unsupported_sections,
+        vec![DiagnosticsSection::Unknown(99)]
+    );
+    let panes: Vec<_> = report
+        .panes
+        .iter()
+        .map(|pane| (pane.tab_position, pane.pane_id, pane.grid.is_some()))
+        .collect();
+    assert_eq!(
+        panes.len(),
+        3,
+        "two panes in the first tab, one in the second: {panes:?}"
+    );
+    assert!(
+        panes.windows(2).all(|pair| pair[0].0 <= pair[1].0),
+        "ordered by tab: {panes:?}"
+    );
+    assert!(panes.iter().all(|(_, _, has_grid)| *has_grid), "{panes:?}");
+    assert!(
+        report.panes.iter().all(|pane| pane.grid_count == 1),
+        "a terminal pane keeps one grid"
+    );
+}
+
+#[test]
+pub fn the_memory_section_reports_the_shared_stores_against_their_limits() {
+    use crate::panes::cluster_table;
+    use crate::panes::kitty_graphics::store::DEFAULT_KITTY_STORE_QUOTA_BYTES;
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Memory]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Memory]);
+    assert!(
+        report.panes.is_empty(),
+        "the Panes section wasn't asked for"
+    );
+    let memory = report.memory.expect("the Memory section was filled in");
+    assert_eq!(
+        memory.grapheme_cluster_limit_bytes,
+        cluster_table::DEFAULT_BYTE_LIMIT as u64
+    );
+    assert_eq!(
+        memory.kitty_image_quota_bytes,
+        DEFAULT_KITTY_STORE_QUOTA_BYTES as u64
+    );
+    assert_eq!(memory.kitty_image_count, 0);
+    assert_eq!(
+        memory.process_rss_bytes, None,
+        "process memory is the plugin thread's to fill in"
+    );
+}
+
+#[test]
+pub fn the_clients_section_lists_attached_clients() {
+    use zellij_utils::diagnostics::{ClientKind, DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Clients]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Clients]);
+    let client = report
+        .clients
+        .iter()
+        .find(|client| client.client_id == 1)
+        .expect("the mock screen's client is listed");
+    assert_eq!(client.kind, ClientKind::Terminal);
+    assert!(!client.structured_frames);
+    assert_eq!(
+        client.output_backlog, None,
+        "the fake OS API keeps no client buffers"
+    );
+    assert_eq!(
+        client.output_backlog_limit,
+        crate::os_input_output::CLIENT_BUFFER_LIMIT as u64
+    );
+}
+
+#[test]
+pub fn the_queues_section_covers_the_screen_and_the_threads_it_sends_to() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Queues]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Queues]);
+    assert!(report.memory.is_none() && report.panes.is_empty());
+    let names: Vec<&str> = report
+        .queues
+        .iter()
+        .map(|queue| queue.name.as_str())
+        .collect();
+    assert_eq!(names.first(), Some(&"screen"));
+    assert!(names.contains(&"plugin"), "{names:?}");
+}

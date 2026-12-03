@@ -37,8 +37,10 @@ use std::str;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::diagnostics::{self, DiagnosticsReplyTo};
 use crate::route::NotificationEnd;
 use crate::SharedKeybinds;
+use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection};
 
 mod attention;
 mod event_subscribers;
@@ -955,6 +957,7 @@ pub enum ScreenInstruction {
         completion_tx: Option<NotificationEnd>,
     },
     ListClientsToPlugin(PluginId, ClientId),
+    RequestDiagnostics(DiagnosticsRequest, DiagnosticsReplyTo),
     TogglePanePinned(ClientId, Option<NotificationEnd>),
     SetFloatingPanePinned(PaneId, bool),
     StackPanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
@@ -1575,6 +1578,7 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::BreakPanesToTabWithIndex
             },
             ScreenInstruction::ListClientsToPlugin(..) => ScreenContext::ListClientsToPlugin,
+            ScreenInstruction::RequestDiagnostics(..) => ScreenContext::RequestDiagnostics,
             ScreenInstruction::TogglePanePinned(..) => ScreenContext::TogglePanePinned,
             ScreenInstruction::SetFloatingPanePinned(..) => ScreenContext::SetFloatingPanePinned,
             ScreenInstruction::StackPanes(..) => ScreenContext::StackPanes,
@@ -3812,6 +3816,7 @@ impl Screen {
         if state.in_flight != Some(seq) {
             return Ok(());
         }
+        state.last_ack_rtt = state.in_flight_since.map(|since| since.elapsed());
         state.disarm();
         if state.overlay.is_dirty() {
             let next_seq = state.allocate_seq();
@@ -7159,6 +7164,48 @@ impl Screen {
             .send_to_plugin(PluginInstruction::Update(updates))
             .context("failed to update plugin visibility")
             .non_fatal();
+    }
+
+    /// What the screen knows about every client, including connections that
+    /// only have an output buffer (CLI ones), for the Clients diagnostics
+    /// section.
+    pub(crate) fn client_observations(&self) -> BTreeMap<ClientId, diagnostics::ClientObservation> {
+        let mut clients: BTreeMap<ClientId, diagnostics::ClientObservation> = BTreeMap::new();
+        let backlogs = self
+            .bus
+            .os_input
+            .as_ref()
+            .map(|os_input| os_input.client_output_backlogs())
+            .unwrap_or_default();
+        for (client_id, backlog) in backlogs {
+            clients.entry(client_id).or_default().output_backlog = Some(backlog);
+        }
+        for (client_id, is_web_client) in self.connected_clients.borrow().iter() {
+            clients.entry(*client_id).or_default().attached_as_web = Some(*is_web_client);
+        }
+        for client_id in self.watcher_clients.keys() {
+            let watcher = clients.entry(*client_id).or_default();
+            watcher.is_watcher = true;
+            // Every watcher mirrors the same client.
+            watcher.watching = self.followed_client_id;
+        }
+        for (client_id, host_terminal_env) in &self.client_host_terminal_env {
+            if let Some(client) = clients.get_mut(client_id) {
+                client.in_desktop_window = host_terminal_env
+                    .contains_key(zellij_utils::input::cli_assets::DESKTOP_TERMINAL_ENV_KEY);
+            }
+        }
+        for (client_id, state) in self.structured_render_clients.borrow().iter() {
+            if let Some(client) = clients.get_mut(client_id) {
+                client.structured_frames = state.enabled;
+                client.last_frame_ack = state.last_ack_rtt;
+                client.frame_awaiting_ack = state
+                    .in_flight
+                    .and(state.in_flight_since)
+                    .map(|since| since.elapsed());
+            }
+        }
+        clients
     }
 
     pub fn add_watcher_client(&mut self, client_id: ClientId) -> Result<()> {
@@ -12239,6 +12286,47 @@ pub(crate) fn screen_thread_main(
                         client_id,
                     ))
                     .with_context(err_context)
+                    .non_fatal();
+            },
+            ScreenInstruction::RequestDiagnostics(request, reply_to) => {
+                let mut report = DiagnosticsReport {
+                    sections: request.resolved_sections(),
+                    unsupported_sections: request.unsupported_sections(),
+                    // The plugin thread fills in the errors, and keeps to it.
+                    error_records_per_plugin: request.error_records_per_plugin,
+                    ..Default::default()
+                };
+                // One walk over every pane's scrollback serves both sections.
+                let wants_panes = request.includes(DiagnosticsSection::Panes);
+                let wants_memory = request.includes(DiagnosticsSection::Memory);
+                let panes = if wants_panes || wants_memory {
+                    diagnostics::collect_panes(screen.get_tabs().values())
+                } else {
+                    vec![]
+                };
+                if wants_memory {
+                    report.memory = Some(diagnostics::collect_memory(
+                        &panes,
+                        &screen.kitty_image_store.borrow(),
+                    ));
+                }
+                if wants_panes {
+                    report.panes = panes;
+                }
+                if request.includes(DiagnosticsSection::Queues) {
+                    report.queues = diagnostics::collect_queues(&screen.bus);
+                }
+                if request.includes(DiagnosticsSection::Clients) {
+                    report.clients = diagnostics::collect_clients(
+                        screen.client_observations(),
+                        crate::os_input_output::CLIENT_BUFFER_LIMIT,
+                    );
+                }
+                screen
+                    .bus
+                    .senders
+                    .send_to_plugin(PluginInstruction::DeliverDiagnostics(report, reply_to))
+                    .with_context(|| "failed to forward a diagnostics report")
                     .non_fatal();
             },
             ScreenInstruction::EditScrollback(client_id, ansi, completion_tx) => {

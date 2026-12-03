@@ -20,6 +20,7 @@ pub enum PermissionType {
     WriteToClipboard = 15,
     ReadSessionEnvironmentVariables = 16,
     ManageRemoteConnections = 17,
+    ReadDiagnostics = 18,
 }
 impl PermissionType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -46,6 +47,7 @@ impl PermissionType {
             PermissionType::WriteToClipboard => "WriteToClipboard",
             PermissionType::ReadSessionEnvironmentVariables => "ReadSessionEnvironmentVariables",
             PermissionType::ManageRemoteConnections => "ManageRemoteConnections",
+            PermissionType::ReadDiagnostics => "ReadDiagnostics",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -69,6 +71,7 @@ impl PermissionType {
             "WriteToClipboard" => Some(Self::WriteToClipboard),
             "ReadSessionEnvironmentVariables" => Some(Self::ReadSessionEnvironmentVariables),
             "ManageRemoteConnections" => Some(Self::ManageRemoteConnections),
+            "ReadDiagnostics" => Some(Self::ReadDiagnostics),
             _ => None,
         }
     }

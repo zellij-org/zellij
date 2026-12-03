@@ -548,6 +548,7 @@ fn test_client_messages() {
                 stacked_pane_list: Some(true),
                 stacked_pane_list_orientation: Some(StackListOrientation::Horizontal),
                 show_startup_tips: Some(true),
+                redact_diagnostics: Some(false),
                 show_release_notes: Some(true),
                 show_setup_screen: Some(true),
                 advanced_mouse_actions: Some(true),
@@ -4947,6 +4948,25 @@ fn assert_action_wire_roundtrip(action: Action) {
         .try_into()
         .expect("Failed to convert decoded protobuf back to Rust");
     assert_eq!(original, roundtrip);
+}
+
+#[test]
+fn dump_diagnostics_wire_roundtrip() {
+    use crate::diagnostics::DiagnosticsSection;
+    assert_action_wire_roundtrip(Action::DumpDiagnostics {
+        sections: vec![],
+        output_json: false,
+    });
+    assert_action_wire_roundtrip(Action::DumpDiagnostics {
+        sections: vec![DiagnosticsSection::Clients, DiagnosticsSection::Panes],
+        output_json: true,
+    });
+    // A section a newer CLI knows keeps its number, so the server can say it
+    // doesn't support it.
+    assert_action_wire_roundtrip(Action::DumpDiagnostics {
+        sections: vec![DiagnosticsSection::Unknown(42)],
+        output_json: true,
+    });
 }
 
 #[test]

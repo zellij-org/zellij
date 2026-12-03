@@ -15,6 +15,7 @@ pub mod vt_parser;
 pub mod attention;
 pub mod background_jobs;
 mod desktop_app;
+mod diagnostics;
 pub use desktop_app::{set_app_starter, AppStarter};
 mod global_async_runtime;
 mod logging_pipe;
@@ -370,12 +371,36 @@ fn settings_without_keybinds(first: &Config, second: &Config) -> BTreeSet<Settin
         .collect()
 }
 
+/// An attaching client's options: its own over the session's saved ones.
+/// But a client whose configuration doesn't say whether to redact
+/// diagnostics gets the default, redacted, rather than another
+/// configuration's opt-out: turning redaction off is each client's own
+/// choice.
+fn options_for_attaching_client(saved: &Options, client: Option<Options>) -> Options {
+    let says_whether_to_redact = client
+        .as_ref()
+        .is_some_and(|options| options.redact_diagnostics.is_some());
+    let mut options = match client {
+        Some(client) => saved.merge(client),
+        None => saved.clone(),
+    };
+    if !says_whether_to_redact && options.redact_diagnostics == Some(false) {
+        options.redact_diagnostics = Some(true);
+    }
+    options
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SessionConfiguration {
     command_line_keybinds: HashMap<ClientId, Options>,
     command_line_settings: HashMap<ClientId, CommandLineSettings>,
     layout_settings: Option<LayoutSettings>,
     base_modes: HashMap<ClientId, InputMode>,
+    /// Each attached client's own `redact_diagnostics`. The session's
+    /// policy is on while any of them is.
+    redact_diagnostics: HashMap<ClientId, bool>,
+    /// The policy as the plugin thread last heard it.
+    redaction_policy: Option<bool>,
     runtime_config: HashMap<ClientId, Config>, // if present, overrides the saved_config
     saved_config: Config,                      // the config as it is on disk (not guaranteed),
                                                // when changed, this resets the runtime config to
@@ -484,6 +509,25 @@ impl SessionConfiguration {
             Some(previous_base_mode) => previous_base_mode != base_mode,
             None => false,
         }
+    }
+    pub fn set_client_redact_diagnostics(&mut self, client_id: ClientId, redact: bool) {
+        self.redact_diagnostics.insert(client_id, redact);
+    }
+    /// The session's `redact_diagnostics`, if it changed since it was last
+    /// taken: on while any attached client's configuration turns it on, so
+    /// a client whose own setting says on always sees redacted reports, and
+    /// none can turn it off for another. With no client attached, it stays
+    /// as it was.
+    pub fn take_redaction_policy_change(&mut self) -> Option<bool> {
+        if self.redact_diagnostics.is_empty() {
+            return None;
+        }
+        let policy = self.redact_diagnostics.values().any(|redact| *redact);
+        if self.redaction_policy == Some(policy) {
+            return None;
+        }
+        self.redaction_policy = Some(policy);
+        Some(policy)
     }
     pub fn client_ids(&self) -> Vec<ClientId> {
         let mut client_ids: Vec<ClientId> = self.runtime_config.keys().copied().collect();
@@ -826,6 +870,10 @@ impl SessionConfiguration {
             client_id,
             client_config.options.default_mode.unwrap_or_default(),
         );
+        self.redact_diagnostics.insert(
+            client_id,
+            client_config.options.redact_diagnostics.unwrap_or(true),
+        );
         self.runtime_config.insert(client_id, client_config);
     }
     fn share_keybinds(&self, config: &mut Config) {
@@ -842,6 +890,7 @@ impl SessionConfiguration {
         self.command_line_keybinds.remove(client_id);
         self.command_line_settings.remove(client_id);
         self.base_modes.remove(client_id);
+        self.redact_diagnostics.remove(client_id);
         self.runtime_config.remove(client_id);
     }
     pub fn get_client_keybinds(&self, client_id: &ClientId) -> &Keybinds {
@@ -1229,6 +1278,15 @@ impl SessionMetaData {
             preset_errors,
         ));
     }
+    /// Tells the plugin thread the session's `redact_diagnostics` when it
+    /// changes: as clients attach, detach and change their own.
+    pub fn sync_redaction_policy(&mut self) {
+        if let Some(redact) = self.session_configuration.take_redaction_policy_change() {
+            let _ = self
+                .senders
+                .send_to_plugin(PluginInstruction::RedactDiagnostics(redact));
+        }
+    }
     pub fn propagate_configuration_changes(
         &mut self,
         config_changes: Vec<(ClientId, Config)>,
@@ -1245,6 +1303,10 @@ impl SessionMetaData {
             let base_mode_changed = self
                 .session_configuration
                 .take_base_mode_change(client_id, base_mode);
+            self.session_configuration.set_client_redact_diagnostics(
+                client_id,
+                new_config.options.redact_diagnostics.unwrap_or(true),
+            );
             if new_plugin_config.is_none() {
                 new_plugin_config = Some(new_config.plugins.clone());
             }
@@ -1452,6 +1514,8 @@ impl SessionMetaData {
                 })
                 .unwrap();
         }
+
+        self.sync_redaction_policy();
 
         // Detect and notify plugins of configuration changes
         if config_was_written_to_disk {
@@ -3051,6 +3115,101 @@ theme \"first\"
     }
 
     #[test]
+    fn an_attaching_client_that_doesn_t_say_gets_redaction_not_another_s_opt_out() {
+        let with = |redact: Option<bool>| Options {
+            redact_diagnostics: redact,
+            ..Default::default()
+        };
+        let attaching = |saved: Option<bool>, client: Option<Option<bool>>| {
+            options_for_attaching_client(&with(saved), client.map(with)).redact_diagnostics
+        };
+        // The session started with it off; a stock configuration attaches.
+        assert_eq!(attaching(Some(false), Some(None)), Some(true));
+        assert_eq!(attaching(Some(false), None), Some(true));
+        // A client's own say stands.
+        assert_eq!(attaching(Some(false), Some(Some(false))), Some(false));
+        assert_eq!(attaching(Some(true), Some(Some(false))), Some(false));
+        assert_eq!(attaching(None, Some(Some(true))), Some(true));
+        // Nothing to override: left as it was, on by default.
+        assert_eq!(attaching(None, Some(None)), None);
+        assert_eq!(attaching(Some(true), Some(None)), Some(true));
+    }
+
+    #[test]
+    fn diagnostics_are_redacted_while_any_attached_client_wants_it() {
+        let mut session_configuration = session_configuration_with_one_client("");
+        // Client 2 attached with redaction off; client 1 has it on.
+        let mut off = session_configuration.saved_config.clone();
+        off.options.redact_diagnostics = Some(false);
+        session_configuration.set_client_runtime_configuration(2, off.clone());
+        assert_eq!(
+            session_configuration.take_redaction_policy_change(),
+            Some(true)
+        );
+        let (session_data, _screen_receiver, plugin_receiver) =
+            test_session(session_configuration, None);
+        let policy_changes = || -> Vec<bool> {
+            plugin_receiver
+                .try_iter()
+                .filter_map(|(instruction, _)| match instruction {
+                    PluginInstruction::RedactDiagnostics(redact) => Some(redact),
+                    _ => None,
+                })
+                .collect()
+        };
+        let in_session = |change: &dyn Fn(&mut SessionMetaData)| {
+            change(session_data.write().unwrap().as_mut().unwrap());
+        };
+
+        reconfigure_session(&session_data, 2, "simplified_ui true", false);
+        assert!(policy_changes().is_empty(), "client 1 still wants it");
+        reconfigure_session(&session_data, 1, "redact_diagnostics false", false);
+        assert_eq!(policy_changes(), vec![false], "no client wants it now");
+        reconfigure_session(&session_data, 2, "redact_diagnostics true", false);
+        assert_eq!(policy_changes(), vec![true]);
+        // The client that wanted it detaches: client 1 has it off.
+        in_session(&|session| {
+            session.session_configuration.remove_client(&2);
+            session.sync_redaction_policy();
+        });
+        assert_eq!(policy_changes(), vec![false]);
+        // With none attached, it stays as it was.
+        in_session(&|session| {
+            session.session_configuration.remove_client(&1);
+            session.sync_redaction_policy();
+        });
+        assert!(policy_changes().is_empty());
+        // One attaching with it on turns it on.
+        in_session(&|session| {
+            let config = session.session_configuration.saved_config.clone();
+            session
+                .session_configuration
+                .set_client_runtime_configuration(3, config);
+            session.sync_redaction_policy();
+        });
+        assert_eq!(policy_changes(), vec![true]);
+        // One attaching with it off leaves it on.
+        in_session(&|session| {
+            session
+                .session_configuration
+                .set_client_runtime_configuration(4, off.clone());
+            session.sync_redaction_policy();
+        });
+        assert!(policy_changes().is_empty());
+        // Both detach, the one with it on last: it stays on.
+        in_session(&|session| {
+            session.session_configuration.remove_client(&4);
+            session.sync_redaction_policy();
+            session.session_configuration.remove_client(&3);
+            session.sync_redaction_policy();
+        });
+        assert!(
+            policy_changes().is_empty(),
+            "with no client attached, it stays as it was"
+        );
+    }
+
+    #[test]
     fn an_overwrite_without_outside_changes_tells_no_client() {
         let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
         let session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
@@ -4047,6 +4206,7 @@ pub fn start_server_impl(
                 session
                     .session_configuration
                     .set_client_runtime_configuration(client_id, runtime_configuration);
+                session.sync_redaction_policy();
                 let client_configuration = session
                     .session_configuration
                     .get_client_configuration(&client_id);
@@ -4273,10 +4433,8 @@ pub fn start_server_impl(
                         ExitReason::KickedByHost,
                     ));
                 }
-                let runtime_config_options = match cli_assets.configuration_options {
-                    Some(configuration_options) => config.options.merge(configuration_options),
-                    None => config.options.clone(),
-                };
+                let runtime_config_options =
+                    options_for_attaching_client(&config.options, cli_assets.configuration_options);
 
                 let client_attributes = ClientAttributes {
                     size: cli_assets.terminal_window_size,
@@ -4299,6 +4457,7 @@ pub fn start_server_impl(
                 session_data
                     .session_configuration
                     .set_client_runtime_configuration(client_id, runtime_configuration);
+                session_data.sync_redaction_policy();
 
                 let default_input_mode = session_data
                     .session_configuration
@@ -4501,6 +4660,7 @@ pub fn start_server_impl(
                     drop(completion_tx); // prevent deadlock with route thread
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                         let _ = session_data
                             .senders
                             .send_to_screen(ScreenInstruction::RemoveClient(client_id));
@@ -4561,6 +4721,7 @@ pub fn start_server_impl(
                     remove_client!(client_id, os_input, session_state, session_data);
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                         let _ = session_data
                             .senders
                             .send_to_screen(ScreenInstruction::RemoveClient(client_id));
@@ -4634,6 +4795,7 @@ pub fn start_server_impl(
                 for client_id in client_ids {
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                         let _ = session_data
                             .senders
                             .send_to_screen(ScreenInstruction::RemoveClient(client_id));
@@ -4863,6 +5025,7 @@ pub fn start_server_impl(
 
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                     }
                     session_data
                         .write()
@@ -5711,6 +5874,7 @@ fn init_session(
                 .or_else(|| default_layout_dir());
             let background_plugins = config.background_plugins.clone();
             let session_env_vars = session_env_vars.clone();
+            let redact_diagnostics = config_options.redact_diagnostics.unwrap_or(true);
             move || {
                 plugin_thread_main(
                     plugin_bus,
@@ -5729,6 +5893,7 @@ fn init_session(
                     default_keybinds,
                     background_plugins,
                     client_id,
+                    redact_diagnostics,
                 )
                 .fatal()
             }

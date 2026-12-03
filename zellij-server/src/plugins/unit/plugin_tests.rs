@@ -419,6 +419,7 @@ pub(super) fn create_plugin_thread(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST")
         })
@@ -507,6 +508,7 @@ fn create_plugin_thread_with_server_receiver(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST");
         })
@@ -603,6 +605,7 @@ fn create_plugin_thread_with_pty_receiver(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST")
         })
@@ -692,6 +695,7 @@ fn create_plugin_thread_with_background_jobs_receiver(
                 Default::default(),
                 Default::default(),
                 initiating_client_id,
+                true,
             )
             .expect("TEST")
         })
@@ -9570,6 +9574,1616 @@ pub fn list_clients_plugin_command() {
     assert_snapshot!(format!("{:#?}", list_clients_instruction));
 }
 
+/// Loads the test fixture with `configuration`; the first one loaded is
+/// plugin 0, the next plugin 1, and so on.
+fn load_fixture_with(
+    plugin_thread_sender: &SenderWithContext<PluginInstruction>,
+    client_id: zellij_utils::data::ClientId,
+    configuration: &[(&str, &str)],
+) {
+    load_fixture_allowing_exec(plugin_thread_sender, client_id, configuration, false);
+}
+
+fn load_fixture_allowing_exec(
+    plugin_thread_sender: &SenderWithContext<PluginInstruction>,
+    client_id: zellij_utils::data::ClientId,
+    configuration: &[(&str, &str)],
+    allow_exec_host_cmd: bool,
+) {
+    let configuration: BTreeMap<String, String> = configuration
+        .iter()
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect();
+    let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
+        _allow_exec_host_cmd: allow_exec_host_cmd,
+        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        configuration: PluginUserConfiguration::new(configuration),
+        ..Default::default()
+    });
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("test_plugin".to_owned()),
+        run_plugin,
+        Some(1),
+        None,
+        client_id,
+        Size {
+            cols: 500,
+            rows: 20,
+        },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+}
+
+/// Loads the fixture as a trace subscriber (plugin 0, granted ReadDiagnostics)
+/// and beside it a second fixture configured with `second_plugin` (plugin 1,
+/// denied what it asks for), has each run a command, and returns the trace
+/// batch the subscriber rendered with plugin 1's denied OpenFile in it.
+fn trace_seen_by_a_subscriber(second_plugin: &[(&str, &str)]) -> String {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let rendered_trace = |event: &ScreenInstruction| match event {
+        ScreenInstruction::PluginBytes(plugin_render_assets) => plugin_render_assets
+            .iter()
+            .map(|asset| String::from_utf8_lossy(&asset.bytes).to_string())
+            // The command's record and the tally of the key that caused it
+            // can come in different batches: wait for both.
+            .find(|text| {
+                text.contains("command: Some(\"OpenFile\")")
+                    && text.contains("PluginEventLoad { plugin_id: 1,")
+            }),
+        _ => None,
+    };
+    // Not grant_permissions_and_log_actions_until!: it answers every request
+    // as plugin 0, and this test has two plugins. This answers each plugin:
+    // plugin 0 asks for ReadDiagnostics and gets everything it asks for;
+    // plugin 1 doesn't, and is denied.
+    let screen_thread = std::thread::spawn({
+        let log = received_screen_instructions.clone();
+        let plugin_thread_sender = plugin_thread_sender.clone();
+        let cache_path = cache_path.clone();
+        move || {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            loop {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                let Ok((event, _err_ctx)) = screen_receiver.recv_timeout(remaining) else {
+                    break;
+                };
+                match event {
+                    ScreenInstruction::RequestPluginPermissions(plugin_id, request) => {
+                        let status = if request
+                            .permissions
+                            .contains(&PermissionType::ReadDiagnostics)
+                        {
+                            PermissionStatus::Granted
+                        } else {
+                            PermissionStatus::Denied
+                        };
+                        let _ =
+                            plugin_thread_sender.send(PluginInstruction::PermissionRequestResult(
+                                plugin_id,
+                                Some(client_id),
+                                request.permissions,
+                                status,
+                                Some(cache_path.clone()),
+                            ));
+                    },
+                    event => {
+                        let done = rendered_trace(&event).is_some();
+                        log.lock().unwrap().push(event);
+                        if done {
+                            break;
+                        }
+                    },
+                }
+                if std::time::Instant::now() >= deadline {
+                    break;
+                }
+            }
+        }
+    });
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    load_fixture_with(
+        &plugin_thread_sender,
+        client_id,
+        &[("diagnostics_fixture", "true"), ("trace_fixture", "true")],
+    );
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    load_fixture_with(&plugin_thread_sender, client_id, second_plugin);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let press = |plugin_id: u32, key: KeyWithModifier| {
+        let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+            Some(plugin_id),
+            Some(client_id),
+            Event::Key(key),
+        )]));
+    };
+    // The subscriber's own command (start_web_server) stays out of the trace.
+    press(
+        0,
+        KeyWithModifier::new(BareKey::Char('v')).with_super_modifier(),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // The other plugin's open_file is denied, and traced.
+    press(
+        1,
+        KeyWithModifier::new(BareKey::Char('g')).with_ctrl_modifier(),
+    );
+    screen_thread.join().unwrap(); // this might take a while if the cache is cold
+    teardown();
+    // Copied out first: searching it must not hold the lock the failure
+    // message takes again.
+    let received = received_screen_instructions.lock().unwrap().clone();
+    let rendered = received.iter().find_map(rendered_trace).unwrap_or_else(|| {
+        let renders: Vec<String> = received
+            .iter()
+            .filter_map(|event| match event {
+                ScreenInstruction::PluginBytes(assets) => Some(
+                    assets
+                        .iter()
+                        .map(|asset| {
+                            format!(
+                                "[plugin {}] {}",
+                                asset.plugin_id,
+                                String::from_utf8_lossy(&asset.bytes)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" | "),
+                ),
+                _ => None,
+            })
+            .filter(|text| !text.trim().is_empty())
+            .collect();
+        let last = renders.last().cloned().unwrap_or_default();
+        panic!(
+            "the subscriber never rendered a trace batch with the denied OpenFile; \
+             its last render: {}",
+            &last[last.len().saturating_sub(3000)..]
+        )
+    });
+    rendered
+}
+
+#[test]
+#[ignore]
+pub fn the_api_trace_reaches_its_subscriber_without_its_own_commands() {
+    let rendered = trace_seen_by_a_subscriber(&[]);
+    assert!(
+        rendered.contains(
+            "plugin_id: 1, command: Some(\"OpenFile\"), outcome: Denied, permission: Some(\"OpenFiles\")"
+        ),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains("StartWebServer"),
+        "the subscriber's own command was traced: {rendered}"
+    );
+    // The other plugin's events are tallied too, the key it got among them;
+    // the subscriber's aren't.
+    assert!(
+        rendered.contains("EventCount { event: \"Key\", count: 1 }"),
+        "{rendered}"
+    );
+    assert!(
+        !rendered.contains("PluginEventLoad { plugin_id: 0,"),
+        "the subscriber's own events were tallied: {rendered}"
+    );
+    // The fixture opens /path/to/my/file.rs: redacted, the record has no
+    // summary, since a file's name can be private too.
+    assert!(
+        rendered.contains("command: Some(\"OpenFile\")"),
+        "{rendered}"
+    );
+    assert!(!rendered.contains("file.rs"), "{rendered}");
+    assert!(!rendered.contains("/path/to/my"), "{rendered}");
+}
+
+#[test]
+pub fn plugins_hear_only_of_the_actions_they_can_read() {
+    use super::wasm_bridge::event_for_plugin;
+    use zellij_utils::input::actions::Action;
+    let action = |action| Event::UserAction(action, 1, None, None);
+    assert!(matches!(
+        event_for_plugin(action(Action::Detach), None),
+        Ok(Some(_))
+    ));
+    assert!(matches!(
+        event_for_plugin(action(Action::ListClients), None),
+        Ok(None)
+    ));
+    let dump = Action::DumpDiagnostics {
+        sections: vec![],
+        output_json: true,
+    };
+    assert!(matches!(event_for_plugin(action(dump), None), Ok(None)));
+}
+
+#[test]
+pub fn full_diagnostics_that_waited_past_redaction_never_reach_a_plugin() {
+    use super::api_trace::ApiTrace;
+    use super::wasm_bridge::drops_stale_diagnostics;
+    use zellij_utils::diagnostics::{ApiTraceBatch, ApiTraceRecord, DiagnosticsReport};
+    let trace = ApiTrace::default();
+    let reader = (7, Some(1));
+    trace.set_subscribed(reader, true);
+    let full_report = Event::Diagnostics(DiagnosticsReport {
+        redacted: false,
+        ..Default::default()
+    });
+    let full_batch = Event::PluginApiTrace(ApiTraceBatch {
+        records: vec![ApiTraceRecord::default(); 3],
+        window_us: 250,
+        redacted: false,
+        ..Default::default()
+    });
+    trace.set_redacting(false);
+    assert!(!drops_stale_diagnostics(&full_report, &trace, reader));
+    assert!(!drops_stale_diagnostics(&full_batch, &trace, reader));
+    // Queued while off, delivered after it's back on.
+    trace.set_redacting(true);
+    assert!(drops_stale_diagnostics(&full_report, &trace, reader));
+    assert!(drops_stale_diagnostics(&full_batch, &trace, reader));
+    let redacted_report = Event::Diagnostics(DiagnosticsReport {
+        redacted: true,
+        ..Default::default()
+    });
+    assert!(!drops_stale_diagnostics(&redacted_report, &trace, reader));
+    assert!(!drops_stale_diagnostics(
+        &Event::TabUpdate(vec![]),
+        &trace,
+        reader
+    ));
+    // The reader's next batch says what it missed.
+    let (next, _delivery) = trace.batch_for(reader, &ApiTraceBatch::default()).unwrap();
+    assert_eq!((next.dropped, next.missed_us), (3, 250));
+}
+
+#[test]
+pub fn plugins_still_loading_keep_only_events_they_can_get() {
+    use super::wasm_bridge::kept_for_replay;
+    use zellij_utils::input::actions::Action;
+    let action = |action| Event::UserAction(action, 1, None, None);
+    assert!(kept_for_replay(&action(Action::Detach)));
+    assert!(kept_for_replay(&Event::TabUpdate(vec![])));
+    assert!(
+        !kept_for_replay(&action(Action::DumpDiagnostics {
+            sections: vec![],
+            output_json: false,
+        })),
+        "it would be skipped when replayed"
+    );
+    assert!(
+        !kept_for_replay(&Event::PluginApiTrace(Default::default())),
+        "the trace is live"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_trace_subscriber_without_the_permission_is_still_traced() {
+    // Plugin 1 subscribes to the trace as well, but is denied ReadDiagnostics:
+    // it doesn't drop out of the trace, so it can't hide its commands from
+    // a plugin that may read it.
+    let rendered = trace_seen_by_a_subscriber(&[("trace_fixture", "true")]);
+    assert!(
+        rendered.contains(
+            "plugin_id: 1, command: Some(\"OpenFile\"), outcome: Denied, permission: Some(\"OpenFiles\")"
+        ),
+        "{rendered}"
+    );
+}
+
+fn load_diagnostics_fixture(
+    plugin_thread_sender: &SenderWithContext<PluginInstruction>,
+    client_id: zellij_utils::data::ClientId,
+) {
+    let mut configuration = BTreeMap::new();
+    configuration.insert("diagnostics_fixture".to_owned(), "true".to_owned());
+    let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        configuration: PluginUserConfiguration::new(configuration),
+        ..Default::default()
+    });
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("test_plugin".to_owned()),
+        run_plugin,
+        Some(1),
+        None,
+        client_id,
+        Size {
+            cols: 500,
+            rows: 20,
+        },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+}
+
+#[test]
+#[ignore]
+pub fn request_diagnostics_plugin_command() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadDiagnostics,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |event: &ScreenInstruction| matches!(event, ScreenInstruction::RequestDiagnostics(..))
+    );
+    load_diagnostics_fixture(&plugin_thread_sender, client_id);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+        None,
+        Some(client_id),
+        Event::Key(KeyWithModifier::new(BareKey::Char('u')).with_super_modifier()), // the fixture calls request_diagnostics
+    )]));
+    screen_thread.join().unwrap(); // this might take a while if the cache is cold
+    teardown();
+    let received = received_screen_instructions.lock().unwrap().clone();
+    let request_diagnostics_instruction = received
+        .iter()
+        .find(|i| matches!(i, ScreenInstruction::RequestDiagnostics(..)))
+        .unwrap_or_else(|| {
+            let kinds: Vec<String> = received
+                .iter()
+                .map(|i| format!("{:?}", zellij_utils::errors::ScreenContext::from(i)))
+                .collect();
+            panic!("the fixture never requested diagnostics; received {kinds:?}")
+        });
+    assert_snapshot!(format!("{:#?}", request_diagnostics_instruction));
+}
+
+#[test]
+#[ignore]
+pub fn diagnostics_are_delivered_to_the_requesting_plugin() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{
+        DiagnosticsReport, DiagnosticsSection, GridDiagnostics, PaneDiagnostics,
+    };
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadDiagnostics,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |event: &ScreenInstruction| match event {
+            ScreenInstruction::PluginBytes(plugin_render_assets) => {
+                plugin_render_assets.iter().any(|plugin_render_asset| {
+                    String::from_utf8_lossy(&plugin_render_asset.bytes)
+                        .contains("scrollback_lines: 4321")
+                })
+            },
+            _ => false,
+        }
+    );
+    load_diagnostics_fixture(&plugin_thread_sender, client_id);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let report = DiagnosticsReport {
+        sections: vec![DiagnosticsSection::Panes],
+        unsupported_sections: vec![],
+        memory: None,
+        panes: vec![PaneDiagnostics {
+            pane_id: zellij_utils::data::PaneId::Terminal(1),
+            tab_position: 0,
+            grid_count: 1,
+            grid: Some(GridDiagnostics {
+                viewport_rows: 20,
+                viewport_cols: 80,
+                scrollback_lines: 4321,
+                scrollback_limit: 10_000,
+                scrollback_cells: 100_000,
+                scrollback_bytes_estimate: 1_807_408,
+                lines_discarded: 0,
+                in_alternate_screen: false,
+            }),
+        }],
+        ..Default::default()
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        report,
+        DiagnosticsReplyTo::Plugin {
+            plugin_id: 0,
+            client_id,
+        },
+    ));
+    screen_thread.join().unwrap(); // this might take a while if the cache is cold
+    teardown();
+    let rendered_the_report =
+        received_screen_instructions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|i| match i {
+                ScreenInstruction::PluginBytes(plugin_render_assets) => {
+                    plugin_render_assets.iter().any(|plugin_render_asset| {
+                        String::from_utf8_lossy(&plugin_render_asset.bytes)
+                            .contains("scrollback_lines: 4321")
+                    })
+                },
+                _ => false,
+            });
+    assert!(rendered_the_report, "the fixture never received the report");
+}
+
+#[test]
+pub fn a_report_for_a_waiting_caller_is_filled_in_and_sent_back() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, MemoryDiagnostics};
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, _screen_receiver, teardown) =
+        create_plugin_thread(Some(PathBuf::from(temp_folder.path())), None);
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let report = DiagnosticsReport {
+        sections: vec![DiagnosticsSection::Memory, DiagnosticsSection::Plugins],
+        memory: Some(MemoryDiagnostics::default()),
+        ..Default::default()
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        report,
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let delivered = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers the caller");
+    teardown();
+    assert!(
+        delivered.redacted,
+        "redacted unless the configuration says otherwise"
+    );
+    let memory = delivered.memory.expect("the Memory section stays");
+    assert!(
+        memory.process_rss_bytes.is_some(),
+        "the plugin thread adds the process's memory"
+    );
+    assert!(
+        delivered.plugins.is_empty(),
+        "no plugin is loaded: {:?}",
+        delivered.plugins
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_denied_command_lands_in_the_plugins_error_log() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    // Only answers the permission prompt; the test reads the report itself.
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadDiagnostics,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_diagnostics_fixture(&plugin_thread_sender, client_id);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let press = |c: char| {
+        let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+            None,
+            Some(client_id),
+            Event::Key(KeyWithModifier::new(BareKey::Char(c)).with_super_modifier()),
+        )]));
+    };
+    press('v'); // the fixture calls start_web_server, which it may not
+    press('v');
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        DiagnosticsReport {
+            sections: vec![DiagnosticsSection::PluginErrors],
+            ..Default::default()
+        },
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let report = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers");
+    teardown();
+    screen_thread.join().unwrap();
+    let log = report
+        .plugin_errors
+        .iter()
+        .find(|log| log.plugin_id == 0)
+        .unwrap_or_else(|| panic!("the fixture has an error log: {:?}", report.plugin_errors));
+    assert!(log.location.contains("fixture-plugin-for-tests"), "{log:?}");
+    assert_eq!(log.total, 2);
+    let denied = log.records.last().expect("a record");
+    assert_eq!(denied.kind, PluginErrorKind::Denied);
+    assert_eq!(denied.command.as_deref(), Some("StartWebServer"));
+    assert_eq!(denied.permission.as_deref(), Some("StartWebServer"));
+    assert_eq!(denied.repeats, 2, "the same denial twice is one record");
+}
+
+/// Has the fixture call exec_cmd with a program that doesn't exist, and
+/// returns the record its error log gets for it.
+/// The error log record of a failing `exec_cmd`, from a report made with
+/// `redact_diagnostics` as `redact` says: turned off after the error, if
+/// not.
+#[test]
+#[ignore]
+pub fn a_command_answering_with_an_error_counts_as_failed() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadApplicationState,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(&plugin_thread_sender, client_id, &[], false);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // The fixture renames a layout that doesn't exist.
+    let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+        None,
+        Some(client_id),
+        Event::Key(
+            KeyWithModifier::new(BareKey::Char('f'))
+                .with_ctrl_modifier()
+                .with_alt_modifier(),
+        ),
+    )]));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::RedactDiagnostics(false));
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        DiagnosticsReport {
+            sections: vec![DiagnosticsSection::PluginErrors],
+            ..Default::default()
+        },
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let report = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers");
+    teardown();
+    screen_thread.join().unwrap();
+    let answered = received_screen_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|instruction| match instruction {
+            ScreenInstruction::PluginBytes(assets) => assets.iter().any(|asset| {
+                String::from_utf8_lossy(&asset.bytes).contains("Rename nonexistent layout error")
+            }),
+            _ => false,
+        });
+    assert!(answered, "the plugin gets its answer as ever");
+    let record = report
+        .plugin_errors
+        .iter()
+        .flat_map(|log| log.records.iter())
+        .find(|record| record.command.as_deref() == Some("RenameLayout"))
+        .unwrap_or_else(|| panic!("the error answered is recorded: {:?}", report.plugin_errors));
+    assert_eq!(record.kind, PluginErrorKind::Failed, "{record:?}");
+    assert!(record.message.contains("nonexistent_layout"), "{record:?}");
+}
+
+fn exec_cmd_error_record(
+    allow_exec_host_cmd: bool,
+    redact: bool,
+) -> zellij_utils::diagnostics::PluginErrorRecord {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadDiagnostics,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(
+        &plugin_thread_sender,
+        client_id,
+        &[("diagnostics_fixture", "true")],
+        allow_exec_host_cmd,
+    );
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+        None,
+        Some(client_id),
+        Event::Key(KeyWithModifier::new(BareKey::Char('w')).with_super_modifier()),
+    )]));
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    if !redact {
+        let _ = plugin_thread_sender.send(PluginInstruction::RedactDiagnostics(false));
+    }
+    let (sender, receiver) = crossbeam::channel::bounded(1);
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        DiagnosticsReport {
+            sections: vec![DiagnosticsSection::PluginErrors],
+            ..Default::default()
+        },
+        DiagnosticsReplyTo::Channel(sender),
+    ));
+    let report = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("the plugin thread answers");
+    teardown();
+    screen_thread.join().unwrap();
+    assert_eq!(report.redacted, redact, "the report says which form it has");
+    let log = report
+        .plugin_errors
+        .iter()
+        .find(|log| log.plugin_id == 0)
+        .unwrap_or_else(|| panic!("the fixture has an error log: {:?}", report.plugin_errors));
+    let record = log
+        .records
+        .iter()
+        .find(|record| record.command.as_deref() == Some("ExecCmd"))
+        .unwrap_or_else(|| panic!("the exec_cmd error was recorded: {log:?}"))
+        .clone();
+    assert_eq!(
+        record.kind,
+        zellij_utils::diagnostics::PluginErrorKind::Failed,
+        "{record:?}"
+    );
+    assert_eq!(record.permission, None, "{record:?}");
+    assert!(
+        !record.message.contains("failed to run plugin command"),
+        "the chokepoint's own error isn't the handler's: {record:?}"
+    );
+    if redact {
+        assert!(
+            !record.message.contains("zellij-fixture-no-such-program"),
+            "a redacted message names no argument: {record:?}"
+        );
+    }
+    record
+}
+
+#[test]
+#[ignore]
+pub fn an_error_a_command_swallows_lands_in_the_plugins_error_log() {
+    // Allowed to run, the program fails to start: the handler swallows that
+    // with non_fatal() and returns fine. Redacted, the error's message,
+    // which names the command, gives way to its kind.
+    let record = exec_cmd_error_record(true, true);
+    assert!(record.message.starts_with("NotFound"), "{record:?}");
+    assert!(
+        !record.message.contains("failed to execute command on host"),
+        "{record:?}"
+    );
+}
+
+/// The plugin error logs, once they hold `expected` crashes, and a moment
+/// more: a crash recorded twice would show by then. Crashes come from
+/// plugin calls on other threads, so a fixed wait can come too early.
+fn error_logs_once_they_hold_crashes(
+    plugin_thread_sender: &SenderWithContext<PluginInstruction>,
+    expected: u64,
+) -> zellij_utils::diagnostics::DiagnosticsReport {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, PluginErrorKind};
+    let report = || {
+        let (sender, receiver) = crossbeam::channel::bounded(1);
+        let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+            DiagnosticsReport {
+                sections: vec![DiagnosticsSection::PluginErrors],
+                ..Default::default()
+            },
+            DiagnosticsReplyTo::Channel(sender),
+        ));
+        receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the plugin thread answers")
+    };
+    let crashes = |report: &DiagnosticsReport| -> u64 {
+        report
+            .plugin_errors
+            .iter()
+            .flat_map(|log| log.records.iter())
+            .filter(|record| record.kind == PluginErrorKind::Crashed)
+            .map(|record| u64::from(record.repeats))
+            .sum()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while crashes(&report()) < expected && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    report()
+}
+
+#[test]
+#[ignore]
+pub fn a_plugin_panic_lands_once_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    let temp_folder = tempdir().unwrap();
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(&plugin_thread_sender, client_id, &[], false);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "panic_while_handling_pipe".to_owned(),
+        payload: None,
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let report = error_logs_once_they_hold_crashes(&plugin_thread_sender, 1);
+    teardown();
+    screen_thread.join().unwrap();
+    let crashes: Vec<_> = report
+        .plugin_errors
+        .iter()
+        .flat_map(|log| log.records.iter())
+        .filter(|record| record.kind == PluginErrorKind::Crashed)
+        .collect();
+    assert_eq!(crashes.len(), 1, "{:?}", report.plugin_errors);
+    assert_eq!(
+        crashes[0].repeats, 1,
+        "the trap the panic caused is the same crash: {:?}",
+        crashes[0]
+    );
+    assert!(
+        crashes[0].message.starts_with("the plugin panicked; ")
+            && !crashes[0].message.contains("main.rs"),
+        "redacted to the fact, not where: the plugin writes that too: {:?}",
+        crashes[0]
+    );
+    assert!(
+        !crashes[0].message.contains("intentional panic"),
+        "{:?}",
+        crashes[0]
+    );
+}
+
+#[test]
+#[ignore]
+pub fn each_instance_s_crash_lands_in_its_plugin_s_error_log() {
+    // Both clients' instances panic on the same pipe, within a second of
+    // each other: two crashes. Each panic's own trap isn't a third.
+    use zellij_utils::diagnostics::PluginErrorKind;
+    let temp_folder = tempdir().unwrap();
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    load_fixture_allowing_exec(&plugin_thread_sender, client_id, &[], false);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(2));
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "panic_while_handling_pipe".to_owned(),
+        payload: None,
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let report = error_logs_once_they_hold_crashes(&plugin_thread_sender, 2);
+    teardown();
+    screen_thread.join().unwrap();
+    let crashes: Vec<_> = report
+        .plugin_errors
+        .iter()
+        .flat_map(|log| log.records.iter())
+        .filter(|record| record.kind == PluginErrorKind::Crashed)
+        .collect();
+    let occurrences: u32 = crashes.iter().map(|record| record.repeats).sum();
+    assert_eq!(occurrences, 2, "{:?}", report.plugin_errors);
+    let total: u64 = report.plugin_errors.iter().map(|log| log.total).sum();
+    assert_eq!(total, 2, "{:?}", report.plugin_errors);
+}
+
+#[test]
+#[ignore]
+pub fn turning_redaction_off_shows_errors_logged_before_in_full() {
+    let record = exec_cmd_error_record(true, false);
+    assert!(
+        record.message.contains("failed to execute command on host"),
+        "{record:?}"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_command_the_host_skips_lands_in_the_plugins_error_log() {
+    // Not allowed to run, the command is skipped with a warning in the log
+    // and nothing for the plugin.
+    let record = exec_cmd_error_record(false, true);
+    assert!(
+        record
+            .message
+            .contains("isn't allow to run command in host side"),
+        "{record:?}"
+    );
+}
+
+#[test]
+pub fn a_plugin_that_fails_to_load_lands_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let missing_plugin = temp_folder.path().join("no-such-plugin.wasm");
+    let log = load_failure_log(temp_folder.path(), RunPluginLocation::File(missing_plugin));
+    assert_eq!(
+        log.location, "file:…/no-such-plugin.wasm",
+        "redacted, as the command line's dump gets it: no directories"
+    );
+    let record = &log.records[0];
+    assert_eq!(record.kind, PluginErrorKind::LoadFailed);
+    assert!(record.command.is_none());
+    assert!(
+        !record.message.contains('\n'),
+        "kept on one line: {:?}",
+        record.message
+    );
+}
+
+#[test]
+pub fn a_plugin_whose_download_fails_lands_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+                                          // Nothing listens there: the download fails before the plugin is
+                                          // registered anywhere but among the plugins loading.
+    let log = load_failure_log(
+        temp_folder.path(),
+        RunPluginLocation::Remote(
+            "http://me:pw@127.0.0.1:9/customer-x/tok_123/devtools-test.wasm?token=secret"
+                .to_owned(),
+        ),
+    );
+    assert_eq!(
+        log.location, "http://…/devtools-test.wasm",
+        "redacted: no user, host, path, query or token: {log:?}"
+    );
+    assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
+}
+
+#[test]
+#[ignore]
+pub fn a_plugin_asked_for_by_an_alias_that_resolves_to_nothing_lands_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    use zellij_utils::input::layout::PluginAlias;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let log = load_failure_log_of(
+        temp_folder.path(),
+        RunPluginOrAlias::Alias(PluginAlias::new("no-such-alias", &None, None)),
+    );
+    assert_eq!(log.location, "no-such-alias", "{log:?}");
+    assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let plugin_copy = plugin_host_folder.join("fixture-copy.wasm");
+    std::fs::copy(&*PLUGIN_FIXTURE, &plugin_copy).unwrap();
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("fixture".to_owned()),
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::File(plugin_copy.clone()),
+            ..Default::default()
+        }),
+        Some(1),
+        None,
+        client_id,
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    // The reload reads the file again, and fails: the instance running
+    // stays, and gets what came for the plugin meanwhile.
+    std::fs::write(&plugin_copy, b"not a wasm module").unwrap();
+    let _ = plugin_thread_sender.send(PluginInstruction::ReloadPluginWithId(0));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "message_name".to_owned(),
+        payload: Some("message_payload".to_owned()),
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let answered = || {
+        received_screen_instructions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|instruction| {
+                matches!(instruction, ScreenInstruction::PluginBytes(..))
+                    && format!("{instruction:?}").contains("input_pipe_id")
+            })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !answered() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let answered = answered();
+    teardown();
+    screen_thread.join().unwrap();
+    assert!(
+        answered,
+        "the previous instance never got the pipe sent while its reload failed, \
+         so its `zellij pipe` client waits until the pane closes"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_waiting_on_a_plugin_that_fails_to_load_is_released() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let client_id = 1;
+    // A download nothing answers: the plugin is loading, its pipes waiting
+    // on it, until the download fails.
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let missing_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::Remote(missing_url.to_owned()),
+        ..Default::default()
+    });
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("missing".to_owned()),
+        missing_plugin,
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    // Queued right after the load, and sent to that plugin, it reaches it
+    // while it's still loading: it waits on it, and the failure comes after.
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "to_a_plugin_still_loading".to_owned(),
+        payload: None,
+        plugin: Some(missing_url.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let released = || {
+        received_server_instruction.lock().unwrap().iter().any(|i| {
+            matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == "input_pipe_id")
+        })
+    };
+    while !released() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let released = released();
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "the `zellij pipe` client stays blocked on a plugin whose load failed, \
+         until its pane closes"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_sent_after_a_plugin_failed_to_load_is_released() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        2
+    );
+    let client_id = 1;
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let pipe_to_missing_plugin = |pipe_id: &str| PluginInstruction::CliPipe {
+        pipe_id: pipe_id.to_owned(),
+        name: "to_a_plugin_that_failed".to_owned(),
+        payload: None,
+        plugin: Some(missing_url.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    };
+    let released = |pipe_id: &str| {
+        received_server_instruction.lock().unwrap().iter().any(|i| {
+            matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == pipe_id)
+        })
+    };
+    let wait_for_release = |pipe_id: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !released(pipe_id) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        released(pipe_id)
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("missing".to_owned()),
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::Remote(missing_url.to_owned()),
+            ..Default::default()
+        }),
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    // Released once the download fails: the failure is in.
+    let _ = plugin_thread_sender.send(pipe_to_missing_plugin("first_pipe_id"));
+    let first_released = wait_for_release("first_pipe_id");
+    // The failed plugin's pane is still open. A pipe for the same location
+    // now isn't routed to that load, which is over, but starts another.
+    let _ = plugin_thread_sender.send(pipe_to_missing_plugin("second_pipe_id"));
+    let second_released = wait_for_release("second_pipe_id");
+    teardown();
+    let _ = server_thread.join();
+    assert!(first_released, "the pipe sent during the load");
+    assert!(
+        second_released,
+        "a `zellij pipe` sent after the load failed stays blocked until the \
+         failed plugin's pane closes"
+    );
+}
+
+/// A `zellij pipe` to `plugin`, from the CLI client `cli_client_id`.
+fn cli_pipe_to(
+    pipe_id: &str,
+    plugin: &str,
+    cli_client_id: zellij_utils::data::ClientId,
+) -> PluginInstruction {
+    PluginInstruction::CliPipe {
+        pipe_id: pipe_id.to_owned(),
+        name: "message_name".to_owned(),
+        payload: None,
+        plugin: Some(plugin.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    }
+}
+
+/// Whether the pipes `pipe_ids` are all released within ten seconds.
+fn pipes_released(
+    received_server_instruction: &Arc<Mutex<Vec<ServerInstruction>>>,
+    pipe_ids: &[&str],
+) -> bool {
+    let released = || {
+        let received = received_server_instruction.lock().unwrap();
+        pipe_ids.iter().all(|pipe_id| {
+            received.iter().any(|i| {
+                matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == pipe_id)
+            })
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !released() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    released()
+}
+
+#[test]
+#[ignore]
+pub fn cli_pipes_to_a_failing_download_are_released_with_no_client_attached() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        2
+    );
+    // No client attached, as a session scripts pipe to: no pipe is
+    // registered for one. The first loads the plugin, the second waits on
+    // that load.
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let _ = plugin_thread_sender.send(cli_pipe_to("first_pipe_id", missing_url, 7));
+    let _ = plugin_thread_sender.send(cli_pipe_to("second_pipe_id", missing_url, 8));
+    let released = pipes_released(
+        &received_server_instruction,
+        &["first_pipe_id", "second_pipe_id"],
+    );
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to a plugin whose download fails stays blocked: {:?}",
+        received_server_instruction.lock().unwrap()
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_popup_pipe_to_a_built_in_that_does_not_exist_is_released_with_its_error() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let plugin = "zellij:misspelled-builtin";
+    let cli_client_id = 2;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    // `zellij pipe --popup center`: the plugin thread asks the screen for
+    // a popup, and the screen asks for its plugin, as here.
+    let mut pipe = cli_pipe_to("popup_pipe_id", plugin, cli_client_id);
+    if let PluginInstruction::CliPipe { popup, .. } = &mut pipe {
+        *popup = Some(zellij_utils::data::PipePopupPlacement::Center);
+    }
+    let _ = plugin_thread_sender.send(pipe);
+    let _ = plugin_thread_sender.send(PluginInstruction::LoadPopup {
+        run_plugin_or_alias: RunPluginOrAlias::from_url(plugin, &None, None, None).unwrap(),
+        tab_id: 0,
+        tab_index: 0,
+        client_id: 1,
+        placement: crate::tab::PopupPlacement::CenteredIn(zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 20,
+            cols: 80,
+        }),
+        behavior: crate::tab::PopupBehavior {
+            focused: true,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
+        anchor_pane: None,
+        size: Size { rows: 10, cols: 40 },
+        initial_events: vec![],
+        pipe: Some((
+            super::PopupRequest::Cli("popup_pipe_id".to_owned()),
+            BTreeMap::new(),
+        )),
+    });
+    let released = pipes_released(&received_server_instruction, &["popup_pipe_id"]);
+    teardown();
+    let _ = server_thread.join();
+    let received = received_server_instruction.lock().unwrap();
+    assert!(
+        released,
+        "a popup `zellij pipe` to a built-in that doesn't exist stays blocked"
+    );
+    assert!(
+        received.iter().any(|instruction| matches!(
+            instruction,
+            ServerInstruction::LogError(errors, client_id, _)
+                if *client_id == cli_client_id
+                    && errors.iter().any(|error| error.contains("misspelled-builtin"))
+        )),
+        "the CLI isn't told why: {received:?}"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    let _ = plugin_thread_sender.send(cli_pipe_to("input_pipe_id", "zellij:misspelled-builtin", 2));
+    let released = pipes_released(&received_server_instruction, &["input_pipe_id"]);
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to a built-in that doesn't exist stays blocked"
+    );
+}
+
+/// Loads a plugin from `location`, which fails, and returns the error log
+/// a report shows for it.
+fn load_failure_log(
+    folder: &std::path::Path,
+    location: RunPluginLocation,
+) -> zellij_utils::diagnostics::PluginErrorLog {
+    load_failure_log_of(
+        folder,
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location,
+            ..Default::default()
+        }),
+    )
+}
+
+fn load_failure_log_of(
+    folder: &std::path::Path,
+    run_plugin: RunPluginOrAlias,
+) -> zellij_utils::diagnostics::PluginErrorLog {
+    let report = load_failure_report_of(folder, run_plugin, None);
+    report
+        .plugin_errors
+        .first()
+        .cloned()
+        .unwrap_or_else(|| panic!("no error log: {:?}", report.plugin_errors))
+}
+
+/// Loads `run_plugin`, which fails, and returns a report of the error logs
+/// once its failure is in, with at most `error_records_per_plugin` rows of
+/// each.
+fn load_failure_report_of(
+    folder: &std::path::Path,
+    run_plugin: RunPluginOrAlias,
+    error_records_per_plugin: Option<u32>,
+) -> zellij_utils::diagnostics::DiagnosticsReport {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
+    let (plugin_thread_sender, _screen_receiver, teardown) =
+        create_plugin_thread(Some(PathBuf::from(folder)), None);
+    let client_id = 1;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false, // close_replaced_pane
+        Some("missing".to_owned()),
+        run_plugin,
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    // The failure comes from a loading task: ask until it's in.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let report = loop {
+        let (sender, receiver) = crossbeam::channel::bounded(1);
+        let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+            DiagnosticsReport {
+                sections: vec![DiagnosticsSection::PluginErrors],
+                error_records_per_plugin,
+                ..Default::default()
+            },
+            DiagnosticsReplyTo::Channel(sender),
+        ));
+        let report = receiver
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the plugin thread answers");
+        if !report.plugin_errors.is_empty() || std::time::Instant::now() >= deadline {
+            break report;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    teardown();
+    report
+}
+
+#[test]
+#[ignore]
+pub fn a_report_keeps_to_the_error_rows_its_request_asked_for() {
+    use zellij_utils::input::layout::PluginAlias;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let report = load_failure_report_of(
+        temp_folder.path(),
+        RunPluginOrAlias::Alias(PluginAlias::new("no-such-alias", &None, None)),
+        Some(0),
+    );
+    let log = report.plugin_errors.first().expect("the failure's log");
+    assert!(log.records.is_empty(), "{log:?}");
+    assert_eq!(log.total, 1, "the total counts every error: {log:?}");
+    assert_eq!(report.error_records_per_plugin, Some(0));
+}
+
+/// The number right after `label` in `text`, as the fixture prints a report.
+fn number_after(text: &str, label: &str) -> Option<u64> {
+    let start = text.find(label)? + label.len();
+    text[start..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect::<String>()
+        .parse()
+        .ok()
+}
+
+#[test]
+#[ignore]
+pub fn the_plugin_thread_fills_in_the_plugins_section() {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection, MemoryDiagnostics};
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let rendered_plugins = |event: &ScreenInstruction| match event {
+        ScreenInstruction::PluginBytes(plugin_render_assets) => plugin_render_assets
+            .iter()
+            .map(|asset| String::from_utf8_lossy(&asset.bytes).to_string())
+            .find(|text| text.contains("linear_memory_limit_bytes: 16777216")),
+        _ => None,
+    };
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadDiagnostics,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        move |event: &ScreenInstruction| rendered_plugins(event).is_some()
+    );
+    load_diagnostics_fixture(&plugin_thread_sender, client_id);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    // As the screen thread forwards it: sections resolved, Memory started.
+    let report = DiagnosticsReport {
+        sections: vec![DiagnosticsSection::Memory, DiagnosticsSection::Plugins],
+        memory: Some(MemoryDiagnostics::default()),
+        ..Default::default()
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::DeliverDiagnostics(
+        report,
+        DiagnosticsReplyTo::Plugin {
+            plugin_id: 0,
+            client_id,
+        },
+    ));
+    screen_thread.join().unwrap(); // this might take a while if the cache is cold
+    teardown();
+    let rendered = received_screen_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(rendered_plugins)
+        .expect("the fixture never rendered a Plugins section");
+    let row = &rendered[rendered
+        .find("PluginDiagnostics { plugin_id: 0,")
+        .expect("the fixture has a row")..];
+    assert!(row.contains("instances: 1,"), "{row}");
+    assert!(
+        row.contains("workers: 1,"),
+        "the fixture has a worker: {row}"
+    );
+    assert!(row.contains("executor_thread: Some("), "{row}");
+    let plugin_bytes = number_after(row, ", linear_memory_bytes: ").unwrap();
+    let largest = number_after(row, "largest_linear_memory_bytes: ").unwrap();
+    let total = number_after(&rendered, "plugin_linear_memory_bytes: ").unwrap();
+    assert!(
+        largest > 0 && largest < plugin_bytes,
+        "instance and worker: {row}"
+    );
+    assert!(total >= plugin_bytes, "{rendered}");
+}
+
 #[test]
 #[ignore]
 pub fn before_close_plugin_event() {
@@ -13809,6 +15423,88 @@ pub fn plugin_unloaded_while_loading_does_not_run_once_loaded() {
     );
 }
 
+#[test]
+pub fn a_reload_queued_while_a_plugin_loaded_goes_with_its_closed_pane() {
+    let temp_folder = tempdir().unwrap();
+    let cache_path = PathBuf::from(temp_folder.path()).join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) = create_plugin_thread(None, None);
+    let run_plugin = RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        configuration: Default::default(),
+        ..Default::default()
+    };
+    let client_id = 1;
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let load = || {
+        PluginInstruction::Load(
+            Some(false),
+            false,
+            false,
+            Some("test_plugin".to_owned()),
+            RunPluginOrAlias::RunPlugin(run_plugin.clone()),
+            Some(1),
+            None,
+            client_id,
+            size,
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+        )
+    };
+    // Answers permission requests, so loads finish, and says whether the
+    // second plugin was reloaded.
+    let mut second_reloaded = false;
+    let run_for = |duration: std::time::Duration, second_reloaded: &mut bool| {
+        let deadline = std::time::Instant::now() + duration;
+        while std::time::Instant::now() < deadline {
+            match screen_receiver.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok((ScreenInstruction::RequestPluginPermissions(plugin_id, permissions), _)) => {
+                    let _ = plugin_thread_sender.send(PluginInstruction::PermissionRequestResult(
+                        plugin_id,
+                        Some(client_id),
+                        permissions.permissions,
+                        PermissionStatus::Granted,
+                        Some(cache_path.clone()),
+                    ));
+                },
+                Ok((ScreenInstruction::ClearLiveViewsOfPlugin(1), _)) => {
+                    *second_reloaded = true;
+                },
+                _ => {},
+            }
+        }
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(load());
+    // While it loads: a reload, queued for when the load ends, then its
+    // pane closes.
+    let _ = plugin_thread_sender.send(PluginInstruction::Reload(
+        None,
+        None,
+        RunPluginOrAlias::RunPlugin(run_plugin.clone()),
+        1,
+        size,
+        None,
+    ));
+    let _ = plugin_thread_sender.send(PluginInstruction::Unload(0));
+    run_for(std::time::Duration::from_secs(3), &mut second_reloaded);
+    // The same plugin, loaded afresh, isn't reloaded once it loads.
+    let _ = plugin_thread_sender.send(load());
+    run_for(std::time::Duration::from_secs(3), &mut second_reloaded);
+    teardown();
+    assert!(
+        !second_reloaded,
+        "a reload queued for a pane that closed reloads the next plugin at its location"
+    );
+}
+
 fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
     let stdin_pipe = Arc::new(Mutex::new(std::collections::VecDeque::new()));
     let stdout_pipe = Arc::new(Mutex::new(std::collections::VecDeque::new()));
@@ -13855,8 +15551,14 @@ fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
         keybinds: Arc::new(Default::default()),
         intercepting_key_presses: false,
         pending_popup_size: None,
-        store_limits: wasmi::StoreLimitsBuilder::new().build(),
+        store_limits: crate::plugins::linear_memory::TrackedStoreLimits::new(
+            wasmi::StoreLimitsBuilder::new().build(),
+        ),
         shared: None,
+        api_trace: Default::default(),
+        is_worker: false,
+        error_reports: Default::default(),
+        panic_reported: Default::default(),
     }
 }
 
@@ -13938,7 +15640,9 @@ pub fn session_update_hides_command_text_from_plugins_without_read_pane_contents
     );
 }
 
-fn plugin_env_with_permissions(granted: &[PermissionType]) -> super::plugin_map::PluginEnv {
+pub(super) fn plugin_env_with_permissions(
+    granted: &[PermissionType],
+) -> super::plugin_map::PluginEnv {
     let env = plugin_env_without_read_pane_contents();
     *env.permissions.lock().unwrap() = Some(granted.iter().cloned().collect());
     env
@@ -14051,6 +15755,42 @@ pub fn session_pane_commands_need_their_permission() {
             required
         );
     }
+}
+
+#[test]
+pub fn requesting_diagnostics_needs_read_diagnostics() {
+    let command = zellij_utils::data::PluginCommand::RequestDiagnostics(Default::default());
+    let granted = plugin_env_with_permissions(&[PermissionType::ReadDiagnostics]);
+    assert_eq!(
+        super::zellij_exports::check_command_permission(&granted, &command).0,
+        PermissionStatus::Granted
+    );
+    let denied = plugin_env_with_permissions(&EVERY_PERMISSION);
+    assert_eq!(
+        super::zellij_exports::check_command_permission(&denied, &command),
+        (
+            PermissionStatus::Denied,
+            Some(PermissionType::ReadDiagnostics)
+        )
+    );
+}
+
+#[test]
+pub fn diagnostics_events_need_read_diagnostics() {
+    let event = Event::Diagnostics(Default::default());
+    let granted = plugin_env_with_permissions(&[PermissionType::ReadDiagnostics]);
+    assert_eq!(
+        super::wasm_bridge::check_event_permission(&granted, &event).0,
+        PermissionStatus::Granted
+    );
+    let denied = plugin_env_with_permissions(&EVERY_PERMISSION);
+    assert_eq!(
+        super::wasm_bridge::check_event_permission(&denied, &event),
+        (
+            PermissionStatus::Denied,
+            Some(PermissionType::ReadDiagnostics)
+        )
+    );
 }
 
 fn attention_with_command_text() -> zellij_utils::attention::PaneAttention {

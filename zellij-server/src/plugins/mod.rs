@@ -1,3 +1,6 @@
+mod api_trace;
+mod error_log;
+mod linear_memory;
 mod pinned_executor;
 mod pipes;
 mod plugin_loader;
@@ -11,6 +14,7 @@ mod watch_filesystem;
 mod zellij_exports;
 use log::info;
 
+pub(crate) use linear_memory::PluginLinearMemory;
 pub use pinned_executor::PinnedExecutor;
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -20,12 +24,14 @@ use std::{
 };
 use wasmi::Engine;
 
+use crate::diagnostics::DiagnosticsReplyTo;
 use crate::panes::PaneId;
 use crate::route::NotificationEnd;
 use crate::screen::ScreenInstruction;
 use crate::session_layout_metadata::SessionLayoutMetadata;
 use crate::{pty::PtyInstruction, thread_bus::Bus, ClientId, ServerInstruction, SharedKeybinds};
 use zellij_utils::data::PaneRenderReport;
+use zellij_utils::diagnostics::DiagnosticsReport;
 use zellij_utils::input::layout::TabLayoutInfo;
 
 pub use prompt_requests::{PopupRequest, PromptCaller, SERVER_NOTICE_CALLER_ID};
@@ -228,6 +234,9 @@ pub enum PluginInstruction {
         layout_dir: Option<PathBuf>,
         was_written_to_disk: bool,
     },
+    /// The session's `redact_diagnostics` changed: on while any attached
+    /// client's configuration turns it on.
+    RedactDiagnostics(bool),
     FailedToWriteConfigToDisk {
         file_path: Option<PathBuf>,
     },
@@ -236,6 +245,14 @@ pub enum PluginInstruction {
     ConfigFileChangedSinceRead(ClientId),
     WatchFilesystem,
     ListClientsToPlugin(SessionLayoutMetadata, PluginId, ClientId),
+    DeliverDiagnostics(DiagnosticsReport, DiagnosticsReplyTo),
+    RecordPluginError(PluginId, error_log::ErrorReport),
+    /// A plugin instance's commands ran into errors: take all it gathered.
+    RecordPluginErrors(PluginId, error_log::ErrorReports),
+    /// A plugin subscribed to or unsubscribed from `PluginApiTrace`.
+    ApiTraceSubscriptionsChanged,
+    /// Send the trace records waiting to the trace's subscribers.
+    FlushApiTrace,
     ChangePluginHostDir(PathBuf, PluginId, ClientId),
     WebServerStarted(String), // String -> the base url of the web server
     FailedToStartWebServer(String),
@@ -350,6 +367,14 @@ impl From<&PluginInstruction> for PluginContext {
                 PluginContext::ConfigFileChangedSinceRead
             },
             PluginInstruction::ListClientsToPlugin(..) => PluginContext::ListClientsToPlugin,
+            PluginInstruction::DeliverDiagnostics(..) => PluginContext::DeliverDiagnostics,
+            PluginInstruction::RecordPluginError(..)
+            | PluginInstruction::RecordPluginErrors(..) => PluginContext::RecordPluginError,
+            PluginInstruction::ApiTraceSubscriptionsChanged => {
+                PluginContext::ApiTraceSubscriptionsChanged
+            },
+            PluginInstruction::RedactDiagnostics(..) => PluginContext::RedactDiagnostics,
+            PluginInstruction::FlushApiTrace => PluginContext::FlushApiTrace,
             PluginInstruction::ChangePluginHostDir(..) => PluginContext::ChangePluginHostDir,
             PluginInstruction::WebServerStarted(..) => PluginContext::WebServerStarted,
             PluginInstruction::FailedToStartWebServer(..) => PluginContext::FailedToStartWebServer,
@@ -402,6 +427,7 @@ pub(crate) fn plugin_thread_main(
     // on session start when we need to load the background plugins, and so we must have an
     // explicit client_id that has started the session
     initiating_client_id: ClientId,
+    redact_diagnostics: bool,
 ) -> Result<()> {
     info!("Wasm main thread starts");
     let plugin_dir = data_dir.join("plugins/");
@@ -426,6 +452,7 @@ pub(crate) fn plugin_thread_main(
         default_mode,
         default_keybinds,
     );
+    wasm_bridge.set_redacting_diagnostics(redact_diagnostics);
 
     for run_plugin_or_alias in background_plugins {
         load_background_plugin(
@@ -477,6 +504,11 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
+                        wasm_bridge.remember_unresolved_alias(
+                            plugin_id,
+                            &run_plugin,
+                            &run_plugin_or_alias,
+                        );
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPlugin(
                             should_float,
                             should_be_open_in_place,
@@ -525,6 +557,7 @@ pub(crate) fn plugin_thread_main(
                     .ok()
                 });
                 let skip_cache = false;
+                let location = run_plugin_or_alias.location_string();
                 match wasm_bridge.load_plugin(
                     &run_plugin,
                     Some(tab_index),
@@ -534,6 +567,11 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
+                        // Failed before any load began, as a built-in that
+                        // doesn't exist: the popup shows why, and its caller
+                        // gets the error, rather than waiting on a plugin
+                        // that will never answer.
+                        let never_began = wasm_bridge.load_never_began(plugin_id);
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPopup {
                             plugin_id,
                             client_id,
@@ -554,7 +592,17 @@ pub(crate) fn plugin_thread_main(
                                 shutdown_send.clone(),
                             )?;
                         }
-                        if let Some((popup_request, caller_args)) = pipe {
+                        if let (true, Some((popup_request, _))) = (never_began, &pipe) {
+                            let error = format!("Failed to resolve plugin {location}");
+                            match popup_request {
+                                PopupRequest::Cli(pipe_id) => {
+                                    wasm_bridge.fail_pipe_popup(pipe_id, error);
+                                },
+                                PopupRequest::Prompt(caller) => {
+                                    wasm_bridge.fail_prompt_popup(*caller, error);
+                                },
+                            }
+                        } else if let Some((popup_request, caller_args)) = pipe {
                             let pipe_messages = match popup_request {
                                 PopupRequest::Cli(pipe_id) => wasm_bridge.attach_pipe_popup(
                                     &pipe_id,
@@ -787,6 +835,11 @@ pub(crate) fn plugin_thread_main(
                             Some(client_id),
                         ) {
                             Ok((plugin_id, _client_id)) => {
+                                wasm_bridge.remember_unresolved_alias(
+                                    plugin_id,
+                                    &run_plugin,
+                                    &run_plugin_or_alias,
+                                );
                                 plugin_ids
                                     .entry(run_plugin_or_alias.clone())
                                     .or_default()
@@ -879,6 +932,11 @@ pub(crate) fn plugin_thread_main(
                                 Some(client_id),
                             ) {
                                 Ok((plugin_id, _client_id)) => {
+                                    wasm_bridge.remember_unresolved_alias(
+                                        plugin_id,
+                                        &run_plugin,
+                                        &run_plugin_or_alias,
+                                    );
                                     plugin_ids
                                         .entry(run_plugin_or_alias.clone())
                                         .or_default()
@@ -1116,6 +1174,42 @@ pub(crate) fn plugin_thread_main(
                     Event::ListClients(client_list_for_plugin),
                 )];
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+            },
+            PluginInstruction::RecordPluginError(plugin_id, report) => {
+                let load_failed = report.is_load_failure();
+                wasm_bridge.record_plugin_errors(plugin_id, report.into());
+                if load_failed {
+                    wasm_bridge.load_failed(plugin_id);
+                }
+            },
+            PluginInstruction::RecordPluginErrors(plugin_id, reports) => {
+                wasm_bridge.record_plugin_errors(plugin_id, reports.take());
+            },
+            PluginInstruction::ApiTraceSubscriptionsChanged => {
+                wasm_bridge.refresh_api_trace();
+            },
+            PluginInstruction::RedactDiagnostics(redact) => {
+                wasm_bridge.set_redacting_diagnostics(redact);
+            },
+            PluginInstruction::FlushApiTrace => {
+                wasm_bridge.flush_api_trace(shutdown_send.clone())?;
+            },
+            PluginInstruction::DeliverDiagnostics(mut report, reply_to) => {
+                wasm_bridge.fill_diagnostics(&mut report);
+                match reply_to {
+                    DiagnosticsReplyTo::Plugin {
+                        plugin_id,
+                        client_id,
+                    } => {
+                        let updates =
+                            vec![(Some(plugin_id), Some(client_id), Event::Diagnostics(report))];
+                        wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
+                    },
+                    DiagnosticsReplyTo::Channel(sender) => {
+                        // The caller may have given up waiting.
+                        let _ = sender.send(report);
+                    },
+                }
             },
             PluginInstruction::LogLayoutToHd(mut session_layout_metadata) => {
                 populate_session_layout_metadata(
@@ -1604,7 +1698,8 @@ pub(crate) fn plugin_thread_main(
                 terminal_id,
                 cli_client_id,
             } => {
-                // Fire Event::UserAction to all subscribed plugins with InterceptInput permission
+                // Fire Event::UserAction to all subscribed plugins with InterceptInput
+                // permission. An action they can't read is skipped on delivery.
                 let updates = vec![(
                     None,
                     None,
@@ -1868,6 +1963,7 @@ fn load_background_plugin(
         is_background,
     ) {
         Ok((plugin_id, client_id)) => {
+            wasm_bridge.remember_unresolved_alias(plugin_id, &run_plugin, &run_plugin_or_alias);
             let should_float = None;
             let should_be_open_in_place = false;
             let pane_title = None;
