@@ -3,7 +3,7 @@ use ansi_term::{
     Color::{Fixed, RGB},
     Style,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
 use zellij_tile_utils::{palette_match, style};
@@ -683,44 +683,29 @@ fn shortened_modes_shortcut_list(default_keys: &Vec<KeyShortcut>, help: &ModeInf
 fn common_modifiers_in_all_modes(
     key_shortcuts: &HashMap<InputMode, Vec<KeyShortcut>>,
 ) -> Option<Vec<KeyModifier>> {
-    let Some(mut common_modifiers) = key_shortcuts.iter().next().and_then(|k| {
-        k.1.iter()
-            .next()
-            .and_then(|k| k.get_key().map(|k| k.key_modifiers.clone()))
-    }) else {
-        return None;
-    };
+    let mut common_modifiers: Option<BTreeSet<KeyModifier>> = None;
     for (_mode, key_shortcuts) in key_shortcuts {
         if key_shortcuts.is_empty() {
             return None;
         }
-        let Some(mut common_modifiers_for_mode) = key_shortcuts
-            .iter()
-            .next()
-            .unwrap()
-            .get_key()
-            .map(|k| k.key_modifiers.clone())
-        else {
-            return None;
-        };
-        for key in key_shortcuts {
-            let Some(key) = key.get_key() else {
-                return None;
-            };
-            common_modifiers_for_mode = common_modifiers_for_mode
-                .intersection(&key.key_modifiers)
-                .cloned()
-                .collect();
+        // A mode with no key bound (e.g. one the user removed from their config) has no
+        // modifiers, so it is skipped instead of hiding the modifiers the other modes share.
+        for key in key_shortcuts.iter().filter_map(|k| k.get_key()) {
+            common_modifiers = Some(match common_modifiers {
+                Some(common_modifiers) => common_modifiers
+                    .intersection(&key.key_modifiers)
+                    .cloned()
+                    .collect(),
+                None => key.key_modifiers,
+            });
         }
-        common_modifiers = common_modifiers
-            .intersection(&common_modifiers_for_mode)
-            .cloned()
-            .collect();
     }
-    if common_modifiers.is_empty() {
-        return None;
+    match common_modifiers {
+        Some(common_modifiers) if !common_modifiers.is_empty() => {
+            Some(common_modifiers.into_iter().collect())
+        },
+        _ => None,
     }
-    Some(common_modifiers.into_iter().collect())
 }
 
 fn render_common_modifiers(
@@ -2158,6 +2143,32 @@ mod tests {
             assert!(region.start < region.end);
             assert!(region.end <= line.len);
         }
+    }
+
+    #[test]
+    fn common_modifiers_skip_a_mode_without_a_key() {
+        let shortcut = |action, key| KeyShortcut::new(KeyMode::Unselected, action, key);
+        let ctrl_alt = |c| {
+            KeyWithModifier::new(BareKey::Char(c))
+                .with_ctrl_modifier()
+                .with_alt_modifier()
+        };
+        let mut keys = HashMap::new();
+        keys.insert(
+            InputMode::Normal,
+            vec![
+                // e.g. the user removed the binding that enters Pane mode
+                shortcut(KeyAction::Pane, None),
+                shortcut(KeyAction::Lock, Some(ctrl_alt('g'))),
+                shortcut(KeyAction::Tab, Some(ctrl_alt('t'))),
+            ],
+        );
+        let modifiers = common_modifiers_in_all_modes(&keys)
+            .map(|modifiers| modifiers.into_iter().collect::<BTreeSet<_>>());
+        assert_eq!(
+            modifiers,
+            Some(BTreeSet::from([KeyModifier::Ctrl, KeyModifier::Alt]))
+        );
     }
 
     #[test]
