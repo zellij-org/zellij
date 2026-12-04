@@ -15844,6 +15844,67 @@ fn send_new_pane_and_collect_result(
     (result, closed_panes)
 }
 
+fn focused_pane_after_new_floating_pane(client_or_tab_index: ClientTabIndexOrPaneId) -> PaneId {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut mock_screen = MockScreen::new(size);
+    let screen_thread = mock_screen.run(Some(TiledPaneLayout::default()), vec![]);
+
+    let _ = mock_screen.to_screen.send(ScreenInstruction::NewPane(
+        PaneId::Terminal(5),
+        None,
+        None,
+        None,
+        NewPanePlacement::Floating(None),
+        false,
+        client_or_tab_index,
+        None,
+        false,
+    ));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+
+    let (response_tx, response_rx) = crossbeam::channel::unbounded();
+    let _ = mock_screen
+        .to_screen
+        .send(ScreenInstruction::GetFocusedPaneInfo {
+            client_id,
+            response_channel: response_tx,
+        });
+    let response = response_rx
+        .recv_timeout(std::time::Duration::from_secs(1))
+        .expect("screen responds to focused pane query");
+
+    mock_screen.teardown(vec![screen_thread]);
+
+    match response {
+        zellij_utils::data::GetFocusedPaneInfoResponse::Ok { pane_id, .. } => pane_id.into(),
+        zellij_utils::data::GetFocusedPaneInfoResponse::Err(err) => {
+            panic!("focused pane query failed: {err}")
+        },
+    }
+}
+
+#[test]
+pub fn new_floating_pane_targeting_a_pane_focuses_the_new_pane() {
+    assert_eq!(
+        focused_pane_after_new_floating_pane(ClientTabIndexOrPaneId::PaneIdFocus(
+            PaneId::Terminal(0)
+        )),
+        PaneId::Terminal(5)
+    );
+}
+
+#[test]
+pub fn new_floating_pane_targeting_a_pane_without_focus_preserves_focus() {
+    assert_eq!(
+        focused_pane_after_new_floating_pane(ClientTabIndexOrPaneId::PaneId(PaneId::Terminal(0))),
+        PaneId::Terminal(0)
+    );
+}
+
 fn assert_new_pane_reported_as_not_created(
     result: &crate::route::ActionCompletionResult,
     closed_panes: &[PaneId],

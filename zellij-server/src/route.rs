@@ -253,8 +253,12 @@ fn new_pane_routing(
         } else {
             ClientTabIndexOrPaneId::TabIndex(tab_id)
         }
-    } else if (no_focus || near_current_pane) && pane_id.is_some() {
-        ClientTabIndexOrPaneId::PaneId(pane_id.unwrap())
+    } else if let Some(pane_id) = pane_id.filter(|_| no_focus || near_current_pane) {
+        if no_focus {
+            ClientTabIndexOrPaneId::PaneId(pane_id)
+        } else {
+            ClientTabIndexOrPaneId::PaneIdFocus(pane_id)
+        }
     } else if no_focus {
         ClientTabIndexOrPaneId::ClientIdNoFocus(client_id)
     } else {
@@ -4751,5 +4755,21 @@ mod tests {
         assert_eq!(cloned.affected_tab_id, Some(99));
         // But channel should be None (as per the Clone implementation comment)
         assert!(cloned.channel.is_none());
+    }
+
+    #[test]
+    fn near_current_pane_targets_a_pane_with_focus() {
+        assert_eq!(
+            new_pane_routing(false, true, None, Some(PaneId::Terminal(7)), 3),
+            ClientTabIndexOrPaneId::PaneIdFocus(PaneId::Terminal(7))
+        );
+    }
+
+    #[test]
+    fn no_focus_targets_a_pane_without_focus() {
+        assert_eq!(
+            new_pane_routing(true, false, None, Some(PaneId::Terminal(7)), 3),
+            ClientTabIndexOrPaneId::PaneId(PaneId::Terminal(7))
+        );
     }
 }
