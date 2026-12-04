@@ -140,15 +140,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ansi_term"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d52a9bb7ec0cf484c551830a7ce27bd20d67eac647e1befb56b0be4ee39a55d2"
-dependencies = [
- "winapi",
-]
-
-[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -472,7 +463,6 @@ dependencies = [
 name = "bars"
 version = "0.1.0"
 dependencies = [
- "ansi_term",
  "insta",
  "lazy_static",
  "rand 0.10.2",
@@ -481,8 +471,9 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.19",
  "unicode-width 0.2.2",
+ "zellij-server",
  "zellij-tile",
- "zellij-tile-utils",
+ "zellij-utils",
 ]
 
 [[package]]
@@ -6617,7 +6608,6 @@ dependencies = [
 name = "zellij-server"
 version = "0.47.0"
 dependencies = [
- "ansi_term",
  "anyhow",
  "arrayvec",
  "async-trait",
@@ -6727,13 +6717,6 @@ dependencies = [
  "strum_macros",
  "unicode-width 0.2.2",
  "zellij-utils",
-]
-
-[[package]]
-name = "zellij-tile-utils"
-version = "0.47.0"
-dependencies = [
- "ansi_term",
 ]
 
 [[package]]

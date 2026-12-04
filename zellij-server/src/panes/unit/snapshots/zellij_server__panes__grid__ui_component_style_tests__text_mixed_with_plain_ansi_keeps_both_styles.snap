@@ -1,0 +1,12 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: "render_plugin_output(&bytes, 1, 12, Style::default(), false)"
+---
+ 0 │ABxyCD      │
+   │aabcddeeeeee│
+
+a: fg=rgb(1,2,3) bg=rgb(4,5,6) bold
+b: fg=rgb(255,145,70) bold
+c: fg=rgb(215,215,215) bold
+d: fg=idx(100) bold
+e: bg=idx(20)

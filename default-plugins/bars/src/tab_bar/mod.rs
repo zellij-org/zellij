@@ -130,7 +130,6 @@ struct ComposedLine {
     breadcrumb_range: Option<(usize, usize)>,
     regions: Vec<(usize, usize, TabBarRegion)>,
     segments: Vec<TabSegment>,
-    background: PaletteColor,
     session_indicator_range: Option<(usize, usize)>,
 }
 
@@ -531,6 +530,42 @@ impl TabBar {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn column_map(&self, slot_id: SlotId, client_id: ClientId) -> String {
+        let Some(slot_client) = self.slot_clients.get(&(slot_id, client_id)) else {
+            return String::new();
+        };
+        let mut targets = String::new();
+        let mut regions = String::new();
+        for col in 0..slot_client.cols {
+            targets.push(match click_target(slot_client, col) {
+                ClickTarget::Tab(position) => crate::render_tests::position_char(position),
+                ClickTarget::Empty => 'e',
+                ClickTarget::Other => 'o',
+            });
+            regions.push(match region_at(&slot_client.regions, col) {
+                Some(TabBarRegion::Tab(position)) => crate::render_tests::position_char(position),
+                Some(TabBarRegion::Marker { left: true, .. }) => '<',
+                Some(TabBarRegion::Marker { left: false, .. }) => '>',
+                Some(TabBarRegion::NewTabButton) => '+',
+                Some(TabBarRegion::Breadcrumb) => 'b',
+                None => '.',
+            });
+        }
+        let segments: Vec<String> = slot_client
+            .segments
+            .iter()
+            .map(|segment| format!("{}..{}={}", segment.start, segment.end, segment.position))
+            .collect();
+        format!(
+            "click targets │{}│\nregions       │{}│\nsegments      {}\nsession indicator {:?}\n",
+            targets,
+            regions,
+            segments.join(" "),
+            slot_client.session_indicator_range
+        )
+    }
+
     fn compose_line(
         &self,
         cols: usize,
@@ -571,7 +606,6 @@ impl TabBar {
                 is_alternate_tab,
                 is_hovered,
                 is_dragged,
-                client.mode_info.style.colors,
                 client.mode_info.capabilities,
                 dimmed,
                 max_tab_width,
@@ -581,7 +615,6 @@ impl TabBar {
         }
 
         let tab_parts: Vec<String> = all_tabs.iter().map(|t| t.part.clone()).collect();
-        let background = client.mode_info.style.colors.text_unselected.background;
 
         let full_pane_frames = client.mode_info.pane_frame_style == Some(PaneFrameStyle::Full);
         let hint_text = if full_pane_frames {
@@ -600,11 +633,9 @@ impl TabBar {
             all_tabs,
             active_tab_index,
             cols.saturating_sub(1),
-            client.mode_info.style.colors,
             client.mode_info.capabilities,
             crate::session_name_hidden(&client.mode_info),
             &self.session_indicator.for_client(client.home.clone()),
-            &background,
             client.active_pane_scroll,
             hint_text,
             is_alternate_tab,
@@ -628,7 +659,6 @@ impl TabBar {
             breadcrumb_range,
             regions,
             segments,
-            background,
             session_indicator_range,
         })
     }
@@ -662,7 +692,6 @@ impl TabBar {
                 drag.laid_out();
             }
         }
-        let background = composed.background;
         let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
         slot_client.tab_line = composed.line;
         slot_client.new_tab_button_range = composed.new_tab_button_range;
@@ -677,14 +706,7 @@ impl TabBar {
             .iter()
             .fold(String::new(), |output, part| output + &part.part);
 
-        match background {
-            PaletteColor::Rgb((r, g, b)) => {
-                print!("{}\u{1b}[48;2;{};{};{}m\u{1b}[0K", output, r, g, b);
-            },
-            PaletteColor::EightBit(color) => {
-                print!("{}\u{1b}[48;5;{}m\u{1b}[0K", output, color);
-            },
-        }
+        crate::output::emit(&format!("{}{}", output, crate::painting::fill_line()));
     }
 }
 
@@ -870,23 +892,7 @@ mod tests {
     const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
 
     fn strip_ansi(text: &str) -> String {
-        let mut stripped = String::new();
-        let mut characters = text.chars().peekable();
-        while let Some(character) = characters.next() {
-            if character == '\u{1b}' {
-                if characters.peek() == Some(&'[') {
-                    characters.next();
-                    while let Some(next) = characters.next() {
-                        if next.is_ascii_alphabetic() {
-                            break;
-                        }
-                    }
-                }
-                continue;
-            }
-            stripped.push(character);
-        }
-        stripped
+        crate::painting::visible_text(text)
     }
 
     fn named_tab(position: usize, name: &str, active: bool) -> TabInfo {
@@ -907,7 +913,6 @@ mod tests {
             false,
             false,
             false,
-            Styling::default(),
             PluginCapabilities::default(),
             false,
             max_width,

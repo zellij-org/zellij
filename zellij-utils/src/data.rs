@@ -1211,6 +1211,39 @@ impl From<Metadata> for FileMetadata {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TextAttribute {
+    DimKeepColor,
+    DefaultColor,
+    SeparatorColor,
+    Select,
+    Player(usize),
+}
+
+impl TextAttribute {
+    pub fn encode(&self) -> String {
+        match self {
+            TextAttribute::DimKeepColor => "dc".to_owned(),
+            TextAttribute::DefaultColor => "df".to_owned(),
+            TextAttribute::SeparatorColor => "sc".to_owned(),
+            TextAttribute::Select => "sl".to_owned(),
+            TextAttribute::Player(player) => format!("p{}", player),
+        }
+    }
+    pub fn decode(encoded: &str) -> Option<TextAttribute> {
+        match encoded {
+            "dc" => Some(TextAttribute::DimKeepColor),
+            "df" => Some(TextAttribute::DefaultColor),
+            "sc" => Some(TextAttribute::SeparatorColor),
+            "sl" => Some(TextAttribute::Select),
+            _ => encoded
+                .strip_prefix('p')
+                .and_then(|player| player.parse::<usize>().ok())
+                .map(TextAttribute::Player),
+        }
+    }
+}
+
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StyledText {
     pub text: String,

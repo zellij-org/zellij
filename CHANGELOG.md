@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
 * feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
 * fix: `zellij pipe` hanging when its plugin fails to load (https://github.com/zellij-org/zellij/pull/6052)
+* refactor: make all built-in plugins use the built-in ui components (https://github.com/zellij-org/zellij/pull/6063)
 * fix(terminal): long copies not reaching the clipboard (https://github.com/zellij-org/zellij/pull/6062)
 
 ## [0.46.1] - 2026-11-24

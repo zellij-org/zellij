@@ -49,24 +49,36 @@ fn render_frame(title: &str, rows: usize, cols: usize) {
         format!("╭{}╮", "─".repeat(inner))
     };
     let title_length = title.chars().count();
-    print_text_with_coordinates(
-        Text::from(top).color_range(2, 3..3 + title_length),
+    crate::output::emit(&serialize_text_with_coordinates(
+        &Text::from(top).color_range(2, 3..3 + title_length),
         0,
         0,
         Some(cols),
         None,
-    );
+    ));
     for row in 1..rows - 1 {
-        print_text_with_coordinates(Text::from("│"), 0, row, Some(1), None);
-        print_text_with_coordinates(Text::from("│"), cols - 1, row, Some(1), None);
+        crate::output::emit(&serialize_text_with_coordinates(
+            &Text::from("│"),
+            0,
+            row,
+            Some(1),
+            None,
+        ));
+        crate::output::emit(&serialize_text_with_coordinates(
+            &Text::from("│"),
+            cols - 1,
+            row,
+            Some(1),
+            None,
+        ));
     }
-    print_text_with_coordinates(
-        Text::from(format!("╰{}╯", "─".repeat(inner))),
+    crate::output::emit(&serialize_text_with_coordinates(
+        &Text::from(format!("╰{}╯", "─".repeat(inner))),
         0,
         rows - 1,
         Some(cols),
         None,
-    );
+    ));
 }
 
 impl ModeHints {

@@ -59,6 +59,12 @@ fn tab_region(grid_snapshot: &GridSnapshot) -> GridSnapshot {
             .take(tab_height)
             .cloned()
             .collect(),
+        styled_cells: grid_snapshot
+            .styled_cells
+            .iter()
+            .take(tab_height)
+            .cloned()
+            .collect(),
     }
 }
 
