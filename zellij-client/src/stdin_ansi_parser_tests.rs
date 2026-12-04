@@ -2187,3 +2187,60 @@ fn grapheme_cluster_mode_is_not_settled_by_a_pane_barrier() {
     let own = parser.feed(b"\x1b[?62;22c");
     assert_eq!(grapheme_cluster_replies(&own.replies), vec![0]);
 }
+
+fn shared_memory_replies(replies: &[HostReply]) -> Vec<bool> {
+    replies
+        .iter()
+        .filter_map(|r| match r {
+            HostReply::SharedMemorySupport(local) => Some(*local),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn shared_memory_probe_ok_reply_classifies_shared_memory_true() {
+    let mut parser = StdinAnsiParser::new();
+    parser.expect_shared_memory_probe_reply();
+    let (replies, residue) = feed_once(&mut parser, b"\x1b_Gi=33;OK\x1b\\");
+    assert!(residue.is_empty(), "probe reply must be fully consumed");
+    assert_eq!(shared_memory_replies(&replies), vec![true]);
+}
+
+#[test]
+fn shared_memory_probe_error_reply_classifies_shared_memory_false() {
+    let mut parser = StdinAnsiParser::new();
+    parser.expect_shared_memory_probe_reply();
+    let (replies, residue) = feed_once(&mut parser, b"\x1b_Gi=33;EBADF:could not read\x1b\\");
+    assert!(residue.is_empty());
+    assert_eq!(shared_memory_replies(&replies), vec![false]);
+}
+
+#[test]
+fn shared_memory_probe_absence_resolves_false_on_primary_da() {
+    let mut parser = StdinAnsiParser::new();
+    parser.expect_shared_memory_probe_reply();
+    let (replies, residue) = feed_once(&mut parser, b"\x1b[?62;4;52c");
+    assert!(residue.is_empty());
+    assert_eq!(shared_memory_replies(&replies), vec![false]);
+    // resolved once: a later reply of the same id is not classified again
+    let out = parser.feed(b"\x1b_Gi=33;OK\x1b\\");
+    assert!(shared_memory_replies(&out.replies).is_empty());
+}
+
+#[test]
+fn shared_memory_reply_outside_probe_window_is_not_classified() {
+    let mut parser = StdinAnsiParser::new();
+    let out = parser.feed(b"\x1b_Gi=33;OK\x1b\\");
+    assert!(shared_memory_replies(&out.replies).is_empty());
+}
+
+#[test]
+fn shared_memory_probe_reply_matches_the_exact_image_id() {
+    let mut parser = StdinAnsiParser::new();
+    parser.expect_shared_memory_probe_reply();
+    let (replies, _) = feed_once(&mut parser, b"\x1b_Gi=330;OK\x1b\\");
+    assert!(shared_memory_replies(&replies).is_empty());
+    let (replies, _) = feed_once(&mut parser, b"\x1b_Gi=33,p=1;OK\x1b\\");
+    assert_eq!(shared_memory_replies(&replies), vec![true]);
+}

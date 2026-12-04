@@ -38,6 +38,7 @@ struct InputHandler {
     mouse_old_event: MouseEvent,
     mouse_mode_active: bool,
     nested_reannounce: NestedReannounce,
+    kitty_graphics_supported: bool,
 }
 
 fn termwiz_mouse_convert(original_event: &mut MouseEvent, event: &TermwizMouseEvent) {
@@ -153,6 +154,7 @@ impl InputHandler {
             mouse_old_event: MouseEvent::new(),
             mouse_mode_active: false,
             nested_reannounce,
+            kitty_graphics_supported: false,
         }
     }
 
@@ -366,11 +368,18 @@ impl InputHandler {
                     .send_to_server(ClientToServerMsg::HostTerminalThemeChanged { mode });
             },
             AnsiStdinInstruction::KittyGraphicsSupport(supported) => {
+                self.kitty_graphics_supported = supported;
                 self.os_input
-                    .send_to_server(ClientToServerMsg::KittyGraphicsSupport {
-                        supported,
-                        local_media: false,
-                    });
+                    .send_to_server(ClientToServerMsg::kitty_graphics_support(supported, false));
+            },
+            AnsiStdinInstruction::SharedMemorySupport(local_media) => {
+                // answered after the other graphics probes, so it only upgrades what was
+                // announced: images can be handed to the terminal through shared memory if it
+                // reads the same one as we do
+                if local_media && self.kitty_graphics_supported {
+                    self.os_input
+                        .send_to_server(ClientToServerMsg::kitty_graphics_support(true, true));
+                }
             },
             AnsiStdinInstruction::KittyZlibSupport(supported) => {
                 self.os_input

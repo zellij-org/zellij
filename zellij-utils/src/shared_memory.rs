@@ -1,16 +1,18 @@
 //! POSIX shared memory objects, as exposed through a filesystem (`/dev/shm` on Linux).
 //!
-//! Applications can hand Zellij images through such objects. Everything that touches them lives
-//! here, so that the rules stay the same wherever they are used:
+//! Zellij exchanges images with applications and with the terminal it runs in through such
+//! objects. Everything that touches them lives here, so that the rules stay the same wherever
+//! they are used:
 //!
 //! - they exist only where the folder does (not on Windows, nor on macOS, which has no folder
 //!   for them)
 //! - names are plain file names inside that folder
 //! - objects handed to us by someone else are opened once, without following links or blocking,
 //!   and have to be regular files of the user we run as
+//! - objects we create are private to us
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -26,6 +28,27 @@ pub fn dir() -> Option<&'static Path> {
     })
 }
 
+/// (device, inode) of the shared memory folder. Two processes see the same objects when this is
+/// equal, which is not the case across containers or machines.
+pub fn dir_identity() -> Option<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = std::fs::metadata(dir()?).ok()?;
+        Some((metadata.dev(), metadata.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// Whether the shared memory folder identified by `identity` (see [`dir_identity`], `None` when
+/// unknown) is the one this process sees.
+pub fn shares_dir(identity: Option<(u64, u64)>) -> bool {
+    identity.is_some() && identity == dir_identity()
+}
+
 /// Resolves the name of an object (with or without a leading slash) to its path. `None` when the
 /// name is not a plain file name, or there is no shared memory folder.
 pub fn path_for(name: &str) -> Option<PathBuf> {
@@ -34,6 +57,35 @@ pub fn path_for(name: &str) -> Option<PathBuf> {
         return None;
     }
     Some(dir()?.join(name))
+}
+
+/// A name for a new object that nobody can guess, starting with `prefix`.
+pub fn random_name(prefix: &str) -> String {
+    format!(
+        "{}-{}-{}",
+        prefix,
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+/// Creates the file `path` (not following or replacing anything that is there already) readable
+/// and writable by us only, and fills it with `bytes`. Nothing is left behind on failure.
+pub fn create_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    if let Err(e) = file.write_all(bytes) {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(())
 }
 
 /// Opens an object created by someone else. It is opened once, without following symlinks and
@@ -97,6 +149,35 @@ mod tests {
         for name in ["", "/", ".", "/..", "a/b", "/../etc/passwd", "a\0b"] {
             assert_eq!(path_for(name), None, "{:?}", name);
         }
+    }
+
+    #[test]
+    fn only_a_known_identical_folder_is_shared() {
+        assert!(!shares_dir(None));
+        assert!(!shares_dir(Some((0, 0))));
+        assert_eq!(shares_dir(dir_identity()), dir_identity().is_some());
+    }
+
+    #[test]
+    fn random_names_differ() {
+        assert_ne!(random_name("zellij"), random_name("zellij"));
+        assert!(random_name("zellij").starts_with("zellij-"));
+    }
+
+    #[test]
+    fn private_objects_are_created_once_and_for_us_only() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("object");
+        create_private(&path, b"abc").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0);
+        }
+        assert!(create_private(&path, b"def").is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"abc");
     }
 
     #[cfg(unix)]

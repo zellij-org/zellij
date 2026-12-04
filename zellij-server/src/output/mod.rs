@@ -22,7 +22,7 @@ use crate::{
 use std::cell::RefCell;
 use std::fmt::Write;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -34,6 +34,7 @@ use zellij_utils::data::{HighlightLayer, PaneContents, PaneRenderReport};
 use zellij_utils::errors::prelude::*;
 use zellij_utils::pane_size::SizeInPixels;
 use zellij_utils::pane_size::{PaneGeom, Size};
+use zellij_utils::shared_memory;
 use zellij_utils::structured_render::{
     CursorState, FrameBuilder, GeometryRecord, GraphicsMedium, GraphicsRecord, LinkEntry,
     LinkRecord, PaneRect, PendingOverlay, ScrollRecord, ShiftEntry, ShiftRecord, WireCell,
@@ -46,7 +47,6 @@ use zellij_utils::structured_render::{
 };
 
 const KITTY_MEDIA_PREFIX: &str = "zellij-tty-graphics-protocol";
-const SHM_DIR: &str = "/dev/shm";
 const MAX_TRACKED_MEDIA_FILES: usize = 512;
 static NEXT_MEDIA_FILE: AtomicU64 = AtomicU64::new(0);
 
@@ -230,39 +230,42 @@ fn serialize_chunks_with_newlines(
     }
     Ok(vte_output)
 }
-fn write_private_media(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    if let Err(e) = std::io::Write::write_all(&mut file, bytes) {
-        drop(file);
-        let _ = fs::remove_file(path);
-        return Err(e);
-    }
-    Ok(())
+/// Where to put the next image handed to the host terminal as a file: in shared memory if this
+/// system has it, in the temporary folder otherwise.
+struct MediaTarget {
+    path: PathBuf,
+    in_shared_memory: bool,
 }
 
-/// The shared-memory folder, on systems that have one. On Windows "/dev/shm" would name a folder
-/// on the current drive.
-fn shm_dir() -> Option<&'static Path> {
-    let shm = Path::new(SHM_DIR);
-    (cfg!(unix) && shm.is_dir()).then_some(shm)
+impl MediaTarget {
+    fn next() -> Self {
+        let serial = NEXT_MEDIA_FILE.fetch_add(1, Ordering::Relaxed);
+        let file_name = format!("{}-{}-{}", KITTY_MEDIA_PREFIX, std::process::id(), serial);
+        match shared_memory::dir() {
+            Some(shm) => MediaTarget {
+                path: shm.join(file_name),
+                in_shared_memory: true,
+            },
+            None => MediaTarget {
+                path: std::env::temp_dir().join(file_name),
+                in_shared_memory: false,
+            },
+        }
+    }
+
+    /// The transmission medium (`t=`) and name to give the host terminal for the object: shared
+    /// memory objects are named without their folder.
+    fn kitty_medium_and_name(&self) -> (char, String) {
+        match (self.in_shared_memory, self.path.file_name()) {
+            (true, Some(file_name)) => ('s', format!("/{}", file_name.to_string_lossy())),
+            _ => ('t', self.path.to_string_lossy().into_owned()),
+        }
+    }
 }
 
 fn write_shared_media(rgba: &[u8], host_state: &mut HostKittyState) -> Option<PathBuf> {
-    let serial = NEXT_MEDIA_FILE.fetch_add(1, Ordering::Relaxed);
-    let file_name = format!("{}-{}-{}", KITTY_MEDIA_PREFIX, std::process::id(), serial);
-    let directory = match shm_dir() {
-        Some(shm) => shm.to_path_buf(),
-        None => std::env::temp_dir(),
-    };
-    let path = directory.join(file_name);
-    if let Err(e) = write_private_media(&path, rgba) {
+    let path = MediaTarget::next().path;
+    if let Err(e) = shared_memory::create_private(&path, rgba) {
         log::warn!(
             "failed to write structured graphics media to {:?}, carrying it inline: {}",
             path,
@@ -1248,18 +1251,6 @@ fn emit_kitty_transmit(
     Ok(())
 }
 
-fn kitty_media_target() -> (u8, String, PathBuf) {
-    let serial = NEXT_MEDIA_FILE.fetch_add(1, Ordering::Relaxed);
-    let file_name = format!("{}-{}-{}", KITTY_MEDIA_PREFIX, std::process::id(), serial);
-    if let Some(shm) = shm_dir() {
-        let path = shm.join(&file_name);
-        return (b's', format!("/{}", file_name), path);
-    }
-    let path = std::env::temp_dir().join(&file_name);
-    let name = path.to_string_lossy().into_owned();
-    (b't', name, path)
-}
-
 fn emit_kitty_local_media(
     out: &mut String,
     host_image_id: u32,
@@ -1269,20 +1260,21 @@ fn emit_kitty_local_media(
     image_key: (InternalImageId, Option<ScaledImageKey>),
     host_state: &mut HostKittyState,
 ) -> Result<bool> {
-    let (medium, name, path) = kitty_media_target();
-    if let Err(e) = write_private_media(&path, rgba) {
+    let target = MediaTarget::next();
+    if let Err(e) = shared_memory::create_private(&target.path, rgba) {
         log::warn!(
             "failed to write kitty media to {:?}, falling back to base64: {}",
-            path,
+            target.path,
             e
         );
         return Ok(false);
     }
-    host_state.track_media_for_image(image_key, path);
+    let (medium, name) = target.kitty_medium_and_name();
+    host_state.track_media_for_image(image_key, target.path);
     write!(
         out,
         "\u{1b}_Ga=t,q=2,f=32,t={},i={},s={},v={},S={},m=0;{}\u{1b}\\",
-        medium as char,
+        medium,
         host_image_id,
         width,
         height,

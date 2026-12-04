@@ -1766,6 +1766,8 @@ fn kitty_local_media_is_reaped_when_the_host_display_is_cleared() {
         "{:?} outlived the display it was written for",
         path
     );
+    // no host reads the media the redraw wrote, so remove it like a departing client would
+    parts.2.borrow_mut().get_mut(&1).unwrap().release_media();
 }
 
 #[test]
@@ -3173,7 +3175,7 @@ fn a_frame_without_clusters_has_no_cluster_record() {
 fn graphics_media_files_are_private_and_never_reuse_an_existing_file() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("media");
-    super::super::write_private_media(&path, b"pixels").unwrap();
+    zellij_utils::shared_memory::create_private(&path, b"pixels").unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), b"pixels");
     #[cfg(unix)]
     {
@@ -3181,6 +3183,6 @@ fn graphics_media_files_are_private_and_never_reuse_an_existing_file() {
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o077, 0, "mode {:o}", mode);
     }
-    assert!(super::super::write_private_media(&path, b"other").is_err());
+    assert!(zellij_utils::shared_memory::create_private(&path, b"other").is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"pixels");
 }
