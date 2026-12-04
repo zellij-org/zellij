@@ -6,8 +6,9 @@ use crate::panes::Row;
 use crate::panes::Selection;
 use crate::{
     panes::kitty_graphics::{
+        ensure_scaled_variant,
         store::{InternalImageId, KittyImageStore, ScaledImageKey},
-        KittyHostCapability,
+        HostCrop, KittyHostCapability,
     },
     panes::sixel::SixelImageStore,
     panes::terminal_character::{
@@ -410,7 +411,14 @@ fn flatten_kitty_frame(kitty_input: KittyFrameInput, out: &mut Vec<GraphicsRecor
             host_state.live_placements.remove(&key);
         }
 
-        for (key, chunk) in current {
+        for (key, mut chunk) in current {
+            if !rasterize_host_scale(&mut chunk, kitty_image_store) {
+                log::warn!(
+                    "could not scale a graphics placement of a structured client: {:?}",
+                    chunk
+                );
+                continue;
+            }
             let variant = chunk.scaled_image;
             let image_key = (chunk.internal_image_id, variant);
             let host_image_id = match host_state.transmitted.get(&image_key) {
@@ -1285,6 +1293,18 @@ fn emit_kitty_local_media(
     Ok(true)
 }
 
+/// Turns a chunk whose scaling was deferred to the host terminal (see `HostScale`) into a regular
+/// scaled one, generating its raster. `false` if the chunk cannot be displayed at all. Only for
+/// clients that cannot have the host scale it: the raster is generated while rendering, which
+/// the ones that can never need.
+fn rasterize_host_scale(chunk: &mut KittyImageChunk, store: &mut KittyImageStore) -> bool {
+    let Some(host_scale) = chunk.host_scale.take() else {
+        return true;
+    };
+    chunk.scaled_image = Some(host_scale.key);
+    ensure_scaled_variant(store, chunk.internal_image_id, host_scale.key)
+}
+
 fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
     let err_context = "failed to serialize kitty frame";
     let KittyFrameInput {
@@ -1382,6 +1402,9 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
             host_state.live_placements.remove(&key);
         }
         for (key, chunk) in current {
+            // a placement scaled by the host is shown by the host, also where it is cropped or
+            // covered: nothing is rasterized while rendering
+            let host_crop = chunk.host_crop();
             let variant = chunk.scaled_image;
             let image_key = (chunk.internal_image_id, variant);
             let host_image_id = match host_state.transmitted.get(&image_key) {
@@ -1469,18 +1492,27 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                 },
             };
             vte_goto_instruction(chunk.cell_x, chunk.cell_y, &mut out).context(err_context)?;
+            // either the host scales the placement over its cells, or it shows the (cropped,
+            // offset) pixels it was sent as they are
+            let geometry = match host_crop {
+                Some(HostCrop { source, cols, rows }) => format!(
+                    "x={},y={},w={},h={},c={},r={}",
+                    source.x, source.y, source.width, source.height, cols, rows
+                ),
+                None => format!(
+                    "x={},y={},w={},h={},X={},Y={}",
+                    chunk.source_px_x,
+                    chunk.source_px_y,
+                    chunk.source_px_width,
+                    chunk.source_px_height,
+                    chunk.cell_offset_x,
+                    chunk.cell_offset_y
+                ),
+            };
             write!(
                 out,
-                "\u{1b}_Ga=p,q=2,i={},p={},x={},y={},w={},h={},X={},Y={},z={},C=1\u{1b}\\",
-                host_image_id,
-                host_placement_id,
-                chunk.source_px_x,
-                chunk.source_px_y,
-                chunk.source_px_width,
-                chunk.source_px_height,
-                chunk.cell_offset_x,
-                chunk.cell_offset_y,
-                chunk.z_index
+                "\u{1b}_Ga=p,q=2,i={},p={},{},z={},C=1\u{1b}\\",
+                host_image_id, host_placement_id, geometry, chunk.z_index
             )
             .context(err_context)?;
             host_state.live_placements.insert(

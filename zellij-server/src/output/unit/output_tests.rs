@@ -1517,6 +1517,7 @@ fn kitty_chunk(
         z_index: 0,
         scaled_image: None,
         placement_uid,
+        host_scale: None,
     }
 }
 
@@ -1899,6 +1900,186 @@ fn kitty_placement_bytes_with_negative_z() {
     let restore_position = output.rfind("\u{1b}[u").unwrap();
     assert!(save_position < transmit_position);
     assert!(transmit_position < restore_position);
+}
+
+fn host_scaled_chunk(internal_image_id: InternalImageId, cell_x: usize) -> KittyImageChunk {
+    use crate::panes::kitty_graphics::{store::ScaledImageKey, HostScale};
+    use crate::panes::sixel::PixelRect;
+    let mut chunk = kitty_chunk(internal_image_id, 1 + cell_x as u64, cell_x, 0);
+    chunk.source_px_width = 10;
+    chunk.source_px_height = 20;
+    chunk.host_scale = Some(HostScale {
+        key: ScaledImageKey {
+            source: PixelRect {
+                x: 3 * cell_x,
+                y: 4,
+                width: 9,
+                height: 19,
+            },
+            size: (10, 20),
+        },
+        cols: 1,
+        rows: 1,
+    });
+    chunk
+}
+
+fn host_scaled_block(internal_image_id: InternalImageId, cols: u16, rows: u16) -> KittyImageChunk {
+    use crate::panes::kitty_graphics::{store::ScaledImageKey, HostScale};
+    use crate::panes::sixel::PixelRect;
+    let size = (cols as usize * 10, rows as usize * 20);
+    let mut chunk = kitty_chunk(internal_image_id, 1, 0, 0);
+    chunk.source_px_width = size.0;
+    chunk.source_px_height = size.1;
+    chunk.host_scale = Some(HostScale {
+        key: ScaledImageKey {
+            source: PixelRect {
+                x: 0,
+                y: 0,
+                width: 30,
+                height: 40,
+            },
+            size,
+        },
+        cols,
+        rows,
+    });
+    chunk
+}
+
+#[test]
+fn placement_of_many_cells_is_scaled_by_the_host() {
+    let parts = create_test_kitty_parts();
+    let internal = store_test_kitty_image(&parts.0, 30, 40);
+    let output = run_kitty_frame(&parts, vec![host_scaled_block(internal, 10, 4)], None);
+    // the unscaled image is transmitted once and nothing is rasterized for the placement
+    assert_eq!(output.matches("\u{1b}_Ga=t,").count(), 1, "{:?}", output);
+    assert!(output.contains("\u{1b}_Ga=t,q=2,f=32,o=z,t=d,i=2000000000,s=30,v=40,m=0;"));
+    assert_eq!(output.matches("\u{1b}_Ga=p,").count(), 1, "{:?}", output);
+    assert!(
+        output.contains(
+            "\u{1b}_Ga=p,q=2,i=2000000000,p=1,x=0,y=0,w=30,h=40,c=10,r=4,z=0,C=1\u{1b}\\"
+        ),
+        "{:?}",
+        output
+    );
+    assert_eq!(parts.0.borrow().total_bytes(), 30 * 40 * 4);
+}
+
+#[test]
+fn placement_of_many_cells_that_is_partly_covered_is_shown_by_the_host_in_pieces() {
+    let parts = create_test_kitty_parts();
+    let internal = store_test_kitty_image(&parts.0, 30, 40);
+    // a floating pane covers the bottom right of the 10x4 cells placement; what is left of it
+    // are its top two rows and the left half of its bottom two
+    let stack = FloatingPanesStack {
+        layers: vec![create_pane_geom(5, 2, 8, 4)],
+    };
+    let mut chunk = host_scaled_block(internal, 10, 4);
+    chunk.source_px_width = 100;
+    chunk.source_px_height = 80;
+    let output = run_kitty_frame(&parts, vec![chunk], Some(stack));
+    assert_eq!(output.matches("\u{1b}_Ga=t,").count(), 1, "{:?}", output);
+    assert_eq!(output.matches("\u{1b}_Ga=p,").count(), 2, "{:?}", output);
+    // the source of 30x40 pixels is cut in proportion to the cells that remain
+    assert!(
+        output.contains("x=0,y=0,w=30,h=20,c=10,r=2,z=0,C=1"),
+        "{:?}",
+        output
+    );
+    assert!(
+        output.contains("x=0,y=20,w=15,h=20,c=5,r=2,z=0,C=1"),
+        "{:?}",
+        output
+    );
+    // nothing was rasterized while rendering
+    assert_eq!(parts.0.borrow().total_bytes(), 30 * 40 * 4);
+}
+
+#[test]
+fn placement_of_many_cells_is_rasterized_for_a_client_that_cannot_scale_it() {
+    let parts = create_test_kitty_parts();
+    let internal = store_test_kitty_image(&parts.0, 30, 40);
+    let mut records = vec![];
+    super::super::flatten_kitty_frame(
+        super::super::KittyFrameInput {
+            chunks_by_pane: HashMap::from([(
+                PaneId::Terminal(1),
+                vec![host_scaled_block(internal, 10, 4)],
+            )]),
+            rendered_panes: HashSet::from([PaneId::Terminal(1)]),
+            visible_panes: None,
+            kitty_image_store: &mut parts.0.borrow_mut(),
+            host_state: &mut HostKittyState::default(),
+            host_display_cleared: false,
+            compressed: false,
+            local_media: false,
+        },
+        &mut records,
+    );
+    assert!(!records.is_empty());
+    assert_eq!(parts.0.borrow().total_bytes(), 30 * 40 * 4 + 100 * 80 * 4);
+}
+
+#[test]
+fn host_scaled_chunks_share_one_unscaled_image() {
+    let parts = create_test_kitty_parts();
+    let internal = store_test_kitty_image(&parts.0, 30, 40);
+    let chunks = vec![
+        host_scaled_chunk(internal, 0),
+        host_scaled_chunk(internal, 1),
+        host_scaled_chunk(internal, 2),
+    ];
+    let output = run_kitty_frame(&parts, chunks, None);
+    assert_eq!(output.matches("\u{1b}_Ga=t,").count(), 1);
+    assert!(output.contains("\u{1b}_Ga=t,q=2,f=32,o=z,t=d,i=2000000000,s=30,v=40,m=0;"));
+    for (cell_x, placement_id) in [(0, 1), (1, 2), (2, 3)] {
+        let placement = format!(
+            "\u{1b}_Ga=p,q=2,i=2000000000,p={},x={},y=4,w=9,h=19,c=1,r=1,z=0,C=1\u{1b}\\",
+            placement_id,
+            3 * cell_x
+        );
+        assert!(output.contains(&placement), "missing {:?}", placement);
+    }
+}
+
+#[test]
+fn host_scaled_chunk_that_is_scrolled_partly_out_is_cropped_by_the_host() {
+    let parts = create_test_kitty_parts();
+    let internal = store_test_kitty_image(&parts.0, 30, 40);
+    // the top two of four rows are above the pane: the rest starts at the first row
+    let mut chunk = host_scaled_block(internal, 10, 4);
+    chunk.source_px_y = 40;
+    chunk.source_px_width = 100;
+    chunk.source_px_height = 40;
+    let output = run_kitty_frame(&parts, vec![chunk], None);
+    assert!(
+        output.contains(
+            "\u{1b}_Ga=p,q=2,i=2000000000,p=1,x=0,y=20,w=30,h=20,c=10,r=2,z=0,C=1\u{1b}\\"
+        ),
+        "{:?}",
+        output
+    );
+    assert_eq!(parts.0.borrow().total_bytes(), 30 * 40 * 4);
+}
+
+#[test]
+fn pieces_of_a_host_scaled_placement_tile_its_source() {
+    // 7 pixels over 3 columns do not divide: neighbouring pieces share the rounded edges
+    let source = (0..3usize)
+        .map(|col| {
+            let mut chunk = host_scaled_block(InternalImageId::default(), 3, 1);
+            chunk.host_scale.as_mut().unwrap().key.source.width = 7;
+            chunk.source_px_x = col * 10;
+            chunk.source_px_width = 10;
+            chunk.source_px_height = 20;
+            chunk.host_crop().unwrap().source
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        source.iter().map(|s| (s.x, s.width)).collect::<Vec<_>>(),
+        vec![(0, 2), (2, 2), (4, 3)]
+    );
 }
 
 #[test]
@@ -2318,10 +2499,15 @@ fn kitty_cropped_placements_preserve_pixels_after_cell_resize() {
                 }
             }
             assert_eq!(host_placements.len(), 4);
-            assert_eq!(host_images.len(), if scaled { 4 } else { 1 });
+            // single cell placements are scaled by the host, from the one unscaled image
+            assert_eq!(host_images.len(), 1);
             for (i, command) in host_placements.values().enumerate() {
                 let image = &host_images[&command.image_id.unwrap()];
-                let expected_size = if scaled { size } else { (10, 20) };
+                let expected_size = (10, 20);
+                assert_eq!(
+                    (command.columns, command.rows),
+                    if scaled { (1, 1) } else { (0, 0) }
+                );
                 assert_eq!(
                     (command.source_w as usize, command.source_h as usize),
                     expected_size
@@ -2337,8 +2523,7 @@ fn kitty_cropped_placements_preserve_pixels_after_cell_resize() {
                     }
                 }
             }
-            let scaled_bytes = if scaled { 4 * size.0 * size.1 * 4 } else { 0 };
-            assert_eq!(parts.0.borrow().total_bytes(), 20 * 40 * 4 + scaled_bytes);
+            assert_eq!(parts.0.borrow().total_bytes(), 20 * 40 * 4);
         }
     }
 }

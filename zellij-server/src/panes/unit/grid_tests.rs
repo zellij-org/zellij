@@ -7878,7 +7878,7 @@ fn kitty_retransmit_to_existing_id_replaces_image() {
 }
 
 #[test]
-fn kitty_c_r_scaling_produces_exact_cell_rect_and_variant() {
+fn kitty_c_r_scaling_produces_exact_cell_rect_scaled_by_the_host() {
     let (mut grid, kitty_image_store) = new_kitty_grid(20, 40);
     let mut vte_parser = vt_parser::Parser::new();
     let mut interceptor = KittyApcInterceptor::new();
@@ -7886,7 +7886,7 @@ fn kitty_c_r_scaling_produces_exact_cell_rect_and_variant() {
         &mut grid,
         &mut vte_parser,
         &mut interceptor,
-        &kitty_apc("a=T,f=24,s=10,v=10,c=3,r=2,i=1", &rgb_raster(10, 10)),
+        &kitty_apc("a=T,f=24,s=20,v=20,c=3,r=2,i=1", &rgb_raster(20, 20)),
     );
     assert_eq!(grid.kitty_placement_count(), 1);
     let placement = &grid.kitty_placements()[0];
@@ -7900,15 +7900,12 @@ fn kitty_c_r_scaling_produces_exact_cell_rect_and_variant() {
             height: 40,
         }
     );
-    let internal_id = placement.internal_id;
-    assert_eq!(
-        kitty_image_store
-            .borrow()
-            .scaled_variant(internal_id, placement.scaled_image().unwrap())
-            .unwrap()
-            .len(),
-        30 * 40 * 4
-    );
+    // the host terminal scales the placement, no variant is rasterized for it
+    let host_scale = placement.host_scale().unwrap();
+    assert_eq!((host_scale.cols, host_scale.rows), (3, 2));
+    assert_eq!(host_scale.key.size, (30, 40));
+    assert_eq!(placement.scaled_image(), None);
+    assert_eq!(kitty_image_store.borrow().total_bytes(), 20 * 20 * 4);
     assert_snapshot!(format!("{:?}", grid));
 }
 
