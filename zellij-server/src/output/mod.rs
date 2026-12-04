@@ -8,9 +8,9 @@ use crate::{
     panes::kitty_graphics::{
         ensure_scaled_variant,
         store::{InternalImageId, KittyImageStore, ScaledImageKey},
-        HostCrop, KittyHostCapability,
+        HostCrop, HostScale, KittyHostCapability,
     },
-    panes::sixel::SixelImageStore,
+    panes::sixel::{PixelRect, SixelImageStore},
     panes::terminal_character::{
         AnsiCode, AnsiStyledUnderline, CharacterStyles, NamedColor, RcCharacterStyles,
     },
@@ -396,6 +396,9 @@ fn flatten_kitty_frame(kitty_input: KittyFrameInput, out: &mut Vec<GraphicsRecor
                 );
             }
         }
+        // a structured client cannot be told to scale placements, but the grid of cells an
+        // application draws an image with is still rasterized once, not once per cell
+        let current = merge_cell_placements(pane_id, current);
         let mut stale: Vec<(KittyChunkKey, u32, u32)> = host_state
             .live_placements
             .iter()
@@ -1305,6 +1308,181 @@ fn rasterize_host_scale(chunk: &mut KittyImageChunk, store: &mut KittyImageStore
     ensure_scaled_variant(store, chunk.internal_image_id, host_scale.key)
 }
 
+/// How much the source slices of cells that are merged may differ in size: applications that cut
+/// an image into cells round the slice sizes, so they vary by a pixel. Cells scaled differently
+/// (eg. a smaller last cell) are left out, as one placement scales all of its cells the same.
+const SLICE_TOLERANCE_PX: usize = 1;
+
+/// The scaling of a chunk that shows a whole one-cell placement scaled by the host, which is what
+/// can be merged with its neighbours.
+fn single_cell_scale(chunk: &KittyImageChunk) -> Option<HostScale> {
+    chunk
+        .whole_host_scale()
+        .filter(|scale| scale.cols == 1 && scale.rows == 1)
+}
+
+/// A rectangle of cells (to begin with one cell) of one image that is to become one host
+/// placement scaled over all of them.
+#[derive(Clone, Copy)]
+struct Run {
+    /// the chunk of the cell the run starts at (its top left one)
+    chunk: KittyImageChunk,
+    cols: usize,
+    rows: usize,
+    /// the part of the image the whole run shows
+    source: PixelRect,
+    /// the size in pixels the whole run is scaled to
+    size: (usize, usize),
+    /// size of the source slice of the cell that started the run, the scale of the whole run
+    slice: (usize, usize),
+}
+
+impl Run {
+    fn of_cell(chunk: KittyImageChunk, scale: HostScale) -> Self {
+        Run {
+            chunk,
+            cols: 1,
+            rows: 1,
+            source: scale.key.source,
+            size: scale.key.size,
+            slice: (scale.key.source.width, scale.key.source.height),
+        }
+    }
+
+    /// Whether `next` shows the same image at the same depth
+    fn same_layer(&self, next: &Run) -> bool {
+        self.chunk.internal_image_id == next.chunk.internal_image_id
+            && self.chunk.z_index == next.chunk.z_index
+    }
+
+    /// Adds the cell `next` to the right of this run if its slice continues the run's.
+    fn extend_right(&mut self, next: &Run) -> bool {
+        let continues = self.same_layer(next)
+            && self.chunk.cell_y == next.chunk.cell_y
+            && self.chunk.cell_x + self.cols == next.chunk.cell_x
+            && self.source.y == next.source.y
+            && next.source.height.abs_diff(self.slice.1) <= SLICE_TOLERANCE_PX
+            && next.source.width.abs_diff(self.slice.0) <= SLICE_TOLERANCE_PX
+            && self.source.x + self.source.width == next.source.x
+            && self.size.1 == next.size.1;
+        if continues {
+            self.cols += 1;
+            self.source.width += next.source.width;
+            self.size.0 += next.size.0;
+        }
+        continues
+    }
+
+    /// Adds the run `next` below this one if it spans the same columns and continues its slice.
+    fn extend_down(&mut self, next: &Run) -> bool {
+        let continues = self.same_layer(next)
+            && self.chunk.cell_x == next.chunk.cell_x
+            && self.cols == next.cols
+            && self.source.x == next.source.x
+            && self.source.width == next.source.width
+            && self.chunk.cell_y + self.rows == next.chunk.cell_y
+            && next.slice.1.abs_diff(self.slice.1) <= SLICE_TOLERANCE_PX
+            && self.source.y + self.source.height as isize == next.source.y
+            && self.size.0 == next.size.0;
+        if continues {
+            self.rows += 1;
+            self.source.height += next.source.height;
+            self.size.1 += next.size.1;
+        }
+        continues
+    }
+
+    fn into_chunk(self) -> KittyImageChunk {
+        KittyImageChunk {
+            source_px_x: 0,
+            source_px_y: 0,
+            source_px_width: self.size.0,
+            source_px_height: self.size.1,
+            host_scale: Some(HostScale {
+                key: ScaledImageKey {
+                    source: self.source,
+                    size: self.size,
+                },
+                cols: self.cols as u16,
+                rows: self.rows as u16,
+            }),
+            ..self.chunk
+        }
+    }
+}
+
+/// Joins consecutive `runs` into larger ones where `extend` says that one continues the other.
+fn join_runs(runs: Vec<Run>, extend: fn(&mut Run, &Run) -> bool) -> Vec<Run> {
+    let mut joined: Vec<Run> = Vec::with_capacity(runs.len());
+    for run in runs {
+        let extended = joined.last_mut().is_some_and(|open| extend(open, &run));
+        if !extended {
+            joined.push(run);
+        }
+    }
+    joined
+}
+
+/// Applications that cannot use Unicode placeholders (which Zellij does not support) draw an image
+/// as a grid of one-cell placements, each showing its slice of the image. The host terminal would
+/// have to track and draw thousands of placements for a single picture, so rectangles of such
+/// cells whose slices tile the image are merged into one host scaled placement over all their
+/// cells. `current` are the chunks of the pane `pane_id`.
+fn merge_cell_placements(
+    pane_id: PaneId,
+    current: BTreeMap<KittyChunkKey, KittyImageChunk>,
+) -> BTreeMap<KittyChunkKey, KittyImageChunk> {
+    let mut candidates = current
+        .values()
+        .filter(|chunk| single_cell_scale(chunk).is_some());
+    if candidates.nth(1).is_none() {
+        return current;
+    }
+    let mut merged: BTreeMap<KittyChunkKey, KittyImageChunk> = BTreeMap::new();
+    let mut cells: Vec<Run> = vec![];
+    for (key, chunk) in current {
+        match single_cell_scale(&chunk) {
+            Some(scale) => cells.push(Run::of_cell(chunk, scale)),
+            None => {
+                merged.insert(key, chunk);
+            },
+        }
+    }
+    // horizontal runs: adjacent cells whose source slices continue each other
+    cells.sort_by_key(|cell| {
+        (
+            cell.chunk.internal_image_id,
+            cell.chunk.z_index,
+            cell.chunk.cell_y,
+            cell.chunk.cell_x,
+        )
+    });
+    let mut runs = join_runs(cells, Run::extend_right);
+    // vertical: runs spanning the same columns and source columns, stacked without gaps
+    runs.sort_by_key(|run| {
+        (
+            run.chunk.internal_image_id,
+            run.chunk.z_index,
+            run.chunk.cell_x,
+            run.cols,
+            run.source.x,
+            run.source.width,
+            run.chunk.cell_y,
+        )
+    });
+    for run in join_runs(runs, Run::extend_down) {
+        let chunk = run.into_chunk();
+        let key = KittyChunkKey {
+            pane_id,
+            placement_uid: chunk.placement_uid,
+            sub_index: u32::MAX,
+        };
+        let previous = merged.insert(key, chunk);
+        debug_assert!(previous.is_none(), "merged placement keys must not collide");
+    }
+    merged
+}
+
 fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
     let err_context = "failed to serialize kitty frame";
     let KittyFrameInput {
@@ -1385,6 +1563,7 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                 );
             }
         }
+        let current = merge_cell_placements(pane_id, current);
         let mut stale: Vec<(KittyChunkKey, u32, u32)> = host_state
             .live_placements
             .iter()
@@ -1492,14 +1671,22 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                 },
             };
             vte_goto_instruction(chunk.cell_x, chunk.cell_y, &mut out).context(err_context)?;
+            write!(
+                out,
+                "\u{1b}_Ga=p,q=2,i={},p={},",
+                host_image_id, host_placement_id
+            )
+            .context(err_context)?;
             // either the host scales the placement over its cells, or it shows the (cropped,
             // offset) pixels it was sent as they are
-            let geometry = match host_crop {
-                Some(HostCrop { source, cols, rows }) => format!(
+            match host_crop {
+                Some(HostCrop { source, cols, rows }) => write!(
+                    out,
                     "x={},y={},w={},h={},c={},r={}",
                     source.x, source.y, source.width, source.height, cols, rows
                 ),
-                None => format!(
+                None => write!(
+                    out,
                     "x={},y={},w={},h={},X={},Y={}",
                     chunk.source_px_x,
                     chunk.source_px_y,
@@ -1508,13 +1695,9 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                     chunk.cell_offset_x,
                     chunk.cell_offset_y
                 ),
-            };
-            write!(
-                out,
-                "\u{1b}_Ga=p,q=2,i={},p={},{},z={},C=1\u{1b}\\",
-                host_image_id, host_placement_id, geometry, chunk.z_index
-            )
+            }
             .context(err_context)?;
+            write!(out, ",z={},C=1\u{1b}\\", chunk.z_index).context(err_context)?;
             host_state.live_placements.insert(
                 key,
                 HostPlacementRecord {
