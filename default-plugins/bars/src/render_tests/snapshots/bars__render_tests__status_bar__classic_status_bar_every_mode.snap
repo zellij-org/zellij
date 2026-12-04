@@ -292,8 +292,8 @@ d: fg=text_unselected.e0 bold
 == Default, Rgb, simplified_ui false, Session, two rows
  0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
    │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
- 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                                  │
-   │llmlnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnllllmlmlmlmlmlmlnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn..................................................................................................................│
+ 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │llmlnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnllllmlmlmmmmmmmmmmmmlmlmlmlmlnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.....................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -311,8 +311,8 @@ m: fg=text_unselected.e2 bold
 n: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui false, Session, one row
- 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                                  │
-   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaababababababaccccccccccccccccaaaabbbbbacccccccccccc..................................................................................................................│
+ 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaabababbbbbbbbbbbbababababaccccccccccccccccaaaabbbbbacccccccccccc.....................................................................................................│
 
 a: fg=text_unselected.base
 b: fg=text_unselected.e2 bold
@@ -715,8 +715,8 @@ d: fg=text_unselected.e0 bold
 == Default, EightBit, simplified_ui false, Session, two rows
  0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
    │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
- 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                                  │
-   │llmlnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnllllmlmlmlmlmlmlnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn..................................................................................................................│
+ 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │llmlnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnllllmlmlmmmmmmmmmmmmlmlmlmlmlnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.....................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=text_unselected.bg bg=text_unselected.bg
@@ -734,8 +734,8 @@ m: fg=text_unselected.e2 bold
 n: fg=text_unselected.base bold
 
 == Default, EightBit, simplified_ui false, Session, one row
- 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                                  │
-   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaababababababaccccccccccccccccaaaabbbbbacccccccccccc..................................................................................................................│
+ 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaabababbbbbbbbbbbbababababaccccccccccccccccaaaabbbbbacccccccccccc.....................................................................................................│
 
 a: fg=text_unselected.base
 b: fg=text_unselected.e2 bold
@@ -1119,8 +1119,8 @@ d: fg=text_unselected.e0 bold
 == Default, Rgb, simplified_ui true, Session, two rows
  0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
    │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffgghggggggggggddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
- 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                                  │
-   │jjkjlllllllllljjjjkjlllllljjjjkjllllllljjjjkjllllllljjjjkjkjkjkjkjkjlllllllllllllllljjjjkkkkkjllllllllllll..................................................................................................................│
+ 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │jjkjlllllllllljjjjkjlllllljjjjkjllllllljjjjkjllllllljjjjkjkjkkkkkkkkkkkkjkjkjkjkjlllllllllllllllljjjjkkkkkjllllllllllll.....................................................................................................│
 
 a: fg=text_unselected.base bg=text_unselected.bg bold
 b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
@@ -1136,8 +1136,8 @@ k: fg=text_unselected.e2 bold
 l: fg=text_unselected.base bold
 
 == Default, Rgb, simplified_ui true, Session, one row
- 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                                  │
-   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaababababababaccccccccccccccccaaaabbbbbacccccccccccc..................................................................................................................│
+ 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaabababbbbbbbbbbbbababababaccccccccccccccccaaaabbbbbacccccccccccc.....................................................................................................│
 
 a: fg=text_unselected.base
 b: fg=text_unselected.e2 bold
@@ -1487,8 +1487,8 @@ g: bg=text_unselected.bg
    │............................................................................................................................................................................................................................│
 
 == UnlockFirst, Rgb, simplified_ui false, Session, two rows
- 0 │ <Ctrl g> LOCK  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                      │
-   │aabbbbbbaaaaaaacdaabaaaaaacdaabaaaaaaaceffgffffffffffhdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ <Ctrl g> LOCK  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                                 │
+   │aabbbbbbaaaaaaacdaabaaaaaaaceffgffffffffffhdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
  1 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
    │jjkjllllllljjjjkjllllllljjjjkjllllllllllll..................................................................................................................................................................................│
 
@@ -1832,8 +1832,8 @@ g: bg=text_unselected.bg
    │............................................................................................................................................................................................................................│
 
 == UnlockFirst, EightBit, simplified_ui false, Session, two rows
- 0 │ <Ctrl g> LOCK  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                      │
-   │aabbbbbbaaaaaaacdaabaaaaaacdaabaaaaaaaceffgffffffffffhdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 0 │ <Ctrl g> LOCK  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                                 │
+   │aabbbbbbaaaaaaacdaabaaaaaaaceffgffffffffffhdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
  1 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
    │jjkjllllllljjjjkjllllllljjjjkjllllllllllll..................................................................................................................................................................................│
 
@@ -2165,8 +2165,8 @@ d: bg=text_unselected.bg
    │............................................................................................................................................................................................................................│
 
 == UnlockFirst, Rgb, simplified_ui true, Session, two rows
- 0 │ <Ctrl g> LOCK  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                               │
-   │aabbbbbbaaaaaaaaabaaaaaaaabaaaaaaaccdcccccccccceeffffffeeggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 0 │ <Ctrl g> LOCK  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                                        │
+   │aabbbbbbaaaaaaaaabaaaaaaaccdcccccccccceeffffffeeggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
  1 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
    │iijikkkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkkk..................................................................................................................................................................................│
 
