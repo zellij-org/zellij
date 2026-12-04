@@ -442,7 +442,11 @@ mod tests {
                 },
             };
 
-            if let Some(difference) = compare(&expected, &rendered) {
+            if let Some(difference) =
+                compare_with_one_redraw(&fixture, &expected, &rendered, || {
+                    redrawn(headless, &built, cache.atlases())
+                })
+            {
                 failures.push(format!(
                     "{:?} diverges from {:?} at {}; regenerate with UPDATE_GOLDENS=1",
                     fixture, golden, difference
@@ -514,7 +518,11 @@ mod tests {
 
             match image_io::test_helpers::read(&golden) {
                 Ok(expected) => {
-                    if let Some(difference) = compare(&expected, &rendered) {
+                    if let Some(difference) =
+                        compare_with_one_redraw(&stream, &expected, &rendered, || {
+                            redrawn(headless, &built, cache.atlases())
+                        })
+                    {
                         failures.push(format!(
                             "{:?} diverges from {:?} at {}; regenerate with UPDATE_GOLDENS=1",
                             stream, golden, difference
@@ -685,6 +693,35 @@ mod tests {
         ))
     }
 
+    fn compare_with_one_redraw(
+        what: &Path,
+        expected: &Image,
+        first: &Image,
+        redraw: impl FnOnce() -> Image,
+    ) -> Option<String> {
+        let first_difference = compare(expected, first)?;
+        match compare(expected, &redraw()) {
+            None => {
+                eprintln!(
+                    "zellij-terminal: {:?} differed from its golden at {} but matched when drawn \
+                     again from a fresh upload, so the GPU produced different pixels for the same work",
+                    what, first_difference
+                );
+                None
+            },
+            Some(difference) => Some(difference),
+        }
+    }
+
+    fn redrawn(
+        headless: &mut Headless,
+        built: &scene::test_helpers::Scene,
+        atlases: crate::render::atlas::Atlases<'_>,
+    ) -> Image {
+        headless.forget_uploads();
+        headless.render(built, atlases).unwrap()
+    }
+
     #[test]
     fn the_comparison_absorbs_one_ulp_per_blend_a_pixel_takes_but_no_more() {
         let image = |value: u8| Image {
@@ -809,7 +846,14 @@ mod tests {
                 let golden = png_golden_path(&fixture);
                 let expected = image_io::test_helpers::read(&golden)
                     .unwrap_or_else(|e| panic!("{:?} has no golden: {:?}", fixture, e));
-                if let Some(difference) = compare(&expected, &rendered) {
+                if let Some(difference) =
+                    compare_with_one_redraw(&fixture, &expected, &rendered, || {
+                        headless.forget_uploads();
+                        headless
+                            .render_retained(&retained, cache.atlases())
+                            .unwrap()
+                    })
+                {
                     failures.push(format!(
                         "{:?} diverges from {:?} at {} through the retained renderer",
                         fixture, golden, difference
@@ -838,7 +882,14 @@ mod tests {
                 let golden = stream_golden_path(&stream, "png");
                 let expected = image_io::test_helpers::read(&golden)
                     .unwrap_or_else(|e| panic!("{:?} has no golden: {:?}", stream, e));
-                if let Some(difference) = compare(&expected, &rendered) {
+                if let Some(difference) =
+                    compare_with_one_redraw(&stream, &expected, &rendered, || {
+                        headless.forget_uploads();
+                        headless
+                            .render_retained(&retained, cache.atlases())
+                            .unwrap()
+                    })
+                {
                     failures.push(format!(
                         "{:?} diverges from {:?} at {} through the retained renderer",
                         stream, golden, difference

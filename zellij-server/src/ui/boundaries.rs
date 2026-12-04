@@ -4,7 +4,6 @@ use crate::output::CharacterChunk;
 use crate::panes::terminal_character::{TerminalCharacter, EMPTY_TERMINAL_CHARACTER, RESET_STYLES};
 use crate::tab::Pane;
 use crate::ui::border_glyphs::remap_light_glyph;
-use ansi_term::Colour::{Fixed, RGB};
 use std::collections::HashMap;
 use zellij_utils::errors::prelude::*;
 use zellij_utils::{
@@ -12,7 +11,6 @@ use zellij_utils::{
     shared::colors,
 };
 
-use std::fmt::{Display, Error, Formatter};
 pub mod boundary_type {
     pub const TOP_RIGHT: &str = "┐";
     pub const TOP_RIGHT_ROUND: &str = "╮";
@@ -90,22 +88,6 @@ impl BoundarySymbol {
             )
         };
         Ok(tc)
-    }
-}
-
-impl Display for BoundarySymbol {
-    fn fmt(&self, f: &mut Formatter) -> Result<(), Error> {
-        let glyph = self.glyph(LineStyle::Single);
-        match self.invisible {
-            true => write!(f, " "),
-            false => match self.color {
-                Some(color) => match color.0 {
-                    PaletteColor::Rgb((r, g, b)) => write!(f, "{}", RGB(r, g, b).paint(glyph)),
-                    PaletteColor::EightBit(color) => write!(f, "{}", Fixed(color).paint(glyph)),
-                },
-                None => write!(f, "{}", glyph),
-            },
-        }
     }
 }
 

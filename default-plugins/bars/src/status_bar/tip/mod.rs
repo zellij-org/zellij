@@ -1,6 +1,9 @@
+#[cfg_attr(test, allow(dead_code))]
 pub mod cache;
+#[cfg_attr(test, allow(dead_code))]
 pub mod consts;
 pub mod data;
+#[cfg_attr(test, allow(dead_code))]
 pub mod utils;
 
 use crate::status_bar::LinePart;

@@ -1,0 +1,448 @@
+---
+source: default-plugins/bars/src/render_tests/status_bar.rs
+expression: report.finish()
+---
+== Default, Normal
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                  Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
+   │aaaaaaabcddedddddddfcddedddddddfcddeddddddfcddedddddddddfcddedddddddfcddedddddddddfcddeddddddddddfcddedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggggggcddedddddddddddfcddeeeedddddddddddddddfcddeedddddddddfcddedddddddddddfh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.e0 bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== Default, Locked
+ 0 │ Ctrl + <g> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaag│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== Default, Resize
+ 0 │ Ctrl + <n> RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                                                   │
+   │aaaaaaabcddedddddddddfghijjjjjkllllllllllllllllllllllllmjjjjjjklllllllllllllmjjjjjjklllllllllllllllmjjjjjjjklllllllllllllmnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=ribbon_selected.base bg=text_unselected.e0 bold
+h: fg=text_unselected.e0 bg=text_unselected.e0 bold
+i: fg=text_unselected.e0 bg=ribbon_selected.base bold
+j: fg=text_unselected.e2 bg=text_unselected.bg bold
+k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+n: bg=text_unselected.bg
+
+== Default, Pane
+ 0 │ Ctrl + <p> PANE   n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  Alt f  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  ...            │
+   │aaaaaaabcddedddddddfghijjjklllllmjjjjjjkllllllmjjjklllllllmjjjkllllllllmjjjkllllllllllllmjjjjjjjkllllllllllmjjjklllllllmjjjklllllllmjjjkllllllmjjjklllllllmjjjjjjjjjkllllllllllllllmjjjkllllllmjjjkllllllllm.....nnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=ribbon_selected.base bg=text_unselected.e0 bold
+h: fg=text_unselected.e0 bg=text_unselected.e0 bold
+i: fg=text_unselected.e0 bg=ribbon_selected.base bold
+j: fg=text_unselected.e2 bg=text_unselected.bg bold
+k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+n: bg=text_unselected.bg
+
+== Default, Tab
+ 0 │ Ctrl + <t> TAB   n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  []  Break pane left/right  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane          │
+   │aaaaaaabcddeddddddfghijjjklllllmjjjjkllllllllllllllmjjjklllllllmjjjkllllllllmjjjkllllllmjjjklllllllllllllllllllllllmjjjjklllllllllllllllllllllllmjjjjjkllllllllmjjjjjjjjjjjjjjjjjjjkllllllllmjjjjjjjklllllllllllllmnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=ribbon_selected.base bg=text_unselected.e0 bold
+h: fg=text_unselected.e0 bg=text_unselected.e0 bold
+i: fg=text_unselected.e0 bg=ribbon_selected.base bold
+j: fg=text_unselected.e2 bg=text_unselected.bg bold
+k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+n: bg=text_unselected.bg
+
+== Default, Scroll
+ 0 │ Ctrl + <s> SEARCH   s  Enter search term  ↓|↑|PgDn|PgUp|d|u  Scroll  e  Edit scrollback in default editor  ENTER  Select pane  []  Scroll commands                                                          │
+   │aaaaaaabcddedddddddddfghijjjklllllllllllllllllllmjjjjjjjjjjjjjjjjjjjkllllllllmjjjklllllllllllllllllllllllllllllllllllmjjjjjjjklllllllllllllmjjjjklllllllllllllllllmnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=ribbon_selected.base bg=text_unselected.e0 bold
+h: fg=text_unselected.e0 bg=text_unselected.e0 bold
+i: fg=text_unselected.e0 bg=ribbon_selected.base bold
+j: fg=text_unselected.e2 bg=text_unselected.bg bold
+k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+n: bg=text_unselected.bg
+
+== Default, EnterSearch
+ 0 │ ENTERING SEARCH TERM   ENTER  When done                                                                                                                                                                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== Default, Search
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words                                                          │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== Default, RenameTab
+ 0 │ RENAMING TAB   ENTER  When done                                                                                                                                                                                        │
+   │aaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== Default, RenamePane
+ 0 │ RENAMING PANE   ENTER  When done                                                                                                                                                                                       │
+   │aaaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== Default, Session
+ 0 │ Ctrl + <o> SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  s  Share  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane                │
+   │aaaaaaabcddeddddddddddfghijjjklllllllllllmjjjklllllllmjjjkllllllllmjjjkllllllllmjjjklllllllllllllllllmjjjklllllllmjjjkllllllllllmjjjkllllllllllllllllmjjjkllllllllllllllllmjjjklllllllmjjjjjjjklllllllllllllmnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=ribbon_selected.base bg=text_unselected.e0 bold
+h: fg=text_unselected.e0 bg=text_unselected.e0 bold
+i: fg=text_unselected.e0 bg=ribbon_selected.base bold
+j: fg=text_unselected.e2 bg=text_unselected.bg bold
+k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+n: bg=text_unselected.bg
+
+== Default, Move
+ 0 │ Ctrl + <h> MOVE   ←↓↑→  Switch Location  ENTER  When done                                                                                                                                                         │
+   │aaaaaaabcddedddddddfghijjjjjjklllllllllllllllllmjjjjjjjklllllllllllmnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=ribbon_selected.base bg=text_unselected.e0 bold
+h: fg=text_unselected.e0 bg=text_unselected.e0 bold
+i: fg=text_unselected.e0 bg=ribbon_selected.base bold
+j: fg=text_unselected.e2 bg=text_unselected.bg bold
+k: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+m: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+n: bg=text_unselected.bg
+
+== Default, Prompt
+ 0 │                                                                                                                                                                                                                          │
+   │abcddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+
+a: fg=ribbon_selected.base bg=text_unselected.e0 bold
+b: fg=text_unselected.e0 bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=ribbon_selected.base bold
+d: bg=text_unselected.bg
+
+== Default, Tmux
+ 0 │  Alt <↓↑>  Move focus  "  Split down  %  Split right  z  Fullscreen  c  New tab  p  Previous Tab  n  Next Tab  ENTER  Select pane                                                                        │
+   │abcddddeeddeefgggggggggggghdddfgggggggggggghdddfggggggggggggghdddfgggggggggggghdddfggggggggghdddfgggggggggggggghdddfgggggggggghdddddddfggggggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=ribbon_selected.base bg=text_unselected.e0 bold
+b: fg=text_unselected.e0 bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=ribbon_selected.base bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.base bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+
+== Default, RenameSession
+ 0 │ RENAMING SESSION   ENTER  When done                                                                                                                                                                                    │
+   │aaaaaaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, Normal
+ 0 │ Ctrl g  UNLOCK  p  PANE  t  TAB  r  RESIZE  m  MOVE  s  SEARCH  o  SESSION  Ctrl q  QUIT                                      Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
+   │aaaaaaaabccccccccdaaaeffffffgaaaefffffgaaaeffffffffgaaaeffffffgaaaeffffffffgaaaefffffffffgaaaaaaaaeffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhiiiiiieffjfffffffffffgeffjjjjfffffffffffffffgeffjjfffffffffgeffjfffffffffffgk│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.base bg=text_unselected.bg bold
+i: fg=text_unselected.e0 bg=text_unselected.bg bold
+j: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+k: bg=text_unselected.bg
+
+== UnlockFirst, Locked
+ 0 │ Ctrl g  UNLOCK                                                                                                                              Alt +  <n> New Pane  <←↓↑→> Change Focus  <+-> Resize  <f> Floating  │
+   │aaaaaaaabccccccccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffbccgcccccccccccdbccggggcccccccccccccccdbccggcccccccccdbccgcccccccccccdh│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base bg=text_unselected.bg bold
+f: fg=text_unselected.e0 bg=text_unselected.bg bold
+g: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, Resize
+ 0 │ Ctrl g  UNLOCK  r  RESIZE   +|-  Increase/Decrease size  ←↓↑→  Increase to  HJKL  Decrease from  ENTER  Select pane                                                                                          │
+   │aaaaaaaabccccccccdaaabccccccccdefghhhhhijjjjjjjjjjjjjjjjjjjjjjjjkhhhhhhijjjjjjjjjjjjjkhhhhhhijjjjjjjjjjjjjjjkhhhhhhhijjjjjjjjjjjjjklllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=ribbon_selected.base bg=text_unselected.e0 bold
+f: fg=text_unselected.e0 bg=text_unselected.e0 bold
+g: fg=text_unselected.e0 bg=ribbon_selected.base bold
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+l: bg=text_unselected.bg
+
+== UnlockFirst, Pane
+ 0 │ Ctrl g  UNLOCK  p  PANE   n  New  ←↓↑→  Move  x  Close  c  Rename  f  Fullscreen  w  Floating  e  Embed  r  Right  d  Down  s  Stack  Shift s  Stack titles  u  Mute  g  Ignore  ...       │
+   │aaaaaaaabccccccccdaaabccccccdefghhhijjjjjkhhhhhhijjjjjjkhhhijjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjjjjjkhhhijjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjkhhhijjjjjjkhhhijjjjjjjkhhhhhhhhhijjjjjjjjjjjjjjkhhhijjjjjjkhhhijjjjjjjjk.....llllll│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=ribbon_selected.base bg=text_unselected.e0 bold
+f: fg=text_unselected.e0 bg=text_unselected.e0 bold
+g: fg=text_unselected.e0 bg=ribbon_selected.base bold
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+l: bg=text_unselected.bg
+
+== UnlockFirst, Tab
+ 0 │ Ctrl g  UNLOCK  t  TAB   n  New  ←→  Change focus  x  Close  r  Rename  s  Sync  b  Break pane to new tab  TAB  Toggle  SPACE|Shift SPACE  Layout  ENTER  Select pane                              │
+   │aaaaaaaabccccccccdaaabcccccdefghhhijjjjjkhhhhijjjjjjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjjkhhhijjjjjjkhhhijjjjjjjjjjjjjjjjjjjjjjjkhhhhhijjjjjjjjkhhhhhhhhhhhhhhhhhhhijjjjjjjjkhhhhhhhijjjjjjjjjjjjjklllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=ribbon_selected.base bg=text_unselected.e0 bold
+f: fg=text_unselected.e0 bg=text_unselected.e0 bold
+g: fg=text_unselected.e0 bg=ribbon_selected.base bold
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+l: bg=text_unselected.bg
+
+== UnlockFirst, Scroll
+ 0 │ Ctrl g  UNLOCK  s  SEARCH   f  Enter search term  ↓|↑|PgDn|PgUp|d|u  Scroll  e  Edit scrollback in default editor  ENTER  Select pane  []  Scroll commands                                                 │
+   │aaaaaaaabccccccccdaaabccccccccdefghhhijjjjjjjjjjjjjjjjjjjkhhhhhhhhhhhhhhhhhhhijjjjjjjjkhhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjkhhhhhhhijjjjjjjjjjjjjkhhhhijjjjjjjjjjjjjjjjjkllllllllllllllllllllllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=ribbon_selected.base bg=text_unselected.e0 bold
+f: fg=text_unselected.e0 bg=text_unselected.e0 bold
+g: fg=text_unselected.e0 bg=ribbon_selected.base bold
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+l: bg=text_unselected.bg
+
+== UnlockFirst, EnterSearch
+ 0 │ ENTERING SEARCH TERM   ENTER  When done                                                                                                                                                                                │
+   │aaaaaaaaaaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, Search
+ 0 │ SEARCHING   ↓↑  Scroll  PgDn|PgUp  Scroll page  d|u  Scroll half page  n  Search down  p  Search up  c  Case sensitive  w  Wrap  o  Whole words                                                          │
+   │aaaaaaaaaaabcaddddeffffffffgdddddddddddefffffffffffffgdddddeffffffffffffffffffgdddefffffffffffffgdddefffffffffffgdddeffffffffffffffffgdddeffffffgdddefffffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, RenameTab
+ 0 │ RENAMING TAB   ENTER  When done                                                                                                                                                                                        │
+   │aaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, RenamePane
+ 0 │ RENAMING PANE   ENTER  When done                                                                                                                                                                                       │
+   │aaaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, Session
+ 0 │ Ctrl g  UNLOCK  o  SESSION   n  next item  i  Inbox  d  Detach  r  Rename  w  Session Manager  s  Share  c  Settings  l  Layout Manager  p  Plugin Manager  a  About  ENTER  Select pane       │
+   │aaaaaaaabccccccccdaaabcccccccccdefghhhijjjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjkhhhijjjjjjjjjjjjjjjjjkhhhijjjjjjjkhhhijjjjjjjjjjkhhhijjjjjjjjjjjjjjjjkhhhijjjjjjjjjjjjjjjjkhhhijjjjjjjkhhhhhhhijjjjjjjjjjjjjkllllll│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=ribbon_selected.base bg=text_unselected.e0 bold
+f: fg=text_unselected.e0 bg=text_unselected.e0 bold
+g: fg=text_unselected.e0 bg=ribbon_selected.base bold
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+l: bg=text_unselected.bg
+
+== UnlockFirst, Move
+ 0 │ Ctrl g  UNLOCK  m  MOVE   ←↓↑→  Switch Location  ENTER  When done                                                                                                                                                │
+   │aaaaaaaabccccccccdaaabccccccdefghhhhhhijjjjjjjjjjjjjjjjjkhhhhhhhijjjjjjjjjjjklllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=ribbon_selected.base bg=text_unselected.e0 bold
+f: fg=text_unselected.e0 bg=text_unselected.e0 bold
+g: fg=text_unselected.e0 bg=ribbon_selected.base bold
+h: fg=text_unselected.e2 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+l: bg=text_unselected.bg
+
+== UnlockFirst, Prompt
+ 0 │                                                                                                                                                                                                                          │
+   │abcddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+
+a: fg=ribbon_selected.base bg=text_unselected.e0 bold
+b: fg=text_unselected.e0 bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=ribbon_selected.base bold
+d: bg=text_unselected.bg
+
+== UnlockFirst, Tmux
+ 0 │  ENTER  Select pane                                                                                                                                                                                                    │
+   │abcdddddddefffffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=ribbon_selected.base bg=text_unselected.e0 bold
+b: fg=text_unselected.e0 bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=ribbon_selected.base bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== UnlockFirst, RenameSession
+ 0 │ RENAMING SESSION   ENTER  When done                                                                                                                                                                                    │
+   │aaaaaaaaaaaaaaaaaabcadddddddefffffffffffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.e0 bg=ribbon_selected.base bold
+b: fg=ribbon_selected.base bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=text_unselected.e0 bold
+d: fg=text_unselected.e2 bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg

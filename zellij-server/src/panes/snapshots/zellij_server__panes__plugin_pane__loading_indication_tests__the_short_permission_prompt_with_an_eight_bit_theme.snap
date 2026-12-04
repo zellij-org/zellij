@@ -1,0 +1,14 @@
+---
+source: zellij-server/src/panes/plugin_pane.rs
+expression: "permission_prompt(120, 3, eight_bit_style())"
+---
+ 0 │This plugin asks permission to: ReadApplicationState, ChangeApplicationState, RunCommands. Allow? (y/n)                 │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb..aaaaaa.ccccc.................│
+ 1 │                                                                                                                        │
+   │........................................................................................................................│
+ 2 │                                                                                                                        │
+   │........................................................................................................................│
+
+a: fg=idx(231) bold
+b: fg=idx(215) bold
+c: fg=idx(156) bold

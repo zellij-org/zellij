@@ -119,7 +119,7 @@ fn plugin_asset_path(plugin_name: &str) -> PathBuf {
 
 fn newest_plugin_source_time() -> Option<std::time::SystemTime> {
     let root = crate::project_root();
-    ["default-plugins", "zellij-tile", "zellij-tile-utils"]
+    ["default-plugins", "zellij-tile"]
         .iter()
         .filter_map(|dir| newest_file_time(&root.join(dir)))
         .max()

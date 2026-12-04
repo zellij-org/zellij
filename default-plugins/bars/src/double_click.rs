@@ -137,22 +137,9 @@ pub fn open_new_tab() {
 }
 
 fn is_blank(text: &str) -> bool {
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\u{1b}' {
-            if chars.peek() == Some(&'[') {
-                chars.next();
-                while let Some(next) = chars.next() {
-                    if ('\u{40}'..='\u{7e}').contains(&next) {
-                        break;
-                    }
-                }
-            }
-        } else if !c.is_whitespace() {
-            return false;
-        }
-    }
-    true
+    crate::painting::visible_text(text)
+        .chars()
+        .all(char::is_whitespace)
 }
 
 #[cfg(test)]
@@ -274,5 +261,22 @@ mod tests {
             ClickTarget::Other
         );
         assert_eq!(classify_click(None, true), ClickTarget::Other);
+    }
+
+    #[test]
+    fn padding_drawn_as_components_is_empty_space() {
+        let padding = crate::painting::opaque_spacer(3);
+        assert_eq!(
+            classify_click(Some((None, &padding)), false),
+            ClickTarget::Empty
+        );
+        let label = crate::painting::PaintStyle::new()
+            .bold()
+            .paint(" Zellij ")
+            .to_string();
+        assert_eq!(
+            classify_click(Some((None, &label)), false),
+            ClickTarget::Other
+        );
     }
 }

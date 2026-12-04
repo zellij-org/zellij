@@ -1,0 +1,440 @@
+---
+source: default-plugins/bars/src/render_tests/compact_bar.rs
+expression: report.finish()
+---
+== resize
+== hovering line 4 column 1
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bcbbbcccccccbbbbbbbbbcccccccdeeeeeeeeeeeeeeeeeeeee│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │fffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 6 │<HJKL>                       - Decrease size in di│
+   │ffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 7 │rection                                           │
+   │eeeeeee...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+c: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+d: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+e: fg=table_cell_unselected.base bold
+f: fg=table_cell_unselected.e3 bold
+
+== hovering line 4 column 2
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbcbbbbbbbbbbcccccccbbbbbbbbdeeeeeeeeeeeeeeeeeeeee│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │fffffffffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 6 │<HJKL>                       - Decrease size in di│
+   │ffffffeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 7 │rection                                           │
+   │eeeeeee...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+c: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+d: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+e: fg=table_cell_unselected.base bold
+f: fg=table_cell_unselected.e3 bold
+
+== hovering line 5 column 1
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │deddddddeddddffffffffffffffffccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │bbbbbbcccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 5 column 2
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │ddeddddddedddffffffffffffffffccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │bbbbbbcccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 5 column 3
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │dddeddddddeddffffffffffffffffccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │bbbbbbcccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 5 column 4
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │ddddeddddddedffffffffffffffffccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │bbbbbbcccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 6 column 1
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │bbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │deddddfffffffffffffffffffffffccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 6 column 2
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │bbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │ddedddfffffffffffffffffffffffccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 6 column 3
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │bbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │dddeddfffffffffffffffffffffffccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+== hovering line 6 column 4
+ 0 │                                                  │
+   │..................................................│
+ 1 │                                                  │
+   │..................................................│
+ 2 │                                                  │
+   │..................................................│
+ 3 │                                                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<+->/<Alt +>/<Alt ->/<Alt => - Increase or decreas│
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbcccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>                - Increase size in di│
+   │bbbbbbbbbbbbbccccccccccccccccccccccccccccccccccccc│
+ 6 │<HJKL>                       - Decrease size in di│
+   │ddddedfffffffffffffffffffffffccccccccccccccccccccc│
+ 7 │rection                                           │
+   │ccccccc...........................................│
+ 8 │                                                  │
+   │..................................................│
+ 9 │                                                  │
+   │..................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+d: fg=table_cell_selected.e3 bg=table_cell_selected.bg bold
+e: fg=table_cell_selected.e0 bg=table_cell_selected.bg bold
+f: fg=table_cell_selected.base bg=table_cell_selected.bg bold
+
+
+== normal
+== hovering line 1 column 48
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaabcddddddefffghhhhhhifffghhhhhifffghhhhhhhhifffghhhhhhifffghhhhhhhhifffghhhhhhhhhiffffffffghhhhhhi.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_selected.e0 bg=text_selected.bg bold
+b: fg=text_selected.base bg=text_selected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.e3 bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 64
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdefeghhhhhhiaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 75
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdefeghhhhhiaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 85
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdefeghhhhhhhhiaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 98
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdefeghhhhhhiaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 109
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdefeghhhhhhhhiaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 122
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdefeghhhhhhhhhiaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== hovering line 1 column 136
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdeffffffeghhhhhhi.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_selected.base bg=text_selected.bg bold
+f: fg=text_selected.e0 bg=text_selected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold

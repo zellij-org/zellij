@@ -1,20 +1,16 @@
+use crate::painting::{PaintStyle, Painted, PaintedLine};
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
 
+use crate::painting::Ink;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::palette_match;
 
 use crate::status_bar::LinePart;
 
 macro_rules! strings {
-    ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+    ($PaintedLine:expr) => {{
+        let strings: &[Painted] = $PaintedLine;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = PaintedLine(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),
@@ -24,43 +20,43 @@ macro_rules! strings {
     }};
 }
 
-pub fn move_tabs_full(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_2);
+pub fn move_tabs_full(_help: &ModeInfo) -> LinePart {
+    let green_color = Ink::Emphasis(2);
 
     let bits = vec![
-        Style::new().paint(" Tip: "),
-        Style::new().paint("Wrong order of tabs? You can move them to left and right with: "),
-        Style::new().fg(green_color).bold().paint("Alt + i"),
-        Style::new().paint(" (left) and "),
-        Style::new().fg(green_color).bold().paint("Alt + o"),
-        Style::new().paint(" (right)"),
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().paint("Wrong order of tabs? You can move them to left and right with: "),
+        PaintStyle::new().fg(green_color).bold().paint("Alt + i"),
+        PaintStyle::new().paint(" (left) and "),
+        PaintStyle::new().fg(green_color).bold().paint("Alt + o"),
+        PaintStyle::new().paint(" (right)"),
     ];
     strings!(&bits)
 }
 
-pub fn move_tabs_medium(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_2);
+pub fn move_tabs_medium(_help: &ModeInfo) -> LinePart {
+    let green_color = Ink::Emphasis(2);
 
     let bits = vec![
-        Style::new().paint(" Tip: "),
-        Style::new().paint("You can move tabs to left and right with: "),
-        Style::new().fg(green_color).bold().paint("Alt + i"),
-        Style::new().paint(" (left) and "),
-        Style::new().fg(green_color).bold().paint("Alt + o"),
-        Style::new().paint(" (right)"),
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().paint("You can move tabs to left and right with: "),
+        PaintStyle::new().fg(green_color).bold().paint("Alt + i"),
+        PaintStyle::new().paint(" (left) and "),
+        PaintStyle::new().fg(green_color).bold().paint("Alt + o"),
+        PaintStyle::new().paint(" (right)"),
     ];
     strings!(&bits)
 }
 
-pub fn move_tabs_short(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_2);
+pub fn move_tabs_short(_help: &ModeInfo) -> LinePart {
+    let green_color = Ink::Emphasis(2);
 
     let bits = vec![
-        Style::new().paint(" Move tabs with: "),
-        Style::new().fg(green_color).bold().paint("Alt + i"),
-        Style::new().paint(" (left) and "),
-        Style::new().fg(green_color).bold().paint("Alt + o"),
-        Style::new().paint(" (right)"),
+        PaintStyle::new().paint(" Move tabs with: "),
+        PaintStyle::new().fg(green_color).bold().paint("Alt + i"),
+        PaintStyle::new().paint(" (left) and "),
+        PaintStyle::new().fg(green_color).bold().paint("Alt + o"),
+        PaintStyle::new().paint(" (right)"),
     ];
     strings!(&bits)
 }

@@ -140,15 +140,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ansi_term"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d52a9bb7ec0cf484c551830a7ce27bd20d67eac647e1befb56b0be4ee39a55d2"
-dependencies = [
- "winapi",
-]
-
-[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -472,7 +463,6 @@ dependencies = [
 name = "bars"
 version = "0.1.0"
 dependencies = [
- "ansi_term",
  "insta",
  "lazy_static",
  "rand 0.10.2",
@@ -481,8 +471,9 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.19",
  "unicode-width 0.2.2",
+ "zellij-server",
  "zellij-tile",
- "zellij-tile-utils",
+ "zellij-utils",
 ]
 
 [[package]]
@@ -1193,6 +1184,13 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 1.0.96",
+]
+
+[[package]]
+name = "devtools"
+version = "0.1.0"
+dependencies = [
+ "zellij-tile",
 ]
 
 [[package]]
@@ -6506,7 +6504,7 @@ dependencies = [
 
 [[package]]
 name = "zellij"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -6533,7 +6531,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-client"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6580,7 +6578,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-integration-tests"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6608,9 +6606,8 @@ dependencies = [
 
 [[package]]
 name = "zellij-server"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
- "ansi_term",
  "anyhow",
  "arrayvec",
  "async-trait",
@@ -6652,6 +6649,7 @@ dependencies = [
  "url",
  "uuid",
  "wasmi",
+ "wasmi_core",
  "wasmi_wasi",
  "windows-sys 0.59.0",
  "zellij-utils",
@@ -6659,7 +6657,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-terminal"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -6710,7 +6708,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-tile"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
  "prost",
  "serde",
@@ -6722,15 +6720,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "zellij-tile-utils"
-version = "0.46.1"
-dependencies = [
- "ansi_term",
-]
-
-[[package]]
 name = "zellij-utils"
-version = "0.46.1"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "backtrace",
@@ -6746,6 +6737,7 @@ dependencies = [
  "directories",
  "dunce",
  "expect-test",
+ "futures-util",
  "humantime",
  "include_dir",
  "insta",
@@ -6765,6 +6757,10 @@ dependencies = [
  "prost",
  "regex",
  "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pemfile",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2",
@@ -6776,7 +6772,9 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
+ "tokio-tungstenite",
  "tokio-util",
  "unicode-segmentation",
  "unicode-width 0.2.2",

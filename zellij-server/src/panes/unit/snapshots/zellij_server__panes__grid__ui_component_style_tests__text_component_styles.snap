@@ -1,0 +1,311 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: "render_cases(&text_cases(), 16, false)"
+---
+== rgb / plain
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=rgb(215,215,215) bold
+
+== rgb / emphasis_0
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(255,145,70) bold
+
+== rgb / emphasis_1
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(70,175,255) bold
+
+== rgb / emphasis_2
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(150,220,90) bold
+
+== rgb / emphasis_3
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(217,140,255) bold
+
+== rgb / dim
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: bold dim
+
+== rgb / unbold
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(215,215,215)
+
+== rgb / error
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(255,95,110) bold
+
+== rgb / success
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(150,220,90) bold
+
+== rgb / italic
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(215,215,215) bold italic
+
+== rgb / rgb
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: fg=rgb(18,52,86) bold
+
+== rgb / mixed
+ 0 │abcdef          │
+   │abcdef..........│
+
+a: fg=rgb(255,145,70) bold
+b: fg=rgb(70,175,255) bold
+c: fg=rgb(150,220,90) bold
+d: fg=rgb(217,140,255) bold
+e: bold dim
+f: fg=rgb(215,215,215) italic
+
+== rgb / dim_and_unbold
+ 0 │abcdef          │
+   │abcdaa..........│
+
+a: fg=rgb(215,215,215) bold
+b: bold dim
+c: dim
+d: fg=rgb(215,215,215)
+
+== rgb / dim_over_color
+ 0 │abcdef          │
+   │abbbcc..........│
+
+a: fg=rgb(255,145,70) bold
+b: bold dim
+c: fg=rgb(215,215,215) bold
+
+== rgb / selected
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=rgb(215,215,215) bg=rgb(56,56,56) bold
+
+== rgb / opaque
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+
+== rgb / selected_opaque
+ 0 │abcdef          │
+   │abaaaa..........│
+
+a: fg=rgb(215,215,215) bg=rgb(56,56,56) bold
+b: fg=rgb(255,145,70) bg=rgb(56,56,56) bold
+
+== rgb / disabled
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=rgb(215,215,215) italic
+
+== rgb / disabled_opaque
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) italic
+
+== rgb / opaque_with_width
+ 0 │  abcdef        │
+   │..abbbbbbbbbbb..│
+
+a: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+b: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+
+== rgb / plain_with_width
+ 0 │  abcdef        │
+   │..aaaaaaaaaaaa..│
+
+a: fg=rgb(215,215,215) bold
+
+== rgb / selected_with_width
+ 0 │  abcdef        │
+   │..aaaaaaaaaaaa..│
+
+a: fg=rgb(215,215,215) bg=rgb(56,56,56) bold
+
+== eight_bit / plain
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=idx(231) bold
+
+== eight_bit / emphasis_0
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(215) bold
+
+== eight_bit / emphasis_1
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(81) bold
+
+== eight_bit / emphasis_2
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(156) bold
+
+== eight_bit / emphasis_3
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(219) bold
+
+== eight_bit / dim
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: bold dim
+
+== eight_bit / unbold
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(231)
+
+== eight_bit / error
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(210) bold
+
+== eight_bit / success
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(156) bold
+
+== eight_bit / italic
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=idx(231) bold italic
+
+== eight_bit / rgb
+ 0 │abcdef          │
+   │abbaaa..........│
+
+a: fg=idx(231) bold
+b: fg=rgb(18,52,86) bold
+
+== eight_bit / mixed
+ 0 │abcdef          │
+   │abcdef..........│
+
+a: fg=idx(215) bold
+b: fg=idx(81) bold
+c: fg=idx(156) bold
+d: fg=idx(219) bold
+e: bold dim
+f: fg=idx(231) italic
+
+== eight_bit / dim_and_unbold
+ 0 │abcdef          │
+   │abcdaa..........│
+
+a: fg=idx(231) bold
+b: bold dim
+c: dim
+d: fg=idx(231)
+
+== eight_bit / dim_over_color
+ 0 │abcdef          │
+   │abbbcc..........│
+
+a: fg=idx(215) bold
+b: bold dim
+c: fg=idx(231) bold
+
+== eight_bit / selected
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=idx(231) bg=idx(59) bold
+
+== eight_bit / opaque
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / selected_opaque
+ 0 │abcdef          │
+   │abaaaa..........│
+
+a: fg=idx(231) bg=idx(59) bold
+b: fg=idx(215) bg=idx(59) bold
+
+== eight_bit / disabled
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=idx(231) italic
+
+== eight_bit / disabled_opaque
+ 0 │abcdef          │
+   │aaaaaa..........│
+
+a: fg=idx(231) bg=idx(16) italic
+
+== eight_bit / opaque_with_width
+ 0 │  abcdef        │
+   │..abbbbbbbbbbb..│
+
+a: fg=idx(156) bg=idx(16) bold
+b: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / plain_with_width
+ 0 │  abcdef        │
+   │..aaaaaaaaaaaa..│
+
+a: fg=idx(231) bold
+
+== eight_bit / selected_with_width
+ 0 │  abcdef        │
+   │..aaaaaaaaaaaa..│
+
+a: fg=idx(231) bg=idx(59) bold

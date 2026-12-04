@@ -1,12 +1,12 @@
 use super::{
-    is_too_wide, parse_disabled, parse_indices, parse_links, parse_opaque, parse_selected,
-    Coordinates,
+    is_too_wide, parse_disabled, parse_indices, parse_links, parse_opaque, parse_ribbon_flags,
+    parse_selected, parse_text_attributes, Coordinates, RibbonFlags,
 };
 use crate::panes::terminal_character::RESET_STYLES;
 use crate::panes::{terminal_character::CharacterStyles, AnsiCode};
 use std::collections::BTreeMap;
 use zellij_utils::{
-    data::{PaletteColor, Style, StyleDeclaration},
+    data::{client_slot_to_colors, PaletteColor, Style, StyleDeclaration, TextAttribute},
     shared::ansi_len,
 };
 
@@ -156,28 +156,53 @@ pub fn color_index_cluster(
     styling: &zellij_utils::data::Styling,
     base_text_style: CharacterStyles,
 ) -> String {
+    let attributes = text.attributes_at(index);
+    let has = |attribute: TextAttribute| attributes.contains(&attribute);
     let mut character_style = text
         .style_of_index(index, declaration, styling)
         .map(|foreground_style| base_text_style.foreground(Some(foreground_style.into())))
         .unwrap_or(base_text_style);
 
-    // Apply dim and unbold per-character based on index levels 4 and 5
-    if text.is_unbold_at(index) {
-        // Remove bold for this character
-        character_style = character_style.bold(Some(AnsiCode::Reset));
-    } else if text.is_dimmed_at(index) {
-        // Apply dim for this character
+    if has(TextAttribute::Select) {
         character_style = character_style
+            .foreground(Some(styling.ribbon_selected.base.into()))
+            .background(Some(styling.ribbon_selected.background.into()));
+    }
+    if let Some(player) = attributes.iter().find_map(|attribute| match attribute {
+        TextAttribute::Player(player) => Some(*player),
+        _ => None,
+    }) {
+        if let Some((player_color, text_color)) =
+            client_slot_to_colors(player, styling.multiplayer_user_colors)
+        {
+            character_style = character_style
+                .foreground(Some(text_color.into()))
+                .background(Some(player_color.into()));
+        }
+    }
+    if has(TextAttribute::SeparatorColor) {
+        character_style =
+            character_style.foreground(Some(styling.text_unselected.background.into()));
+    }
+    if has(TextAttribute::DefaultColor) {
+        character_style = character_style.foreground(Some(AnsiCode::Reset));
+    }
+
+    character_style = if text.is_unbold_at(index) {
+        character_style.bold(Some(AnsiCode::Reset))
+    } else {
+        character_style.bold(Some(AnsiCode::On))
+    };
+    character_style = if text.is_dimmed_at(index) {
+        character_style
             .foreground(Some(AnsiCode::Reset)) // some terminals (eg. alacritty) do not support dimming non 16
             // colors, so we have to defer to the terminal's default here
-            .dim(Some(AnsiCode::On));
+            .dim(Some(AnsiCode::On))
+    } else if has(TextAttribute::DimKeepColor) {
+        character_style.dim(Some(AnsiCode::On))
     } else {
-        character_style = character_style
-            .bold(Some(AnsiCode::On))
-            .dim(Some(AnsiCode::Reset)); // default, to reset any
-                                         // possible dim/bold values
-                                         // from previous indices
-    }
+        character_style.dim(Some(AnsiCode::Reset))
+    };
 
     if text.is_italic_at(index) {
         character_style = character_style.italic(Some(AnsiCode::On));
@@ -192,7 +217,9 @@ pub fn parse_text_params<'a>(params_iter: impl Iterator<Item = &'a mut String>) 
             let selected = parse_selected(&mut stringified);
             let opaque = parse_opaque(&mut stringified);
             let disabled = parse_disabled(&mut stringified);
+            let ribbon_flags = parse_ribbon_flags(&mut stringified);
             let links = parse_links(&stringified);
+            let attributes = parse_text_attributes(&stringified);
             let indices = parse_indices(&mut stringified);
             let text = parse_text(&mut stringified).map_err(|e| e.to_string())?;
             Ok::<Text, String>(Text {
@@ -202,6 +229,8 @@ pub fn parse_text_params<'a>(params_iter: impl Iterator<Item = &'a mut String>) 
                 disabled,
                 indices,
                 links,
+                attributes,
+                ribbon_flags,
             })
         })
         .collect::<Vec<Text>>()
@@ -215,6 +244,8 @@ pub struct Text {
     pub disabled: bool,
     pub indices: Vec<Vec<usize>>,
     pub links: BTreeMap<usize, String>, // index level -> URL
+    pub attributes: BTreeMap<usize, TextAttribute>,
+    pub ribbon_flags: RibbonFlags,
 }
 
 pub fn decode_text_field(raw: &str) -> Text {
@@ -222,7 +253,9 @@ pub fn decode_text_field(raw: &str) -> Text {
     let selected = parse_selected(&mut stringified);
     let opaque = parse_opaque(&mut stringified);
     let disabled = parse_disabled(&mut stringified);
+    let ribbon_flags = parse_ribbon_flags(&mut stringified);
     let links = parse_links(&stringified);
+    let attributes = parse_text_attributes(&stringified);
     let indices = parse_indices(&mut stringified);
     let text = if stringified.is_empty() {
         String::new()
@@ -236,6 +269,8 @@ pub fn decode_text_field(raw: &str) -> Text {
         disabled,
         indices,
         links,
+        attributes,
+        ribbon_flags,
     }
 }
 
@@ -248,7 +283,20 @@ impl Text {
             disabled: false,
             indices: vec![],
             links: BTreeMap::new(),
+            attributes: BTreeMap::new(),
+            ribbon_flags: RibbonFlags::default(),
         }
+    }
+    pub fn attributes_at(&self, index: usize) -> Vec<TextAttribute> {
+        self.attributes
+            .iter()
+            .filter(|(level, _)| {
+                self.indices
+                    .get(**level)
+                    .is_some_and(|indices| indices.contains(&index))
+            })
+            .map(|(_, attribute)| *attribute)
+            .collect()
     }
     pub fn is_styled_at(&self, index: usize) -> bool {
         self.indices
@@ -272,6 +320,7 @@ impl Text {
         self.disabled = true;
         self.indices = vec![];
         self.links = BTreeMap::new();
+        self.attributes = BTreeMap::new();
         self
     }
 
@@ -413,6 +462,8 @@ mod empty_text_tests {
             disabled: false,
             indices,
             links: BTreeMap::new(),
+            attributes: BTreeMap::new(),
+            ribbon_flags: RibbonFlags::default(),
         };
         let style = StyleDeclaration::default();
         let styling = zellij_utils::data::Styling::default();
