@@ -828,9 +828,9 @@ dependencies = [
 
 [[package]]
 name = "colorsys"
-version = "0.6.5"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dfdf9179d546b55ff3f88c9d93ecfaa3e9760163da5a1080af5243230dbbb70"
+checksum = "a3fdf60b5934d80226355428bdce42131ee86a137eea5df2ba5575bb8aa943a0"
 
 [[package]]
 name = "combine"
