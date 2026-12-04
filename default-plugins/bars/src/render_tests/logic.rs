@@ -138,3 +138,27 @@ fn compact_tooltip_click_regions() {
     report.add("Normal", bar.screen_and_columns(3, 200));
     assert_snapshot!(report.finish());
 }
+
+#[cfg(not(target_os = "macos"))]
+const PRIMARY_SELECTION_HINT: &str = "Text copied to system primary selection";
+#[cfg(target_os = "macos")]
+const PRIMARY_SELECTION_HINT: &str = "Text copied to system clipboard";
+
+#[test]
+fn copying_to_the_primary_selection_names_it_on_each_platform() {
+    let bars = [
+        Bar::status_bar(Scene::default()),
+        Bar::classic_status_bar(Scene::default()),
+        Bar::compact_bar(Scene::default()),
+    ];
+    for (index, mut bar) in bars.into_iter().enumerate() {
+        bar.send(Event::CopyToClipboard(CopyDestination::Primary));
+        let rows = bar.text_rows(2, 120).join("\n");
+        assert!(
+            rows.contains(PRIMARY_SELECTION_HINT),
+            "bar {} shows {:?}",
+            index,
+            rows
+        );
+    }
+}

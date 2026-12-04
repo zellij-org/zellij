@@ -20,24 +20,6 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 
-== copied to the primary selection, Rgb
-== width 200
- 0 │Text copied to system primary selection                                                                                                                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-
-a: fg=text_unselected.e2 bg=text_unselected.bg bold
-b: bg=text_unselected.bg
-
-
-== copied to the primary selection, EightBit
-== width 200
- 0 │Text copied to system primary selection                                                                                                                                                                 │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-
-a: fg=text_unselected.e2 bg=text_unselected.bg bold
-b: bg=text_unselected.bg
-
-
 == copied to the system clipboard, Rgb
 == width 200
  0 │Text copied to system clipboard                                                                                                                                                                         │

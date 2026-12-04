@@ -23,27 +23,6 @@ g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
 h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
 i: fg=text_unselected.bg bg=text_unselected.bg
 
-== Rgb, CopyToClipboard(Primary)
- 0 │Text copied to system primary selection                                                             │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-
-a: fg=text_unselected.e2 bg=text_unselected.bg bold
-b: bg=text_unselected.bg
-
-== Rgb, CopyToClipboard(Primary), then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.e2 bg=text_unselected.bg bold
-c: fg=text_unselected.bg bg=ribbon_selected.bg bold
-d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
-e: fg=ribbon_selected.bg bg=text_unselected.bg bold
-f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
-g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-
 == Rgb, CopyToClipboard(System)
  0 │Text copied to system clipboard                                                                     │
    │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
@@ -94,27 +73,6 @@ a: fg=text_unselected.e2 bg=text_unselected.bg bold
 b: bg=text_unselected.bg
 
 == EightBit, CopyToClipboard(Command), then input
- 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
-   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
-
-a: fg=text_unselected.base bg=text_unselected.bg bold
-b: fg=text_unselected.e2 bg=text_unselected.bg bold
-c: fg=text_unselected.bg bg=ribbon_selected.bg bold
-d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
-e: fg=ribbon_selected.bg bg=text_unselected.bg bold
-f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
-g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
-h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
-i: fg=text_unselected.bg bg=text_unselected.bg
-
-== EightBit, CopyToClipboard(Primary)
- 0 │Text copied to system primary selection                                                             │
-   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb│
-
-a: fg=text_unselected.e2 bg=text_unselected.bg bold
-b: bg=text_unselected.bg
-
-== EightBit, CopyToClipboard(Primary), then input
  0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3                                           │
    │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
 

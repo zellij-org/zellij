@@ -182,7 +182,6 @@ fn compact_bar_clipboard_messages() {
     for theme in [Theme::Rgb, Theme::EightBit] {
         for event in [
             Event::CopyToClipboard(CopyDestination::Command),
-            Event::CopyToClipboard(CopyDestination::Primary),
             Event::CopyToClipboard(CopyDestination::System),
             Event::SystemClipboardFailure,
         ] {

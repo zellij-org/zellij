@@ -147,11 +147,6 @@ fn message_scenes() -> Vec<(&'static str, Scene, Vec<Event>)> {
             vec![Event::CopyToClipboard(CopyDestination::Command)],
         ),
         (
-            "copied to the primary selection",
-            Scene::default(),
-            vec![Event::CopyToClipboard(CopyDestination::Primary)],
-        ),
-        (
             "copied to the system clipboard",
             Scene::default(),
             vec![Event::CopyToClipboard(CopyDestination::System)],
