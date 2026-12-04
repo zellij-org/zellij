@@ -209,6 +209,10 @@ impl RenderSink for ProxySink {
 
 struct Surfaces {
     _shell: Shell,
+    // Must stay declared before `window`: Rust drops fields in declaration
+    // order, and Wayland blur objects must be destroyed before `window` tears
+    // down its `wl_surface`.
+    blur: crate::platform::blur::WindowBlur,
     window: Window,
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
