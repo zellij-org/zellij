@@ -1,4 +1,4 @@
-use ansi_term::ANSIString;
+use nu_ansi_term::AnsiString;
 use unicode_width::UnicodeWidthStr;
 use zellij_tile::prelude::*;
 use zellij_tile_utils::style;
@@ -44,7 +44,7 @@ impl TabMarker {
         )
     }
 
-    fn style(&self, color: PaletteColor, background: PaletteColor) -> ansi_term::Style {
+    fn style(&self, color: PaletteColor, background: PaletteColor) -> nu_ansi_term::Style {
         let base = style!(color, background);
         if self.muted {
             base.dimmed()
@@ -55,7 +55,7 @@ impl TabMarker {
         }
     }
 
-    pub fn paint(&self, color: PaletteColor, background: PaletteColor) -> ANSIString<'static> {
+    pub fn paint(&self, color: PaletteColor, background: PaletteColor) -> AnsiString<'static> {
         self.style(color, background)
             .paint(format!("{} ", self.symbol))
     }

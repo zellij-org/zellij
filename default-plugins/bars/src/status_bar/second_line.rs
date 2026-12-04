@@ -1,9 +1,5 @@
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
+use nu_ansi_term::{AnsiString, AnsiStrings, Style};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
@@ -28,7 +24,7 @@ fn full_length_shortcut(
     let text_color = palette_match!(palette.text_unselected.base);
 
     let separator = if is_first_shortcut { " " } else { " / " };
-    let mut bits: Vec<ANSIString> = vec![Style::new().fg(text_color).paint(separator)];
+    let mut bits: Vec<AnsiString> = vec![Style::new().fg(text_color).paint(separator)];
     bits.extend(style_key_with_modifier(&key, &palette, None));
     bits.push(
         Style::new()
@@ -36,7 +32,7 @@ fn full_length_shortcut(
             .bold()
             .paint(format!(" {}", action)),
     );
-    let part = ANSIStrings(&bits);
+    let part = AnsiStrings(&bits);
 
     LinePart {
         part: part.to_string(),
@@ -365,7 +361,7 @@ fn nested_session_status_hint(
     let palette = help.style.colors;
     let text_color = palette_match!(palette.text_unselected.base);
     let styled_label = Style::new().dimmed().italic().paint(format!(" {}", label));
-    let mut key_bits: Vec<ANSIString> = vec![];
+    let mut key_bits: Vec<AnsiString> = vec![];
     if keys.is_empty() {
         key_bits.push(Style::new().dimmed().italic().paint("<unbound>"));
     } else {
@@ -380,9 +376,9 @@ fn nested_session_status_hint(
             ));
         }
     }
-    let mut bits: Vec<ANSIString> = vec![styled_label];
+    let mut bits: Vec<AnsiString> = vec![styled_label];
     bits.extend(key_bits.clone());
-    let part = ANSIStrings(&bits);
+    let part = AnsiStrings(&bits);
     let len = unstyled_len(&part);
     if len <= max_len {
         return LinePart {
@@ -391,7 +387,7 @@ fn nested_session_status_hint(
             ..Default::default()
         };
     }
-    let part = ANSIStrings(&key_bits);
+    let part = AnsiStrings(&key_bits);
     let len = unstyled_len(&part);
     if len <= max_len {
         LinePart {

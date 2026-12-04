@@ -5,12 +5,7 @@ mod second_line;
 mod session_hints;
 mod tip;
 
-use ansi_term::{
-    unstyle, ANSIString, ANSIStrings,
-    Colour::{Fixed, RGB},
-    Style,
-};
-
+use nu_ansi_term::{unstyle, AnsiString, AnsiStrings, Style};
 use std::collections::BTreeMap;
 use std::fmt::{Display, Error, Formatter};
 use zellij_tile::prelude::actions::Action;
@@ -36,7 +31,7 @@ const RUNNER_OWNER: &str = "status-bar";
 static ARROW_SEPARATOR: &str = "";
 static MORE_MSG: &str = " ... ";
 
-pub(crate) fn unstyled_len(strings: &ANSIStrings) -> usize {
+pub(crate) fn unstyled_len(strings: &AnsiStrings) -> usize {
     zellij_tile::graphemes::display_width(&unstyle(strings))
 }
 const TO_NORMAL: Action = Action::SwitchToMode {
@@ -887,7 +882,7 @@ pub fn style_key_with_modifier(
     keyvec: &[KeyWithModifier],
     palette: &Styling,
     background: Option<PaletteColor>,
-) -> Vec<ANSIString<'static>> {
+) -> Vec<AnsiString<'static>> {
     if keyvec.is_empty() {
         return vec![];
     }
@@ -1014,8 +1009,8 @@ pub fn style_key_with_modifier(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use ansi_term::unstyle;
-    use ansi_term::ANSIStrings;
+    use nu_ansi_term::unstyle;
+    use nu_ansi_term::AnsiStrings;
 
     fn big_keymap() -> Vec<(KeyWithModifier, Vec<Action>)> {
         vec![
@@ -1161,7 +1156,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "<a|b|c>".to_string())
     }
@@ -1177,7 +1172,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "<hjkl>".to_string())
     }
@@ -1193,7 +1188,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "<←↓↑→>".to_string())
     }
@@ -1207,7 +1202,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "<←→>".to_string())
     }
@@ -1221,7 +1216,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "<↓↑>".to_string())
     }
@@ -1237,7 +1232,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "Ctrl + <a|b|c|d>".to_string())
     }
@@ -1253,7 +1248,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "Alt + <a|b|c|d>".to_string())
     }
@@ -1269,7 +1264,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "Alt + <←↓↑→>".to_string())
     }
@@ -1284,7 +1279,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "<Alt a|Ctrl b|c>".to_string())
     }
@@ -1307,7 +1302,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(
             ret,
@@ -1325,7 +1320,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "Ctrl + <ENTER|SPACE|TAB>".to_string())
     }
@@ -1340,7 +1335,7 @@ pub mod tests {
         let palette = Styling::default();
 
         let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = unstyle(&AnsiStrings(&ret));
 
         assert_eq!(ret, "Alt + <ENTER|SPACE|TAB>".to_string())
     }

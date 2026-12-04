@@ -84,7 +84,7 @@ rust-version = "1.95"
 
 [workspace.dependencies]
 alacritty_terminal = { version = "0.26", default-features = false }
-ansi_term = { version = "0.12.1", default-features = false }
+nu-ansi-term = { version = "0.50", default-features = false }
 anyhow = { version = "1.0.70", default-features = false, features = ["backtrace", "std"] }
 arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
 async-trait = { version = "0.1", default-features = false }

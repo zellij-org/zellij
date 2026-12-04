@@ -1,4 +1,4 @@
-use ansi_term::ANSIStrings;
+use nu_ansi_term::AnsiStrings;
 use std::collections::BTreeMap;
 
 use crate::session_indicator::SessionIndicator;
@@ -19,11 +19,11 @@ fn get_current_title_len(current_title: &[LinePart]) -> usize {
     current_title.iter().map(|p| p.len).sum()
 }
 
-fn dim_style(bg: PaletteColor) -> ansi_term::Style {
-    ansi_term::Style::new()
+fn dim_style(bg: PaletteColor) -> nu_ansi_term::Style {
+    nu_ansi_term::Style::new()
         .on(match bg {
-            PaletteColor::Rgb((r, g, b)) => ansi_term::Color::RGB(r, g, b),
-            PaletteColor::EightBit(c) => ansi_term::Color::Fixed(c),
+            PaletteColor::Rgb((r, g, b)) => nu_ansi_term::Color::Rgb(r, g, b),
+            PaletteColor::EightBit(c) => nu_ansi_term::Color::Fixed(c),
         })
         .dimmed()
 }
@@ -146,7 +146,7 @@ fn left_more_message(
     let more_styled_text = text_style.paint(more_text);
     let right_separator = style!(palette.ribbon_unselected.background, sep_color).paint(separator);
     let more_styled_text =
-        ANSIStrings(&[left_separator, more_styled_text, right_separator]).to_string();
+        AnsiStrings(&[left_separator, more_styled_text, right_separator]).to_string();
     LinePart {
         part: more_styled_text,
         len: more_text_len,
@@ -183,7 +183,7 @@ fn right_more_message(
     let more_styled_text = text_style.paint(more_text);
     let right_separator = style!(palette.ribbon_unselected.background, sep_color).paint(separator);
     let more_styled_text =
-        ANSIStrings(&[left_separator, more_styled_text, right_separator]).to_string();
+        AnsiStrings(&[left_separator, more_styled_text, right_separator]).to_string();
     LinePart {
         part: more_styled_text,
         len: more_text_len,
@@ -558,7 +558,7 @@ fn new_tab_button_line_part(
     let right_separator = style!(background_color, separator_fill_color).paint(separator);
     let text = "+";
     let styled_text = text_style.paint(format!(" {} ", text));
-    let part = ANSIStrings(&[left_separator, styled_text, right_separator]).to_string();
+    let part = AnsiStrings(&[left_separator, styled_text, right_separator]).to_string();
     let len = display_width(text) + (separator_width * 2) + 2;
     LinePart {
         part,

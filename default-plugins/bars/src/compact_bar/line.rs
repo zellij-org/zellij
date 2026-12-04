@@ -1,4 +1,4 @@
-use ansi_term::ANSIStrings;
+use nu_ansi_term::AnsiStrings;
 
 use crate::compact_bar::{LinePart, TabRenderData, ARROW_SEPARATOR};
 use crate::session_indicator::{IndicatorText, SessionIndicator};
@@ -94,11 +94,11 @@ fn calculate_total_length(parts: &[LinePart]) -> usize {
     parts.iter().map(|p| p.len).sum()
 }
 
-fn dim_style(bg: PaletteColor) -> ansi_term::Style {
-    ansi_term::Style::new()
+fn dim_style(bg: PaletteColor) -> nu_ansi_term::Style {
+    nu_ansi_term::Style::new()
         .on(match bg {
-            PaletteColor::Rgb((r, g, b)) => ansi_term::Color::RGB(r, g, b),
-            PaletteColor::EightBit(c) => ansi_term::Color::Fixed(c),
+            PaletteColor::Rgb((r, g, b)) => nu_ansi_term::Color::Rgb(r, g, b),
+            PaletteColor::EightBit(c) => nu_ansi_term::Color::Fixed(c),
         })
         .dimmed()
 }
@@ -295,7 +295,7 @@ impl TabLinePopulator {
         ];
 
         LinePart {
-            part: ANSIStrings(&styled_parts).to_string(),
+            part: AnsiStrings(&styled_parts).to_string(),
             len: text_len,
             tab_index: Some(tab_index),
         }
