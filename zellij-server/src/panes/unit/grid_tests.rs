@@ -8278,13 +8278,17 @@ fn kitty_reply_icat_detection_sequence() {
         )
         .as_bytes(),
     );
+    // a name nobody created, so that this can never touch a real shared memory object
+    let shm_name = format!("/zellij-grid-test-missing-{}", std::process::id());
+    let shm_available =
+        zellij_utils::shared_memory::path_for(&shm_name).is_some_and(|path| !path.exists());
     feed_kitty_bytes(
         &mut grid,
         &mut vte_parser,
         &mut interceptor,
         format!(
             "\x1b_Gt=s,a=q,i=3,s=1,v=1,f=24,S=3;{}\x1b\\",
-            BASE64_ENCODER.encode(b"/some-shm")
+            BASE64_ENCODER.encode(shm_name.as_bytes())
         )
         .as_bytes(),
     );
@@ -8298,7 +8302,14 @@ fn kitty_reply_icat_detection_sequence() {
         b"\x1b_Gi=2;OK\x1b\\".to_vec()
     );
     let third = String::from_utf8(grid.pending_messages_to_pty[2].clone()).unwrap();
-    assert!(third.starts_with("\x1b_Gi=3;ENOTSUPPORTED"));
+    // where shared memory objects are exposed nothing is behind that name, elsewhere (macOS,
+    // Windows) the medium is not supported at all
+    let expected = if shm_available {
+        "\x1b_Gi=3;EBADF"
+    } else {
+        "\x1b_Gi=3;ENOTSUPPORTED"
+    };
+    assert!(third.starts_with(expected), "{}", third);
     assert!(third.ends_with("\x1b\\"));
     assert!(path.starts_with(std::env::temp_dir()));
     assert!(!path.exists());
