@@ -382,3 +382,40 @@ fn a_scaled_placement_emits_from_the_origin_of_its_cropped_variant() {
     assert_eq!(placement.source_rect.x, 8);
     assert_eq!(placement.source_rect.y, 10);
 }
+
+#[test]
+fn replacing_a_placement_keeps_a_single_copy_after_placements_were_removed() {
+    let mut grid = test_grid();
+    let (pane_image_id, internal) = transmitted(&mut grid, 64, 64);
+    let cell = SizeInPixels {
+        width: 10,
+        height: 20,
+    };
+    let anchor = KittyVerticalAnchor {
+        canonical_line: 0,
+        offset_px_from_line_start: 0,
+    };
+    let place = |grid: &mut KittyGrid, placement_id: u32| {
+        let command = KittyCommand {
+            image_id: Some(1),
+            placement_id: Some(placement_id),
+            columns: 1,
+            rows: 1,
+            ..Default::default()
+        };
+        grid.place(pane_image_id, internal, &command, (0, 0), cell, anchor)
+            .expect("a placement");
+    };
+    place(&mut grid, 1);
+    place(&mut grid, 2);
+    place(&mut grid, 1);
+    assert_eq!(grid.placements().len(), 2);
+    grid.retain_placements(|placement| placement.placement_id != 1);
+    assert_eq!(grid.placements().len(), 1);
+    place(&mut grid, 1);
+    place(&mut grid, 2);
+    place(&mut grid, 3);
+    let mut ids: Vec<u32> = grid.placements().iter().map(|p| p.placement_id).collect();
+    ids.sort();
+    assert_eq!(ids, vec![1, 2, 3]);
+}

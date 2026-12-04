@@ -1002,6 +1002,10 @@ pub struct Grid {
     kitty_grid: KittyGrid,
     kitty_parser: KittyCommandParser,
     kitty_host_support: KittyHostSupport,
+    /// Placements were made since the anchors of the placements were last computed, see
+    /// `kitty_flush_pending_anchors`
+    kitty_anchors_pending: bool,
+    kitty_full_reanchors: u64,
     sixel_host_support: bool,
     pub changed_colors: Option<[Option<AnsiCode>; 256]>,
     pub should_render: bool,
@@ -1442,6 +1446,8 @@ impl Grid {
             kitty_grid,
             kitty_parser: KittyCommandParser::new(),
             kitty_host_support: KittyHostSupport::Supported,
+            kitty_anchors_pending: false,
+            kitty_full_reanchors: 0,
             sixel_host_support: true,
             pending_clipboard_update: None,
             pending_osc7_cwd: None,
@@ -1758,7 +1764,17 @@ impl Grid {
         self.kitty_grid
             .settle_placements_below_the_viewport(rows_below_the_viewport)
     }
+    /// Anchors every placement to the line it is on, from where it is on screen.
+    ///
+    /// The anchors are only read when the rows are about to change under them: when the rows
+    /// move into the scrollback (which drops the first line, shifting them), and when the pane is
+    /// resized. A placement that adds no lines, and is not made while scrolled back, therefore
+    /// leaves this to `kitty_flush_pending_anchors`, which those do first, rather than doing it for
+    /// all the others every time (thousands of one cell placements would each cost a pass over
+    /// every placement and line).
     fn kitty_reanchor_all_from_pixels(&mut self) {
+        self.kitty_anchors_pending = false;
+        self.kitty_full_reanchors += 1;
         self.kitty_settle_placements_below_the_viewport();
         if self.kitty_grid.placement_count() == 0 {
             return;
@@ -1771,10 +1787,20 @@ impl Grid {
         if starts.is_empty() {
             return;
         }
-        for placement in self.kitty_grid.placements_mut() {
+        self.kitty_grid.update_placements(|placement| {
             placement.vertical_anchor =
                 Self::kitty_anchor_from_pixel_y(placement.display_rect.y, cell_height, &starts);
+        });
+    }
+    /// Anchors the placements that were made since they were last anchored
+    fn kitty_flush_pending_anchors(&mut self) {
+        if self.kitty_anchors_pending {
+            self.kitty_reanchor_all_from_pixels();
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn kitty_full_reanchors(&self) -> u64 {
+        self.kitty_full_reanchors
     }
     fn kitty_reproject_all_from_anchor(&mut self) {
         let rows_below_the_viewport = self.kitty_rows_below_the_viewport();
@@ -1791,13 +1817,13 @@ impl Grid {
         let line_count = starts.len();
         self.kitty_grid
             .retain_placements(|placement| placement.vertical_anchor.canonical_line < line_count);
-        for placement in self.kitty_grid.placements_mut() {
+        self.kitty_grid.update_placements(|placement| {
             if let Some(pixel_y) =
                 Self::kitty_pixel_y_from_anchor(&placement.vertical_anchor, cell_height, &starts)
             {
                 placement.display_rect.y = pixel_y;
             }
-        }
+        });
     }
 
     pub fn scroll_up_one_line(&mut self) -> bool {
@@ -2294,7 +2320,7 @@ impl Grid {
             x_offset,
             y_offset,
         );
-        if self.kitty_settle_placements_below_the_viewport() {
+        if self.kitty_settle_placements_below_the_viewport() || self.kitty_anchors_pending {
             self.kitty_reanchor_all_from_pixels();
         }
         let kitty_image_chunks = self.kitty_grid.viewport_kitty_chunks(
@@ -2700,6 +2726,7 @@ impl Grid {
         outcome
     }
     fn kitty_row_snapshot(&mut self) -> KittyRowSnapshot {
+        self.kitty_flush_pending_anchors();
         self.kitty_settle_placements_below_the_viewport();
         KittyRowSnapshot {
             lines_above_len: self.lines_above.len(),
@@ -4381,6 +4408,7 @@ impl Grid {
     }
     fn transfer_rows_to_lines_above(&mut self, count: usize) {
         self.invalidate_scroll_offset();
+        self.kitty_flush_pending_anchors();
         self.kitty_settle_placements_below_the_viewport();
         let width = self.width;
         let display_row_delta = transfer_rows_from_viewport_to_lines_above(
@@ -4446,7 +4474,9 @@ impl Grid {
             }
         }
     }
-    fn advance_cursor_after_kitty_placement(&mut self, cols: usize, rows: usize) {
+    /// Moves the cursor past a placement. Returns whether that added lines, which is what can
+    /// change where the other placements are anchored.
+    fn advance_cursor_after_kitty_placement(&mut self, cols: usize, rows: usize) -> bool {
         let mut down_steps = rows.saturating_sub(1);
         let target_x = self.cursor.x + cols;
         if target_x >= self.width {
@@ -4458,6 +4488,7 @@ impl Grid {
         for _ in 0..down_steps {
             self.add_canonical_line();
         }
+        down_steps > 0
     }
     pub fn handle_kitty_apc(&mut self, raw: &[u8]) -> Option<Result<KittyReplyData, KittyError>> {
         if !self.kitty_host_support.protocol_is_enabled() {
@@ -4595,10 +4626,17 @@ impl Grid {
                     vertical_anchor,
                 ) {
                     Ok((cols, rows)) => {
-                        if !command.suppress_cursor_movement {
-                            self.advance_cursor_after_kitty_placement(cols as usize, rows as usize);
+                        // the new placement was anchored when it was created
+                        let added_lines = !command.suppress_cursor_movement
+                            && self
+                                .advance_cursor_after_kitty_placement(cols as usize, rows as usize);
+                        let settled = self.kitty_settle_placements_below_the_viewport();
+                        if added_lines || settled || !self.lines_below.is_empty() {
+                            self.kitty_reanchor_all_from_pixels();
+                        } else {
+                            // anchoring all the others again can wait until they are read
+                            self.kitty_anchors_pending = true;
                         }
-                        self.kitty_reanchor_all_from_pixels();
                         self.render_full_viewport();
                         self.mark_for_rerender();
                         Ok(KittyReplyData {

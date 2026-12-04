@@ -2,7 +2,7 @@ use super::parser::{DecodedImage, KittyCommand, KittyError, KittyErrorCode};
 use super::store::{InternalImageId, KittyImageStore, ScaledImageKey};
 use crate::panes::sixel::PixelRect;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use zellij_utils::pane_size::SizeInPixels;
 
@@ -73,13 +73,76 @@ impl KittyReplyData {
     }
 }
 
+/// The placements of a grid, with the (image id, placement id) pairs among them, so that placing
+/// can tell whether it replaces one without scanning them all. The list can only be changed
+/// through methods that keep the pairs in step, so they cannot go stale.
+#[derive(Debug, Clone, Default)]
+struct Placements {
+    list: Vec<KittyPlacement>,
+    keys: HashSet<(u32, u32)>,
+}
+
+impl Placements {
+    /// Placements can be changed in place; the index follows if their ids are
+    fn update(&mut self, mut change: impl FnMut(&mut KittyPlacement)) {
+        let mut ids_changed = false;
+        for placement in self.list.iter_mut() {
+            let ids = (placement.image_id, placement.placement_id);
+            change(placement);
+            ids_changed |= ids != (placement.image_id, placement.placement_id);
+        }
+        if ids_changed {
+            self.reindex();
+        }
+    }
+    fn iter_mut(&mut self) -> std::slice::IterMut<'_, KittyPlacement> {
+        self.list.iter_mut()
+    }
+    fn has(&self, image_id: u32, placement_id: u32) -> bool {
+        self.keys.contains(&(image_id, placement_id))
+    }
+    fn push(&mut self, placement: KittyPlacement) {
+        self.keys
+            .insert((placement.image_id, placement.placement_id));
+        self.list.push(placement);
+    }
+    fn retain(&mut self, keep: impl FnMut(&KittyPlacement) -> bool) {
+        self.list.retain(keep);
+        self.reindex();
+    }
+    /// Empties the list, handing its placements over
+    fn take(&mut self) -> Vec<KittyPlacement> {
+        self.keys.clear();
+        std::mem::take(&mut self.list)
+    }
+    /// Replaces the list, normally with what is left of what `take` returned
+    fn set(&mut self, list: Vec<KittyPlacement>) {
+        self.list = list;
+        self.reindex();
+    }
+    fn reindex(&mut self) {
+        self.keys = self
+            .list
+            .iter()
+            .map(|placement| (placement.image_id, placement.placement_id))
+            .collect();
+    }
+}
+
+impl std::ops::Deref for Placements {
+    type Target = [KittyPlacement];
+    fn deref(&self) -> &[KittyPlacement] {
+        &self.list
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct KittyGrid {
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     pub kitty_image_store: Rc<RefCell<KittyImageStore>>,
     image_ids: HashMap<u32, InternalImageId>,
     image_numbers: HashMap<u32, Vec<u32>>,
-    placements: Vec<KittyPlacement>,
+    placements: Placements,
     next_synthetic_image_id: u32,
     front_drops: u64,
     merged_rows: u64,
@@ -128,7 +191,7 @@ impl KittyGrid {
             kitty_image_store,
             image_ids: HashMap::new(),
             image_numbers: HashMap::new(),
-            placements: Vec::new(),
+            placements: Placements::default(),
             next_synthetic_image_id: u32::MAX,
             front_drops: 0,
             merged_rows: 0,
@@ -156,20 +219,22 @@ impl KittyGrid {
     pub fn placements(&self) -> &[KittyPlacement] {
         &self.placements
     }
-    pub fn placements_mut(&mut self) -> &mut [KittyPlacement] {
-        &mut self.placements
+    /// Changes the placements in place. Should `change` alter the ids of one, the index of
+    /// (image id, placement id) pairs is rebuilt, so that it cannot go stale.
+    pub fn update_placements(&mut self, change: impl FnMut(&mut KittyPlacement)) {
+        self.placements.update(change);
     }
     pub fn retain_placements<F: FnMut(&KittyPlacement) -> bool>(&mut self, mut keep: F) {
         let mut store = self.kitty_image_store.borrow_mut();
         let mut kept = Vec::with_capacity(self.placements.len());
-        for placement in self.placements.drain(..) {
+        for placement in self.placements.take() {
             if keep(&placement) {
                 kept.push(placement);
             } else {
                 store.free(placement.internal_id);
             }
         }
-        self.placements = kept;
+        self.placements.set(kept);
     }
     pub fn placement_count(&self) -> usize {
         self.placements.len()
@@ -206,14 +271,14 @@ impl KittyGrid {
             if let Some(old_internal) = self.image_ids.get(&pane_image_id).copied() {
                 let mut store = self.kitty_image_store.borrow_mut();
                 let mut kept = Vec::with_capacity(self.placements.len());
-                for placement in self.placements.drain(..) {
+                for placement in self.placements.take() {
                     if placement.image_id == pane_image_id {
                         store.free(placement.internal_id);
                     } else {
                         kept.push(placement);
                     }
                 }
-                self.placements = kept;
+                self.placements.set(kept);
                 if store.get(old_internal).is_some() {
                     store.free(old_internal);
                 }
@@ -399,7 +464,10 @@ impl KittyGrid {
             0
         };
         let mut reused_uid: Option<u64> = None;
-        if pane_image_id != 0 && placement_id != 0 {
+        if pane_image_id != 0
+            && placement_id != 0
+            && self.placements.has(pane_image_id, placement_id)
+        {
             let mut store = self.kitty_image_store.borrow_mut();
             self.placements.retain(|placement| {
                 if placement.image_id == pane_image_id && placement.placement_id == placement_id {
@@ -577,7 +645,7 @@ impl KittyGrid {
         {
             let mut store = self.kitty_image_store.borrow_mut();
             let mut kept = Vec::with_capacity(self.placements.len());
-            for placement in self.placements.drain(..) {
+            for placement in self.placements.take() {
                 if matches_placement(&placement) {
                     if uppercase {
                         store.free(placement.internal_id);
@@ -588,7 +656,7 @@ impl KittyGrid {
                     kept.push(placement);
                 }
             }
-            self.placements = kept;
+            self.placements.set(kept);
         }
         if uppercase {
             match lower {
@@ -686,7 +754,7 @@ impl KittyGrid {
             let height_to_reduce = cell.height as isize;
             let mut store = self.kitty_image_store.borrow_mut();
             let mut kept = Vec::with_capacity(self.placements.len());
-            for mut placement in self.placements.drain(..) {
+            for mut placement in self.placements.take() {
                 placement.display_rect.y -= height_to_reduce;
                 if placement.display_rect.y + placement.display_rect.height as isize <= 0 {
                     store.free(placement.internal_id);
@@ -694,7 +762,7 @@ impl KittyGrid {
                     kept.push(placement);
                 }
             }
-            self.placements = kept;
+            self.placements.set(kept);
         }
     }
     pub fn merge_rows_into_line_start(&mut self, line_start_row: usize, merged_row_count: usize) {
@@ -792,7 +860,7 @@ impl KittyGrid {
         let shifted_region_bottom = region_bottom_px + la_delta_px;
         let mut store = self.kitty_image_store.borrow_mut();
         let mut kept = Vec::with_capacity(self.placements.len());
-        for mut placement in self.placements.drain(..) {
+        for mut placement in self.placements.take() {
             let top = placement.display_rect.y;
             let bottom = top + placement.display_rect.height as isize;
             if bottom <= viewport_top_px {
@@ -856,7 +924,7 @@ impl KittyGrid {
                 kept.push(placement);
             }
         }
-        self.placements = kept;
+        self.placements.set(kept);
     }
     pub fn character_cell_size_possibly_changed(&mut self) {
         if let (Some(previous_cell_size), Some(character_cell_size)) =
@@ -928,7 +996,7 @@ impl KittyGrid {
     }
     pub fn clear_all_placements(&mut self) {
         let mut store = self.kitty_image_store.borrow_mut();
-        for placement in self.placements.drain(..) {
+        for placement in self.placements.take() {
             store.free(placement.internal_id);
         }
     }
@@ -944,7 +1012,7 @@ impl KittyGrid {
         let scrollback_top = scrollback_size_in_lines as isize * cell_height;
         let mut store = self.kitty_image_store.borrow_mut();
         let mut kept = Vec::with_capacity(self.placements.len());
-        for placement in self.placements.drain(..) {
+        for placement in self.placements.take() {
             let screen_relative_top_row =
                 (placement.display_rect.y - scrollback_top).div_euclid(cell_height);
             let dest_rows = placement.dest_cells.1 as isize;
@@ -954,7 +1022,7 @@ impl KittyGrid {
                 kept.push(placement);
             }
         }
-        self.placements = kept;
+        self.placements.set(kept);
     }
     pub fn image_cell_coordinates_in_viewport(
         &self,
@@ -1035,7 +1103,7 @@ impl KittyGrid {
     ) -> Vec<KittyImageChunk> {
         let mut changed_kitty_image_chunks = vec![];
         if let Some(character_cell_size) = { *self.character_cell_size.borrow() } {
-            for placement in &self.placements {
+            for placement in self.placements.iter() {
                 let image_pixel_rect = &placement.display_rect;
                 for (line_index, line_count) in &changed_rects {
                     let changed_rect_pixel_height = line_count * character_cell_size.height;

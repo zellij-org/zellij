@@ -11753,3 +11753,126 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
 }
+
+/// Every placement is anchored to the line its pixels are on, as the rows are now
+fn assert_kitty_anchors_match_the_pixels(grid: &mut Grid) {
+    grid.kitty_flush_pending_anchors();
+    let starts = grid.kitty_canonical_line_starts();
+    for placement in grid.kitty_placements() {
+        assert_eq!(
+            placement.vertical_anchor,
+            Grid::kitty_anchor_from_pixel_y(placement.display_rect.y, 20, &starts),
+            "placement {:?} is anchored to the wrong line",
+            (placement.image_id, placement.placement_id)
+        );
+    }
+}
+
+#[test]
+fn kitty_placement_anchors_are_correct_after_wrapped_output_while_scrolled_back() {
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    let mut feed = |grid: &mut Grid, bytes: &[u8]| {
+        feed_kitty_bytes(grid, &mut vte_parser, &mut interceptor, bytes)
+    };
+    feed(
+        &mut grid,
+        &kitty_apc("a=T,f=24,s=10,v=20,i=1,C=1", &rgb_raster(10, 20)),
+    );
+    for line in 0..30 {
+        feed(&mut grid, format!("\r\nline {}", line).as_bytes());
+    }
+    for _ in 0..5 {
+        grid.scroll_up_one_line();
+    }
+    assert!(!grid.lines_below.is_empty());
+    // wrapped output (longer than the 20 columns) and then a placement, scrolled back
+    feed(&mut grid, b"\r\n0123456789012345678901234567890123456789");
+    feed(
+        &mut grid,
+        &kitty_apc("a=T,f=24,s=10,v=20,i=2,C=1", &rgb_raster(10, 20)),
+    );
+    assert_kitty_anchors_match_the_pixels(&mut grid);
+    grid.scroll_down_one_line();
+    feed(&mut grid, b"\r\nxyz");
+    feed(
+        &mut grid,
+        &kitty_apc("a=T,f=24,s=10,v=20,i=3,C=1", &rgb_raster(10, 20)),
+    );
+    assert_kitty_anchors_match_the_pixels(&mut grid);
+}
+
+#[test]
+fn kitty_placements_that_add_no_lines_are_anchored_when_the_anchors_are_read() {
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    let mut feed = |grid: &mut Grid, bytes: &[u8]| {
+        feed_kitty_bytes(grid, &mut vte_parser, &mut interceptor, bytes)
+    };
+    feed(
+        &mut grid,
+        &kitty_apc("a=T,f=24,s=10,v=20,i=1,C=1", &rgb_raster(10, 20)),
+    );
+    let anchor = grid.kitty_placements()[0].vertical_anchor;
+    // make the anchor stale, as if lines had changed under it
+    grid.kitty_grid
+        .update_placements(|placement| placement.vertical_anchor.canonical_line += 5);
+    let reanchors = grid.kitty_full_reanchors();
+
+    // a placement that leaves the cursor alone adds no line, and leaves the others for later
+    feed(&mut grid, b"\x1b[3;1H");
+    feed(
+        &mut grid,
+        &kitty_apc("a=T,f=24,s=10,v=20,i=2,C=1", &rgb_raster(10, 20)),
+    );
+    assert_eq!(grid.kitty_full_reanchors(), reanchors);
+    // until the rows move into the scrollback
+    feed(&mut grid, b"\x1b[10;1H\n");
+    assert_eq!(
+        grid.kitty_placements()[0].vertical_anchor.canonical_line,
+        anchor.canonical_line,
+        "the other placements are anchored again before the rows move"
+    );
+    assert!(grid.kitty_full_reanchors() > reanchors);
+
+    // one that moves the cursor past the last row scrolls, and anchors them right away
+    feed(&mut grid, b"\x1b[10;1H");
+    feed(
+        &mut grid,
+        &kitty_apc("a=T,f=24,s=20,v=60,i=3", &rgb_raster(20, 60)),
+    );
+    assert_kitty_anchors_match_the_pixels(&mut grid);
+}
+
+#[test]
+fn a_burst_of_one_cell_placements_does_not_anchor_every_placement_every_time() {
+    let (mut grid, _kitty_image_store) = new_kitty_grid(50, 100);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    let mut feed = |grid: &mut Grid, bytes: &[u8]| {
+        feed_kitty_bytes(grid, &mut vte_parser, &mut interceptor, bytes)
+    };
+    let reanchors = grid.kitty_full_reanchors();
+    let started = std::time::Instant::now();
+    for id in 1..=3000u32 {
+        feed(
+            &mut grid,
+            &kitty_apc(
+                &format!("a=T,f=24,s=10,v=20,i={},c=1,r=1", id),
+                &rgb_raster(10, 20),
+            ),
+        );
+    }
+    let elapsed = started.elapsed();
+    // 3000 cells fill 30 of the 50 rows: at most the rows are anchored, not the placements
+    assert!(
+        grid.kitty_full_reanchors() - reanchors <= 60,
+        "{} full reanchors",
+        grid.kitty_full_reanchors() - reanchors
+    );
+    assert_eq!(grid.kitty_placement_count(), 3000);
+    assert_kitty_anchors_match_the_pixels(&mut grid);
+    eprintln!("3000 one cell placements took {:?}", elapsed);
+}
