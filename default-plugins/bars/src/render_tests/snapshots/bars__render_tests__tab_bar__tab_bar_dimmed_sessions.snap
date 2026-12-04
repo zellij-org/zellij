@@ -1,0 +1,339 @@
+---
+source: default-plugins/bars/src/render_tests/tab_bar.rs
+expression: report.finish()
+---
+== Rgb, simplified_ui: false, dimmed true, ascended false
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdbccccccceedbcccccceedbccccccffdbccccccffdbcccccceedbcccccceedbccccccggdbcccccccchijcdbccccccccffdbcccdkkkkkkkkkkkkkkkllllllllllllllllm│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: fg=text_unselected.bg bg=text_unselected.bg
+l: fg=text_unselected.base bg=text_unselected.bg italic
+m: bg=text_unselected.bg
+
+== Rgb, simplified_ui: false, dimmed true, ascended false, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +   [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccdbcccdeeffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== Rgb, simplified_ui: false, dimmed false, ascended true
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdbccccccceedbcccccceedbccccccffdbccccccffdbcccccceedbcccccceedbccccccggdbcccccccchijcdbccccccccffdbcccdkkkkkkkkkkkkkkkllllllllllllllllm│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: fg=text_unselected.bg bg=text_unselected.bg
+l: fg=text_unselected.base bg=text_unselected.bg italic
+m: bg=text_unselected.bg
+
+== Rgb, simplified_ui: false, dimmed false, ascended true, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +   [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccdbcccdeeffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, dimmed true, ascended false
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                          [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccbbbbbbccbbbbbbddbbbbbbddbbbbbbccbbbbbbccbbbbbbeebbbbbbbbfghbbbbbbbbbddbbbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjk│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+f: fg=text_unselected.base bg=player_1
+g: fg=text_unselected.base bg=player_2
+h: fg=text_unselected.base bg=player_3
+i: fg=text_unselected.bg bg=text_unselected.bg
+j: fg=text_unselected.base bg=text_unselected.bg italic
+k: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, dimmed true, ascended false, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +       [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccdddddddddddddddde│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=text_unselected.bg bg=text_unselected.bg
+d: fg=text_unselected.base bg=text_unselected.bg italic
+e: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, dimmed false, ascended true
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                          [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccbbbbbbccbbbbbbddbbbbbbddbbbbbbccbbbbbbccbbbbbbeebbbbbbbbfghbbbbbbbbbddbbbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjk│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+f: fg=text_unselected.base bg=player_1
+g: fg=text_unselected.base bg=player_2
+h: fg=text_unselected.base bg=player_3
+i: fg=text_unselected.bg bg=text_unselected.bg
+j: fg=text_unselected.base bg=text_unselected.bg italic
+k: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, dimmed false, ascended true, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +       [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccdddddddddddddddde│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=text_unselected.bg bg=text_unselected.bg
+d: fg=text_unselected.base bg=text_unselected.bg italic
+e: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, dimmed true, ascended false
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdbccccccceedbcccccceedbccccccffdbccccccffdbcccccceedbcccccceedbccccccggdbcccccccchijcdbccccccccffdbcccdkkkkkkkkkkkkkkkllllllllllllllllm│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: fg=text_unselected.bg bg=text_unselected.bg
+l: fg=text_unselected.base bg=text_unselected.bg italic
+m: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, dimmed true, ascended false, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +   [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccdbcccdeeffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, dimmed false, ascended true
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdbccccccceedbcccccceedbccccccffdbccccccffdbcccccceedbcccccceedbccccccggdbcccccccchijcdbccccccccffdbcccdkkkkkkkkkkkkkkkllllllllllllllllm│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: fg=text_unselected.bg bg=text_unselected.bg
+l: fg=text_unselected.base bg=text_unselected.bg italic
+m: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, dimmed false, ascended true, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +   [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccdbcccdeeffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, dimmed true, ascended false
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                          [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccbbbbbbccbbbbbbddbbbbbbddbbbbbbccbbbbbbccbbbbbbeebbbbbbbbfghbbbbbbbbbddbbbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjk│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+f: fg=text_unselected.base bg=player_1
+g: fg=text_unselected.base bg=player_2
+h: fg=text_unselected.base bg=player_3
+i: fg=text_unselected.bg bg=text_unselected.bg
+j: fg=text_unselected.base bg=text_unselected.bg italic
+k: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, dimmed true, ascended false, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +       [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccdddddddddddddddde│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=text_unselected.bg bg=text_unselected.bg
+d: fg=text_unselected.base bg=text_unselected.bg italic
+e: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, dimmed false, ascended true
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                          [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccbbbbbbccbbbbbbddbbbbbbddbbbbbbccbbbbbbccbbbbbbeebbbbbbbbfghbbbbbbbbbddbbbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjk│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+f: fg=text_unselected.base bg=player_1
+g: fg=text_unselected.base bg=player_2
+h: fg=text_unselected.base bg=player_3
+i: fg=text_unselected.bg bg=text_unselected.bg
+j: fg=text_unselected.base bg=text_unselected.bg italic
+k: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, dimmed false, ascended true, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +       [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccdddddddddddddddde│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=text_unselected.bg bg=text_unselected.bg
+d: fg=text_unselected.base bg=text_unselected.bg italic
+e: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, dimmed true, ascended false
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdbccccccceedbcccccceedbccccccffdbccccccffdbcccccceedbcccccceedbccccccggdbcccccccchijcdbccccccccffdbcccdkkkkkkkkkkkkkkkllllllllllllllllm│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: fg=text_unselected.bg bg=text_unselected.bg
+l: fg=text_unselected.base bg=text_unselected.bg italic
+m: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, dimmed true, ascended false, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +   [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccdbcccdeeffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, dimmed false, ascended true
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdbccccccceedbcccccceedbccccccffdbccccccffdbcccccceedbcccccceedbccccccggdbcccccccchijcdbccccccccffdbcccdkkkkkkkkkkkkkkkllllllllllllllllm│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: fg=text_unselected.bg bg=text_unselected.bg
+l: fg=text_unselected.base bg=text_unselected.bg italic
+m: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, dimmed false, ascended true, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +   [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccccccdbcccdeeffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, dimmed true, ascended false
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                          [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccbbbbbbccbbbbbbddbbbbbbddbbbbbbccbbbbbbccbbbbbbeebbbbbbbbfghbbbbbbbbbddbbbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjk│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+f: fg=text_unselected.base bg=player_1
+g: fg=text_unselected.base bg=player_2
+h: fg=text_unselected.base bg=player_3
+i: fg=text_unselected.bg bg=text_unselected.bg
+j: fg=text_unselected.base bg=text_unselected.bg italic
+k: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, dimmed true, ascended false, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +       [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccdddddddddddddddde│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=text_unselected.bg bg=text_unselected.bg
+d: fg=text_unselected.base bg=text_unselected.bg italic
+e: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, dimmed false, ascended true
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                          [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccbbbbbbccbbbbbbddbbbbbbddbbbbbbccbbbbbbccbbbbbbeebbbbbbbbfghbbbbbbbbbddbbbiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiijjjjjjjjjjjjjjjjk│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+f: fg=text_unselected.base bg=player_1
+g: fg=text_unselected.base bg=player_2
+h: fg=text_unselected.base bg=player_3
+i: fg=text_unselected.bg bg=text_unselected.bg
+j: fg=text_unselected.base bg=text_unselected.bg italic
+k: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, dimmed false, ascended true, narrow
+ 0 │ Zellij (my-session)  sync (SYNC)  +       [ SCROLL 4/120 ] │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbccccccdddddddddddddddde│
+
+a: bg=text_unselected.bg dim
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+c: fg=text_unselected.bg bg=text_unselected.bg
+d: fg=text_unselected.base bg=text_unselected.bg italic
+e: bg=text_unselected.bg

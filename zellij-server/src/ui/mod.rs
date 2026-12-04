@@ -5,3 +5,4 @@ pub mod hint_text;
 pub mod loading_indication;
 pub mod pane_boundaries_frame;
 pub mod pane_contents_and_ui;
+pub mod painting;

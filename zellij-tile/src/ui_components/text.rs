@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::ops::RangeBounds;
-use zellij_utils::data::StyledText;
+use zellij_utils::data::{StyledText, TextAttribute};
 
 pub const CUSTOM_COLOR_LEVEL: usize = 9;
 pub const CUSTOM_COLOR_MARK: usize = 1 << 30;
@@ -10,6 +10,7 @@ pub const CUSTOM_COLOR_MARK: usize = 1 << 30;
 // first entry is this mark followed by the URL in hex. Older versions of
 // Zellij skip entries that aren't numbers, so they show the text unlinked.
 const LINK_MARK: char = 'l';
+const ATTRIBUTE_MARK: char = 's';
 
 #[derive(Debug, Default, Clone)]
 pub struct Text {
@@ -19,6 +20,12 @@ pub struct Text {
     disabled: bool,
     indices: Vec<Vec<usize>>,
     links: BTreeMap<usize, String>, // index level -> URL
+    attributes: BTreeMap<usize, TextAttribute>,
+    hovered: bool,
+    alternate: bool,
+    overflow: bool,
+    unpadded: bool,
+    open_start: bool,
 }
 
 impl From<StyledText> for Text {
@@ -72,6 +79,26 @@ impl Text {
     }
     pub fn disabled(mut self) -> Self {
         self.disabled = true;
+        self
+    }
+    pub fn hovered(mut self) -> Self {
+        self.hovered = true;
+        self
+    }
+    pub fn alternate(mut self) -> Self {
+        self.alternate = true;
+        self
+    }
+    pub fn overflow(mut self) -> Self {
+        self.overflow = true;
+        self
+    }
+    pub fn unpadded(mut self) -> Self {
+        self.unpadded = true;
+        self
+    }
+    pub fn open_start(mut self) -> Self {
+        self.open_start = true;
         self
     }
     pub fn dim_indices(mut self, mut indices: Vec<usize>) -> Self {
@@ -147,6 +174,10 @@ impl Text {
     pub fn italic_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
         const ITALIC_LEVEL: usize = 8;
         self.color_range(ITALIC_LEVEL, indices)
+    }
+    pub fn italic_indices(self, indices: Vec<usize>) -> Self {
+        const ITALIC_LEVEL: usize = 8;
+        self.color_indices(ITALIC_LEVEL, indices)
     }
     pub fn italic_all(self) -> Self {
         const ITALIC_LEVEL: usize = 8;
@@ -382,6 +413,78 @@ impl Text {
         self.link_range(url, ..)
     }
 
+    pub fn dim_colored_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::DimColored, indices)
+    }
+    pub fn dim_colored_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::DimColored, indices)
+    }
+    pub fn dim_colored_all(self) -> Self {
+        self.dim_colored_range(..)
+    }
+    pub fn default_color_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::DefaultColor, indices)
+    }
+    pub fn default_color_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::DefaultColor, indices)
+    }
+    pub fn default_color_all(self) -> Self {
+        self.default_color_range(..)
+    }
+    pub fn separator_color_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::SeparatorColor, indices)
+    }
+    pub fn separator_color_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::SeparatorColor, indices)
+    }
+    pub fn separator_color_all(self) -> Self {
+        self.separator_color_range(..)
+    }
+    pub fn select_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::Select, indices)
+    }
+    pub fn select_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::Select, indices)
+    }
+    pub fn player_color_indices(self, player: usize, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::Player(player), indices)
+    }
+    pub fn player_color_range<R: RangeBounds<usize>>(self, player: usize, indices: R) -> Self {
+        self.attribute_range(TextAttribute::Player(player), indices)
+    }
+    pub fn player_color_all(self, player: usize) -> Self {
+        self.player_color_range(player, ..)
+    }
+
+    fn attribute_indices(mut self, attribute: TextAttribute, indices: Vec<usize>) -> Self {
+        let level = self.attribute_level(attribute);
+        self.color_indices(level, indices)
+    }
+
+    fn attribute_range<R: RangeBounds<usize>>(
+        mut self,
+        attribute: TextAttribute,
+        indices: R,
+    ) -> Self {
+        let level = self.attribute_level(attribute);
+        self.color_range(level, indices)
+    }
+
+    fn attribute_level(&mut self, attribute: TextAttribute) -> usize {
+        if let Some(level) = self
+            .attributes
+            .iter()
+            .find(|(_, existing)| **existing == attribute)
+            .map(|(level, _)| *level)
+        {
+            return level;
+        }
+        let level = self.indices.len().max(CUSTOM_COLOR_LEVEL);
+        self.pad_indices(level);
+        self.attributes.insert(level, attribute);
+        level
+    }
+
     fn link_level(&mut self, url: String) -> usize {
         if let Some(level) = self
             .links
@@ -557,6 +660,12 @@ impl Text {
                     disabled: self.disabled,
                     indices,
                     links: self.links.clone(),
+                    attributes: self.attributes.clone(),
+                    hovered: self.hovered,
+                    alternate: self.alternate,
+                    overflow: self.overflow,
+                    unpadded: self.unpadded,
+                    open_start: self.open_start,
                 }
             })
             .collect()
@@ -587,6 +696,12 @@ impl Text {
                 },
                 _ => {},
             }
+            match self.attributes.get(&level) {
+                Some(attribute) if !index_variants.is_empty() => {
+                    entries.push(format!("{}{}", ATTRIBUTE_MARK, attribute.encode()));
+                },
+                _ => {},
+            }
             entries.extend(index_variants.iter().map(|i| i.to_string()));
             indices.push_str(&format!("{}$", entries.join(",")));
         }
@@ -603,6 +718,26 @@ impl Text {
 
         if self.disabled {
             prefix.push('d');
+        }
+
+        if self.hovered {
+            prefix.push('h');
+        }
+
+        if self.alternate {
+            prefix.push('a');
+        }
+
+        if self.overflow {
+            prefix.push('o');
+        }
+
+        if self.unpadded {
+            prefix.push('n');
+        }
+
+        if self.open_start {
+            prefix.push('b');
         }
 
         format!("{}{}{}", prefix, indices, text)
@@ -683,6 +818,60 @@ mod tests {
             .map(|byte| byte.to_string())
             .collect::<Vec<_>>()
             .join(",")
+    }
+
+    #[test]
+    fn an_attribute_gets_one_level_and_travels_as_a_mark() {
+        let text = Text::from("abcd")
+            .dim_colored_range(0..1)
+            .player_color_indices(3, vec![1, 3])
+            .dim_colored_range(2..3);
+        assert_eq!(text.indices[CUSTOM_COLOR_LEVEL], vec![0, 2]);
+        assert_eq!(text.indices[CUSTOM_COLOR_LEVEL + 1], vec![1, 3]);
+        assert_eq!(
+            text.serialize(),
+            format!(
+                "{}sdc,0,2$sp3,1,3${}",
+                "$".repeat(CUSTOM_COLOR_LEVEL),
+                text_body("abcd")
+            )
+        );
+    }
+
+    #[test]
+    fn an_unused_attribute_level_carries_no_mark() {
+        let text = Text::from("ab").select_indices(vec![]);
+        assert_eq!(
+            text.serialize(),
+            format!("{}${}", "$".repeat(CUSTOM_COLOR_LEVEL), text_body("ab"))
+        );
+    }
+
+    #[test]
+    fn attributes_survive_encoding() {
+        for attribute in [
+            TextAttribute::DimColored,
+            TextAttribute::DefaultColor,
+            TextAttribute::SeparatorColor,
+            TextAttribute::Select,
+            TextAttribute::Player(7),
+        ] {
+            assert_eq!(TextAttribute::decode(&attribute.encode()), Some(attribute));
+        }
+        assert_eq!(TextAttribute::decode("px"), None);
+        assert_eq!(TextAttribute::decode("q"), None);
+    }
+
+    #[test]
+    fn ribbon_states_serialize_as_flags() {
+        let serialized = Text::from("x")
+            .hovered()
+            .alternate()
+            .overflow()
+            .unpadded()
+            .open_start()
+            .serialize();
+        assert_eq!(serialized, format!("haonb{}", text_body("x")));
     }
 
     #[test]

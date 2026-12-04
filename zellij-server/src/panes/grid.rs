@@ -7612,6 +7612,10 @@ mod grapheme_ui_component_tests;
 mod grapheme_grid_tests;
 
 #[cfg(test)]
+#[path = "./unit/ui_component_style_tests.rs"]
+mod ui_component_style_tests;
+
+#[cfg(test)]
 mod osc7_parser_tests {
     use super::parse_osc7_path;
     use std::path::PathBuf;

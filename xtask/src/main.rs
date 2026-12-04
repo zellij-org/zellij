@@ -106,11 +106,6 @@ fn workspace_members() -> &'static Vec<WorkspaceMember> {
                 extra_artifacts: &[],
             },
             WorkspaceMember {
-                crate_name: "zellij-tile-utils",
-                build: false,
-                extra_artifacts: &[],
-            },
-            WorkspaceMember {
                 crate_name: "zellij-tile",
                 build: false,
                 extra_artifacts: &[],

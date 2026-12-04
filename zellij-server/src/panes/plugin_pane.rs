@@ -14,6 +14,7 @@ use crate::pty::VteBytes;
 use crate::tab::{AdjustedInput, Pane};
 use crate::ui::{
     loading_indication::LoadingIndication,
+    painting::Paint,
     pane_boundaries_frame::{FrameParams, PaneFrame},
 };
 use crate::vt_parser;
@@ -36,15 +37,6 @@ use zellij_utils::{
     pane_size::PaneGeom,
     shared::make_terminal_title,
 };
-
-macro_rules! style {
-    ($fg:expr) => {
-        ansi_term::Style::new().fg(match $fg {
-            PaletteColor::Rgb((r, g, b)) => ansi_term::Color::RGB(r, g, b),
-            PaletteColor::EightBit(color) => ansi_term::Color::Fixed(color),
-        })
-    };
-}
 
 macro_rules! get_or_create_grid {
     ($self:ident, $client_id:ident) => {{
@@ -1052,10 +1044,11 @@ impl PluginPane {
     }
 
     fn display_request_permission_message(&self, plugin_permission: &PluginPermission) -> String {
-        let bold_white = style!(self.style.colors.text_unselected.base).bold();
-        let cyan = style!(self.style.colors.text_unselected.emphasis_1).bold();
-        let orange = style!(self.style.colors.text_unselected.emphasis_0).bold();
-        let green = style!(self.style.colors.text_unselected.emphasis_2).bold();
+        let colors = self.style.colors.text_unselected;
+        let bold_white = Paint::new().fg(colors.base).bold();
+        let cyan = Paint::new().fg(colors.emphasis_1).bold();
+        let orange = Paint::new().fg(colors.emphasis_0).bold();
+        let green = Paint::new().fg(colors.emphasis_2).bold();
 
         let mut messages = String::new();
         let permissions: BTreeSet<PermissionType> =
@@ -1158,6 +1151,99 @@ mod loading_indication_tests {
         pane.progress_animation_offset();
         assert!(shown_to(&pane, 1).contains("about screen"));
         assert!(shown_to(&pane, 2).contains("second window"));
+    }
+
+    fn sized_plugin_pane(cols: usize, rows: usize, style: Style) -> PluginPane {
+        let (sender, _receiver) = channels::unbounded();
+        let mut geom = PaneGeom::default();
+        geom.cols.set_inner(cols);
+        geom.rows.set_inner(rows);
+        let mut pane = PluginPane::new(
+            1,
+            geom,
+            SenderWithContext::new(sender),
+            "plugin".to_owned(),
+            String::new(),
+            Rc::new(RefCell::new(SixelImageStore::default())),
+            Rc::new(RefCell::new(KittyImageStore::default())),
+            Rc::new(RefCell::new(Palette::default())),
+            Rc::new(RefCell::new(HashMap::new())),
+            Rc::new(RefCell::new(LinkHandler::new())),
+            Rc::new(RefCell::new(None)),
+            vec![1],
+            style,
+            None,
+            false,
+            false,
+            false,
+        );
+        pane.set_content_offset(Offset::default());
+        pane
+    }
+
+    fn styled_screen_of(pane: &PluginPane) -> String {
+        crate::styled_snapshot::styled_snapshot(pane.grids.get(&1).unwrap())
+    }
+
+    fn eight_bit_style() -> Style {
+        Style {
+            colors: crate::styled_snapshot::eight_bit_styling(Styling::default()),
+            ..Style::default()
+        }
+    }
+
+    fn permission_prompt(cols: usize, rows: usize, style: Style) -> String {
+        let mut pane = sized_plugin_pane(cols, rows, style);
+        pane.handle_plugin_bytes(1, b"plugin content".to_vec());
+        pane.request_permissions_from_user(Some(PluginPermission::new(
+            "my-plugin".to_owned(),
+            vec![
+                PermissionType::RunCommands,
+                PermissionType::ReadApplicationState,
+                PermissionType::ChangeApplicationState,
+            ],
+        )));
+        styled_screen_of(&pane)
+    }
+
+    #[test]
+    fn the_full_permission_prompt_lists_each_permission_in_colour() {
+        insta::assert_snapshot!(permission_prompt(60, 8, Style::default()));
+    }
+
+    #[test]
+    fn the_full_permission_prompt_with_an_eight_bit_theme() {
+        insta::assert_snapshot!(permission_prompt(60, 8, eight_bit_style()));
+    }
+
+    #[test]
+    fn the_short_permission_prompt_fits_on_few_rows() {
+        insta::assert_snapshot!(permission_prompt(120, 3, Style::default()));
+    }
+
+    #[test]
+    fn the_short_permission_prompt_with_an_eight_bit_theme() {
+        insta::assert_snapshot!(permission_prompt(120, 3, eight_bit_style()));
+    }
+
+    #[test]
+    fn a_loading_plugin_shows_its_name_in_colour() {
+        let mut pane = sized_plugin_pane(40, 3, Style::default());
+        let mut indication = LoadingIndication::new("my-plugin".to_owned());
+        indication.show_immediately();
+        pane.start_loading_indication(indication);
+        pane.progress_animation_offset();
+        pane.progress_animation_offset();
+        insta::assert_snapshot!(styled_screen_of(&pane));
+    }
+
+    #[test]
+    fn a_plugin_that_failed_to_load_shows_the_error_in_colour() {
+        let mut pane = sized_plugin_pane(60, 5, eight_bit_style());
+        let mut indication = LoadingIndication::new("my-plugin".to_owned());
+        indication.indicate_loading_error("first line\nsecond line".to_owned());
+        pane.start_loading_indication(indication);
+        insta::assert_snapshot!(styled_screen_of(&pane));
     }
 
     #[test]

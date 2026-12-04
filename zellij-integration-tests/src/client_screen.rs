@@ -361,6 +361,7 @@ pub struct GridSnapshot {
     pub text: String,
     pub cursor: Option<CursorPosition>,
     pub styles: Vec<Vec<CellStyle>>,
+    pub styled_cells: Vec<Vec<zellij_server::styled_snapshot::StyledCell>>,
 }
 
 impl GridSnapshot {
@@ -460,6 +461,17 @@ impl GridSnapshot {
     pub fn lines(&self) -> Vec<String> {
         self.text.lines().map(|l| l.to_owned()).collect()
     }
+    pub fn styled_rows(&self, rows: &[usize]) -> String {
+        let selected: Vec<Vec<zellij_server::styled_snapshot::StyledCell>> = rows
+            .iter()
+            .filter_map(|row| self.styled_cells.get(*row).cloned())
+            .collect();
+        zellij_server::styled_snapshot::format_styled_cells(&selected)
+    }
+    pub fn styled_bar_rows(&self) -> String {
+        let last = self.styled_cells.len().saturating_sub(1);
+        self.styled_rows(&[0, last.saturating_sub(1), last])
+    }
 }
 
 impl std::fmt::Display for GridSnapshot {
@@ -512,10 +524,12 @@ pub fn render_bytes(bytes: &[u8], win_size: Size) -> GridSnapshot {
             text.push('\n');
         }
     }
+    let styled_cells = zellij_server::styled_snapshot::styled_cells(&output_lines);
     GridSnapshot {
         text,
         cursor,
         styles,
+        styled_cells,
     }
 }
 
