@@ -2,14 +2,14 @@
 source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
 expression: "render_cases(&attribute_cases(), 20, false)"
 ---
-== rgb / dim colored keeps the colour
+== rgb / dim keep color keeps the colour
  0 │abcdef              │
    │aabbbb..............│
 
 a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold dim
 b: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
 
-== rgb / dim colored over an emphasis
+== rgb / dim keep color over an emphasis
  0 │abcdef              │
    │aabbbb..............│
 
@@ -65,14 +65,14 @@ a: fg=rgb(215,215,215) bold
 
 a: fg=rgb(215,215,215) italic
 
-== eight_bit / dim colored keeps the colour
+== eight_bit / dim keep color keeps the colour
  0 │abcdef              │
    │aabbbb..............│
 
 a: fg=idx(231) bg=idx(16) bold dim
 b: fg=idx(231) bg=idx(16) bold
 
-== eight_bit / dim colored over an emphasis
+== eight_bit / dim keep color over an emphasis
  0 │abcdef              │
    │aabbbb..............│
 

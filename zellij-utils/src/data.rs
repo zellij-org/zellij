@@ -1213,7 +1213,7 @@ impl From<Metadata> for FileMetadata {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TextAttribute {
-    DimColored,
+    DimKeepColor,
     DefaultColor,
     SeparatorColor,
     Select,
@@ -1223,7 +1223,7 @@ pub enum TextAttribute {
 impl TextAttribute {
     pub fn encode(&self) -> String {
         match self {
-            TextAttribute::DimColored => "dc".to_owned(),
+            TextAttribute::DimKeepColor => "dc".to_owned(),
             TextAttribute::DefaultColor => "df".to_owned(),
             TextAttribute::SeparatorColor => "sc".to_owned(),
             TextAttribute::Select => "sl".to_owned(),
@@ -1232,7 +1232,7 @@ impl TextAttribute {
     }
     pub fn decode(encoded: &str) -> Option<TextAttribute> {
         match encoded {
-            "dc" => Some(TextAttribute::DimColored),
+            "dc" => Some(TextAttribute::DimKeepColor),
             "df" => Some(TextAttribute::DefaultColor),
             "sc" => Some(TextAttribute::SeparatorColor),
             "sl" => Some(TextAttribute::Select),

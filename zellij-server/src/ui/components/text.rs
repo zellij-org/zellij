@@ -198,7 +198,7 @@ pub fn color_index_cluster(
             .foreground(Some(AnsiCode::Reset)) // some terminals (eg. alacritty) do not support dimming non 16
             // colors, so we have to defer to the terminal's default here
             .dim(Some(AnsiCode::On))
-    } else if has(TextAttribute::DimColored) {
+    } else if has(TextAttribute::DimKeepColor) {
         character_style.dim(Some(AnsiCode::On))
     } else {
         character_style.dim(Some(AnsiCode::Reset))

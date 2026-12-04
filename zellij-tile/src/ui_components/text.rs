@@ -413,14 +413,14 @@ impl Text {
         self.link_range(url, ..)
     }
 
-    pub fn dim_colored_indices(self, indices: Vec<usize>) -> Self {
-        self.attribute_indices(TextAttribute::DimColored, indices)
+    pub fn dim_keep_color_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::DimKeepColor, indices)
     }
-    pub fn dim_colored_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
-        self.attribute_range(TextAttribute::DimColored, indices)
+    pub fn dim_keep_color_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::DimKeepColor, indices)
     }
-    pub fn dim_colored_all(self) -> Self {
-        self.dim_colored_range(..)
+    pub fn dim_keep_color_all(self) -> Self {
+        self.dim_keep_color_range(..)
     }
     pub fn default_color_indices(self, indices: Vec<usize>) -> Self {
         self.attribute_indices(TextAttribute::DefaultColor, indices)
@@ -454,6 +454,156 @@ impl Text {
     }
     pub fn player_color_all(self, player: usize) -> Self {
         self.player_color_range(player, ..)
+    }
+
+    pub fn dim_keep_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.dim_keep_color_range(start..end);
+        }
+        self
+    }
+    pub fn dim_keep_color_nth_substring<S: AsRef<str>>(
+        self,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.dim_keep_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn dim_keep_color_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.dim_keep_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn default_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.default_color_range(start..end);
+        }
+        self
+    }
+    pub fn default_color_nth_substring<S: AsRef<str>>(
+        self,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.default_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn default_color_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.default_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn separator_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.separator_color_range(start..end);
+        }
+        self
+    }
+    pub fn separator_color_nth_substring<S: AsRef<str>>(
+        self,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.separator_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn separator_color_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.separator_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn select_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.select_range(start..end);
+        }
+        self
+    }
+    pub fn select_nth_substring<S: AsRef<str>>(self, substr: S, occurrence_index: usize) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.select_range(start..end),
+            None => self,
+        }
+    }
+    pub fn select_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.select_range(start..end),
+            None => self,
+        }
+    }
+    pub fn player_color_substring<S: AsRef<str>>(mut self, player: usize, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.player_color_range(player, start..end);
+        }
+        self
+    }
+    pub fn player_color_nth_substring<S: AsRef<str>>(
+        self,
+        player: usize,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.player_color_range(player, start..end),
+            None => self,
+        }
+    }
+    pub fn player_color_last_substring<S: AsRef<str>>(self, player: usize, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.player_color_range(player, start..end),
+            None => self,
+        }
+    }
+    pub fn italic_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.italic_range(start..end);
+        }
+        self
+    }
+    pub fn italic_nth_substring<S: AsRef<str>>(self, substr: S, occurrence_index: usize) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.italic_range(start..end),
+            None => self,
+        }
+    }
+    pub fn italic_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.italic_range(start..end),
+            None => self,
+        }
     }
 
     fn attribute_indices(mut self, attribute: TextAttribute, indices: Vec<usize>) -> Self {
@@ -823,9 +973,9 @@ mod tests {
     #[test]
     fn an_attribute_gets_one_level_and_travels_as_a_mark() {
         let text = Text::from("abcd")
-            .dim_colored_range(0..1)
+            .dim_keep_color_range(0..1)
             .player_color_indices(3, vec![1, 3])
-            .dim_colored_range(2..3);
+            .dim_keep_color_range(2..3);
         assert_eq!(text.indices[CUSTOM_COLOR_LEVEL], vec![0, 2]);
         assert_eq!(text.indices[CUSTOM_COLOR_LEVEL + 1], vec![1, 3]);
         assert_eq!(
@@ -850,7 +1000,7 @@ mod tests {
     #[test]
     fn attributes_survive_encoding() {
         for attribute in [
-            TextAttribute::DimColored,
+            TextAttribute::DimKeepColor,
             TextAttribute::DefaultColor,
             TextAttribute::SeparatorColor,
             TextAttribute::Select,
@@ -872,6 +1022,43 @@ mod tests {
             .open_start()
             .serialize();
         assert_eq!(serialized, format!("haonb{}", text_body("x")));
+    }
+
+    #[test]
+    fn substring_methods_style_every_nth_or_last_occurrence() {
+        let text = "ab ab ab";
+        assert_eq!(
+            Text::from(text).default_color_substring("ab").serialize(),
+            Text::from(text)
+                .default_color_range(0..2)
+                .default_color_range(3..5)
+                .default_color_range(6..8)
+                .serialize()
+        );
+        assert_eq!(
+            Text::from(text)
+                .player_color_nth_substring(2, "ab", 1)
+                .serialize(),
+            Text::from(text).player_color_range(2, 3..5).serialize()
+        );
+        assert_eq!(
+            Text::from(text).italic_last_substring("ab").serialize(),
+            Text::from(text).italic_range(6..8).serialize()
+        );
+        assert_eq!(
+            Text::from(text).select_nth_substring("ab", 9).serialize(),
+            Text::from(text).serialize()
+        );
+        assert_eq!(
+            Text::from(text).separator_color_substring("zz").serialize(),
+            Text::from(text).serialize()
+        );
+        assert_eq!(
+            Text::from(text)
+                .dim_keep_color_last_substring("ab")
+                .serialize(),
+            Text::from(text).dim_keep_color_range(6..8).serialize()
+        );
     }
 
     #[test]

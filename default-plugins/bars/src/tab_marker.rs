@@ -45,7 +45,7 @@ impl TabMarker {
 
     pub fn decorate(&self, text: Text, range: Range<usize>) -> Text {
         if self.muted {
-            text.unbold_range(range.clone()).dim_colored_range(range)
+            text.unbold_range(range.clone()).dim_keep_color_range(range)
         } else if self.is_urgent() {
             text
         } else {
@@ -117,7 +117,9 @@ mod tests {
             (
                 AttentionStatus::NeedsYou,
                 true,
-                Text::from("⊘ ").unbold_range(0..2).dim_colored_range(0..2),
+                Text::from("⊘ ")
+                    .unbold_range(0..2)
+                    .dim_keep_color_range(0..2),
             ),
         ];
         for (status, muted, expected) in cases {

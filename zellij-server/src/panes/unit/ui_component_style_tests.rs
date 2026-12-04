@@ -277,7 +277,7 @@ fn attribute_cases() -> Vec<(&'static str, String)> {
     let word = "abcdef";
     vec![
         (
-            "dim colored keeps the colour",
+            "dim keep color keeps the colour",
             component(
                 "text",
                 None,
@@ -285,7 +285,7 @@ fn attribute_cases() -> Vec<(&'static str, String)> {
             ),
         ),
         (
-            "dim colored over an emphasis",
+            "dim keep color over an emphasis",
             component(
                 "text",
                 None,

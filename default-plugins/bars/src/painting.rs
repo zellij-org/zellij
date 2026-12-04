@@ -21,7 +21,7 @@ pub struct PaintStyle {
     bold: bool,
     italic: bool,
     dim: bool,
-    dim_colored: bool,
+    dim_keep_color: bool,
 }
 
 impl Default for PaintStyle {
@@ -31,7 +31,7 @@ impl Default for PaintStyle {
             bold: false,
             italic: false,
             dim: false,
-            dim_colored: false,
+            dim_keep_color: false,
         }
     }
 }
@@ -56,8 +56,8 @@ impl PaintStyle {
         self.dim = true;
         self
     }
-    pub fn dimmed_colored(mut self) -> Self {
-        self.dim_colored = true;
+    pub fn dimmed_keep_color(mut self) -> Self {
+        self.dim_keep_color = true;
         self
     }
     pub fn paint<'a, S: Into<String>>(self, text: S) -> Painted<'a> {
@@ -86,8 +86,8 @@ impl PaintStyle {
         if self.dim {
             text = text.dim_range(range.clone());
         }
-        if self.dim_colored {
-            text = text.dim_colored_range(range);
+        if self.dim_keep_color {
+            text = text.dim_keep_color_range(range);
         }
         text
     }

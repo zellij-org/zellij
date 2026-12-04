@@ -130,7 +130,7 @@ fn segment_style(mode: KeyMode, dimmed: bool, role: SegmentRole) -> PaintStyle {
         return PaintStyle::new().fg(Ink::Base).italic();
     }
     match (mode, role) {
-        (KeyMode::Disabled, _) => PaintStyle::new().fg(Ink::Base).dimmed_colored().italic(),
+        (KeyMode::Disabled, _) => PaintStyle::new().fg(Ink::Base).dimmed_keep_color().italic(),
         (_, SegmentRole::Key) => PaintStyle::new().fg(Ink::Emphasis(0)).bold(),
         (KeyMode::UnselectedAlternate, SegmentRole::Bracket) => {
             PaintStyle::new().fg(Ink::Separator).bold()
