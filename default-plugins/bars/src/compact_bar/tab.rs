@@ -1,5 +1,5 @@
 use crate::compact_bar::{line::tab_separator, LinePart};
-use ansi_term::{ANSIString, ANSIStrings};
+use nu_ansi_term::{AnsiString, AnsiStrings};
 use zellij_tile::graphemes;
 use zellij_tile::prelude::*;
 use zellij_tile_utils::style;
@@ -7,7 +7,7 @@ use zellij_tile_utils::style;
 fn cursors<'a>(
     focused_client_slots: &'a [usize],
     colors: MultiplayerColors,
-) -> (Vec<ANSIString<'a>>, usize) {
+) -> (Vec<AnsiString<'a>>, usize) {
     let mut len = 0;
     let mut cursors = vec![];
     for display_slot in focused_client_slots.iter() {
@@ -105,7 +105,7 @@ pub fn render_tab(
     let tab_styled_text = if let Some((cursor_section, _)) = cursor_info {
         let mut s = String::new();
         let cursor_beginning = text_style.paint("[").to_string();
-        let cursor_section = ANSIStrings(&cursor_section).to_string();
+        let cursor_section = AnsiStrings(&cursor_section).to_string();
         let cursor_end = text_style.paint("]").to_string();
         s.push_str(&left_separator.to_string());
         s.push_str(&tab_styled_text);

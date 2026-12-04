@@ -4,7 +4,7 @@ use crate::output::CharacterChunk;
 use crate::panes::terminal_character::{TerminalCharacter, EMPTY_TERMINAL_CHARACTER, RESET_STYLES};
 use crate::tab::Pane;
 use crate::ui::border_glyphs::remap_light_glyph;
-use ansi_term::Colour::{Fixed, RGB};
+use nu_ansi_term::Color::{Fixed, Rgb};
 use std::collections::HashMap;
 use zellij_utils::errors::prelude::*;
 use zellij_utils::{
@@ -100,7 +100,7 @@ impl Display for BoundarySymbol {
             true => write!(f, " "),
             false => match self.color {
                 Some(color) => match color.0 {
-                    PaletteColor::Rgb((r, g, b)) => write!(f, "{}", RGB(r, g, b).paint(glyph)),
+                    PaletteColor::Rgb((r, g, b)) => write!(f, "{}", Rgb(r, g, b).paint(glyph)),
                     PaletteColor::EightBit(color) => write!(f, "{}", Fixed(color).paint(glyph)),
                 },
                 None => write!(f, "{}", glyph),

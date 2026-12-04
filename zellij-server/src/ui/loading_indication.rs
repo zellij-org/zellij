@@ -70,9 +70,9 @@ impl LoadingIndication {
 
 macro_rules! style {
     ($fg:expr) => {
-        ansi_term::Style::new().fg(match $fg {
-            PaletteColor::Rgb((r, g, b)) => ansi_term::Color::RGB(r, g, b),
-            PaletteColor::EightBit(color) => ansi_term::Color::Fixed(color),
+        nu_ansi_term::Style::new().fg(match $fg {
+            PaletteColor::Rgb((r, g, b)) => nu_ansi_term::Color::Rgb(r, g, b),
+            PaletteColor::EightBit(color) => nu_ansi_term::Color::Fixed(color),
         })
     };
 }
@@ -83,13 +83,13 @@ impl Display for LoadingIndication {
             Some(terminal_emulator_colors) => {
                 style!(terminal_emulator_colors.exit_code_success.emphasis_0).bold()
             },
-            None => ansi_term::Style::new(),
+            None => nu_ansi_term::Style::new(),
         };
         let red = match self.terminal_emulator_colors {
             Some(terminal_emulator_colors) => {
                 style!(terminal_emulator_colors.exit_code_error.base).bold()
             },
-            None => ansi_term::Style::new(),
+            None => nu_ansi_term::Style::new(),
         };
         let plugin_name = &self.plugin_name;
         let add_dots = |stringified: &mut String| {

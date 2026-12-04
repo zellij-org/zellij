@@ -1,19 +1,14 @@
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
-
+use nu_ansi_term::{AnsiString, AnsiStrings, Style};
 use crate::status_bar::LinePart;
 use zellij_tile::prelude::*;
 use zellij_tile_utils::palette_match;
 
 macro_rules! strings {
     ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+        let strings: &[AnsiString] = $ANSIStrings;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = AnsiStrings(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),

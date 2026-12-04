@@ -1,19 +1,14 @@
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
-
+use nu_ansi_term::{AnsiString, AnsiStrings, Style};
 use crate::status_bar::{action_key, style_key_with_modifier, LinePart};
 use zellij_tile::prelude::{actions::Action, *};
 use zellij_tile_utils::palette_match;
 
 macro_rules! strings {
     ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+        let strings: &[AnsiString] = $ANSIStrings;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = AnsiStrings(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),
@@ -61,7 +56,7 @@ pub fn edit_scrollbuffer_short(help: &ModeInfo) -> LinePart {
     strings!(&bits)
 }
 
-fn add_keybinds<'a>(help: &'a ModeInfo) -> Vec<ANSIString<'a>> {
+fn add_keybinds<'a>(help: &'a ModeInfo) -> Vec<AnsiString<'a>> {
     let to_pane = action_key(
         &help.get_mode_keybinds(),
         &[Action::SwitchToMode {

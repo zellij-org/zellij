@@ -1,8 +1,4 @@
-use ansi_term::{ANSIString, ANSIStrings};
-use ansi_term::{
-    Color::{Fixed, RGB},
-    Style,
-};
+use nu_ansi_term::{AnsiString, AnsiStrings, Style};
 use std::collections::HashMap;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
@@ -813,7 +809,7 @@ fn render_secondary_info(
     let mut padding = String::new();
     let mut padding_len = 0;
     for _ in 0..remaining_space {
-        padding.push_str(&ANSIStrings(&[colored_elements.superkey_prefix.paint(" ")]).to_string());
+        padding.push_str(&AnsiStrings(&[colored_elements.superkey_prefix.paint(" ")]).to_string());
         padding_len += 1;
     }
     secondary_info.prepend_padding(&padding, padding_len);
@@ -1417,7 +1413,7 @@ fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
             .fg(palette_match!(palette.text_unselected.base))
             .on(palette_match!(palette.text_unselected.background))
             .italic();
-        let mut bits: Vec<ANSIString> = vec![];
+        let mut bits: Vec<AnsiString> = vec![];
         let mode_help_text = match help.mode {
             InputMode::RenamePane => Some("RENAMING PANE"),
             InputMode::RenameTab => Some("RENAMING TAB"),
@@ -1433,7 +1429,7 @@ fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
         bits.push(dim_style.paint(format!("{}", separator)));
         bits.push(dim_style.paint(format!(" ")));
         bits.push(dim_style.paint(format!("{}", separator)));
-        ret.part = format!("{}{}", ret.part, ANSIStrings(&bits));
+        ret.part = format!("{}{}", ret.part, AnsiStrings(&bits));
         ret.len += 3;
 
         if ret.len <= max_len {
@@ -1447,7 +1443,7 @@ fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
 
     let separator_color = palette_match!(palette.text_unselected.emphasis_0);
     let bg_color = palette_match!(palette.ribbon_selected.base);
-    let mut bits: Vec<ANSIString> = vec![];
+    let mut bits: Vec<AnsiString> = vec![];
     let mode_help_text = match help.mode {
         InputMode::RenamePane => Some("RENAMING PANE"),
         InputMode::RenameTab => Some("RENAMING TAB"),
@@ -1487,7 +1483,7 @@ fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
             .bold()
             .paint(format!("{}", separator)),
     );
-    ret.part = format!("{}{}", ret.part, ANSIStrings(&bits));
+    ret.part = format!("{}{}", ret.part, AnsiStrings(&bits));
     ret.len += 3;
 
     if ret.len <= max_len {
