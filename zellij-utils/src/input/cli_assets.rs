@@ -128,25 +128,34 @@ impl CliAssets {
             config.resolve_keybinds();
         }
 
-        let (mut layout, mut config_with_merged_layout_opts) = {
-            let layout_dir = self
-                .configuration_options
-                .as_ref()
-                .and_then(|e| e.layout_dir.clone())
-                .or_else(|| config.options.layout_dir.clone())
-                .or_else(|| {
-                    self.config_dir
-                        .clone()
-                        .or_else(find_default_config_dir)
-                        .map(|dir| dir.join("layouts"))
-                });
-            self.layout.as_ref().and_then(|layout_info| {
+        let layout_dir = self
+            .configuration_options
+            .as_ref()
+            .and_then(|e| e.layout_dir.clone())
+            .or_else(|| config.options.layout_dir.clone())
+            .or_else(|| {
+                self.config_dir
+                    .clone()
+                    .or_else(find_default_config_dir)
+                    .map(|dir| dir.join("layouts"))
+            });
+        let default_layout = self
+            .configuration_options
+            .as_ref()
+            .and_then(|options| options.default_layout.clone())
+            .or_else(|| config.options.default_layout.clone());
+        let layout_info = self
+            .layout
+            .clone()
+            .or_else(|| LayoutInfo::from_config(&layout_dir, &default_layout));
+        let (mut layout, mut config_with_merged_layout_opts) = layout_info
+            .as_ref()
+            .and_then(|layout_info| {
                 Layout::from_layout_info_with_config(&layout_dir, layout_info, Some(config.clone()))
                     .ok()
             })
-        }
-        .map(|(layout, config)| (layout, config))
-        .unwrap_or_else(|| (Layout::default_layout_asset(), config));
+            .map(|(layout, config)| (layout, config))
+            .unwrap_or_else(|| (Layout::default_layout_asset(), config));
 
         if self.force_run_layout_commands {
             layout.recursively_add_start_suspended(Some(false));
@@ -276,6 +285,26 @@ mod tests {
             _ => None,
         });
         assert_eq!(desktop_display_env(&from_a_terminal), None);
+    }
+
+    #[test]
+    fn a_server_created_without_an_explicit_layout_uses_the_configured_default() {
+        let config_dir = tempfile::tempdir().unwrap();
+        let config_file_path = config_dir.path().join("config.kdl");
+        std::fs::write(&config_file_path, "default_layout \"compact\"\n").unwrap();
+        let cli_assets = CliAssets {
+            config_file_path: Some(config_file_path),
+            config_dir: Some(config_dir.path().to_path_buf()),
+            ..Default::default()
+        };
+
+        let (config, layout) = cli_assets.load_config_and_layout();
+
+        assert_eq!(
+            config.options.default_layout,
+            Some(PathBuf::from("compact"))
+        );
+        assert_ne!(layout, Layout::default_layout_asset());
     }
 
     #[test]
