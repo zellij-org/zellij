@@ -2,7 +2,30 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use zellij_tile::prelude::*;
 
-const FILE_PATH_REGEX: &str = r#"(?:^|\s)((?:(?:\./|\.\./|/)[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]+|~/[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]+)(?::\d+(?::\d+)?)?)(?::|\s|$)"#;
+macro_rules! path_char {
+    () => {
+        r#"[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]"#
+    };
+}
+
+// A path character, or a balanced `(...)` group, as in Next.js and SvelteKit
+// route groups like `app/(protected)/page.tsx`. A lone `(` or `)` still ends
+// the path, so `(see ./src/main.rs)` doesn't take the closing `)` with it.
+macro_rules! path_unit {
+    () => {
+        concat!("(?:", path_char!(), r"|\(", path_char!(), r"*\))")
+    };
+}
+
+const FILE_PATH_REGEX: &str = concat!(
+    r#"(?:^|\s)((?:(?:\./|\.\./|/)"#,
+    path_unit!(),
+    "+|~/",
+    path_unit!(),
+    r#"+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/"#,
+    path_unit!(),
+    r#"+)(?::\d+(?::\d+)?)?)(?::|\s|$)"#,
+);
 
 const CWD_CONTEXT_KEY: &str = "cwd";
 
@@ -106,24 +129,22 @@ impl Link {
     }
 
     fn handle_highlight_clicked(&self, matched_string: String, context: BTreeMap<String, String>) {
+        let cwd = context.get(CWD_CONTEXT_KEY).map(String::as_str);
         let (path_str, line_number) = parse_path_and_line(&matched_string);
         let path_str = path_str.trim();
-        let expanded = expand_path(path_str, &self.env_vars);
-        let path_str = expanded.as_str();
 
-        let absolute_path = if path_str.starts_with('/') {
-            PathBuf::from(path_str)
-        } else if let Some(cwd) = context.get(CWD_CONTEXT_KEY) {
-            PathBuf::from(cwd).join(path_str)
-        } else {
-            PathBuf::from(path_str)
-        };
-
-        let host_path =
-            Path::new("/host").join(absolute_path.strip_prefix("/").unwrap_or(&absolute_path));
-        let metadata = match std::fs::metadata(&host_path) {
-            Ok(m) => m,
-            Err(_) => return,
+        // tsc and MSBuild print locations as `src/app.ts(3,7)`. Try the path as
+        // printed first, so a file that really is named `notes(1)` still opens.
+        let found = self
+            .find_on_host(path_str, cwd)
+            .map(|(path, metadata)| (path, metadata, line_number))
+            .or_else(|| {
+                let (path_str, line) = split_paren_location(path_str)?;
+                self.find_on_host(path_str, cwd)
+                    .map(|(path, metadata)| (path, metadata, Some(line)))
+            });
+        let Some((absolute_path, metadata, line_number)) = found else {
+            return;
         };
 
         if metadata.is_dir() {
@@ -150,6 +171,25 @@ impl Link {
             }
             open_file_floating(file_to_open, None, BTreeMap::new());
         }
+    }
+
+    fn find_on_host(
+        &self,
+        path_str: &str,
+        cwd: Option<&str>,
+    ) -> Option<(PathBuf, std::fs::Metadata)> {
+        let expanded = expand_path(path_str, &self.env_vars);
+        let absolute_path = if expanded.starts_with('/') {
+            PathBuf::from(expanded)
+        } else if let Some(cwd) = cwd {
+            PathBuf::from(cwd).join(expanded)
+        } else {
+            PathBuf::from(expanded)
+        };
+        let host_path =
+            Path::new("/host").join(absolute_path.strip_prefix("/").unwrap_or(&absolute_path));
+        let metadata = std::fs::metadata(&host_path).ok()?;
+        Some((absolute_path, metadata))
     }
 
     fn set_all_highlights_for_pane(&self, pane_id: PaneId) {
@@ -187,7 +227,7 @@ impl Link {
 
 const MAX_DIR_ENTRIES: usize = 500;
 
-const PATH_CHARS: &str = r#"[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]"#;
+const PATH_UNIT: &str = path_unit!();
 
 fn link_highlight(pattern: String, context: BTreeMap<String, String>) -> RegexHighlight {
     RegexHighlight {
@@ -216,7 +256,7 @@ fn dir_entries_pattern(entries: &[String]) -> Option<String> {
         .collect::<Vec<_>>()
         .join("|");
     Some(format!(
-        "(?:^|\\s)((?:{alternatives})(?:/{PATH_CHARS}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
+        "(?:^|\\s)((?:{alternatives})(?:/{PATH_UNIT}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
     ))
 }
 
@@ -346,6 +386,22 @@ fn parse_path_and_line(matched_string: &str) -> (&str, Option<usize>) {
             (path, line_str.parse::<usize>().ok())
         },
     }
+}
+
+/// Splits a trailing `(line)` or `(line,col)` off a path, the way tsc and
+/// MSBuild print locations: `src/app.ts(3,7)` becomes `("src/app.ts", 3)`.
+fn split_paren_location(path: &str) -> Option<(&str, usize)> {
+    let inner = path.strip_suffix(')')?;
+    let open = inner.rfind('(')?;
+    let (path, location) = (&inner[..open], &inner[open + 1..]);
+    let numbers: Vec<&str> = location.split(',').collect();
+    let all_digits = numbers
+        .iter()
+        .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if path.is_empty() || numbers.len() > 2 || !all_digits {
+        return None;
+    }
+    numbers[0].parse().ok().map(|line| (path, line))
 }
 
 #[cfg(test)]
@@ -485,16 +541,13 @@ mod tests {
         assert_eq!(
             pattern,
             format!(
-                "(?:^|\\s)((?:Cargo\\.toml|a\\.rs|\\(x\\))(?:/{PATH_CHARS}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
+                "(?:^|\\s)((?:Cargo\\.toml|a\\.rs|\\(x\\))(?:/{PATH_UNIT}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
             )
         );
     }
 
-    #[test]
-    fn dir_entries_pattern_matches_space_separated_names() {
-        let entries = vec!["src".to_owned(), "Cargo.toml".to_owned()];
-        let regex = regex::Regex::new(&dir_entries_pattern(&entries).unwrap()).unwrap();
-        let text = "Cargo.toml src src/main.rs:12 other";
+    fn collect_matches(pattern: &str, text: &str) -> Vec<String> {
+        let regex = regex::Regex::new(pattern).unwrap();
         let mut found = vec![];
         let mut pos = 0;
         while pos <= text.len() {
@@ -505,7 +558,79 @@ mod tests {
             found.push(m.as_str().to_owned());
             pos = m.end().max(pos + 1);
         }
-        assert_eq!(found, vec!["Cargo.toml", "src", "src/main.rs:12"]);
+        found
+    }
+
+    #[test]
+    fn dir_entries_pattern_matches_space_separated_names() {
+        let entries = vec!["src".to_owned(), "Cargo.toml".to_owned()];
+        let pattern = dir_entries_pattern(&entries).unwrap();
+        let text = "Cargo.toml src src/main.rs:12 other";
+        assert_eq!(
+            collect_matches(&pattern, text),
+            vec!["Cargo.toml", "src", "src/main.rs:12"]
+        );
+    }
+
+    #[test]
+    fn file_path_regex_matches_balanced_parentheses() {
+        for path in [
+            "./app/(protected)/dashboard/page.tsx",
+            "./app/(protected)/page.tsx:12:5",
+            "./app/(..)(..)photo/[id]/page.tsx",
+            "~/site/src/routes/(app)/+page.svelte",
+            "/srv/app/(auth)/login/page.tsx",
+        ] {
+            let text = format!("error in {path}: failed");
+            assert_eq!(collect_matches(FILE_PATH_REGEX, &text), vec![path]);
+        }
+    }
+
+    #[test]
+    fn file_path_regex_leaves_out_unbalanced_parentheses() {
+        for text in [
+            "(see ./src/main.rs)",
+            "see ./src/main.rs) here",
+            "see ./src/(main.rs here",
+        ] {
+            assert_eq!(collect_matches(FILE_PATH_REGEX, text), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn dir_entries_pattern_matches_balanced_parentheses() {
+        let pattern = dir_entries_pattern(&["app".to_owned()]).unwrap();
+        assert_eq!(
+            collect_matches(&pattern, "app/(protected)/dashboard/page.tsx"),
+            vec!["app/(protected)/dashboard/page.tsx"]
+        );
+        assert_eq!(
+            collect_matches(
+                &pattern,
+                "\tmodified:   app/(protected)/dashboard/layout.tsx"
+            ),
+            vec!["app/(protected)/dashboard/layout.tsx"]
+        );
+    }
+
+    #[test]
+    fn tsc_location_is_matched_and_split_off() {
+        let pattern = dir_entries_pattern(&["src".to_owned()]).unwrap();
+        let found = collect_matches(&pattern, "src/app.ts(3,7): error TS2322: oops");
+        assert_eq!(found, vec!["src/app.ts(3,7)"]);
+        assert_eq!(split_paren_location(&found[0]), Some(("src/app.ts", 3)));
+    }
+
+    #[test]
+    fn split_paren_location_cases() {
+        assert_eq!(split_paren_location("a.ts(12)"), Some(("a.ts", 12)));
+        assert_eq!(split_paren_location("a.ts(12,4)"), Some(("a.ts", 12)));
+        assert_eq!(split_paren_location("app/(protected)"), None);
+        assert_eq!(split_paren_location("notes(draft)"), None);
+        assert_eq!(split_paren_location("a.ts(1,2,3)"), None);
+        assert_eq!(split_paren_location("a.ts(,3)"), None);
+        assert_eq!(split_paren_location("(3,7)"), None);
+        assert_eq!(split_paren_location("a.ts"), None);
     }
 
     #[test]
