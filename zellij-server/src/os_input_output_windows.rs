@@ -1,22 +1,25 @@
-use crate::os_input_output::{resolve_command, AsyncReader};
+use crate::os_input_output::{resolve_command, AsyncReader, PaneEnv};
 use crate::panes::PaneId;
 
 use std::{
     collections::BTreeMap,
-    ffi::OsStr,
-    io,
+    ffi::{OsStr, OsString},
+    io, mem,
     os::windows::ffi::OsStrExt,
     os::windows::io::{FromRawHandle, IntoRawHandle, OwnedHandle},
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicU32, AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, OnceLock,
     },
 };
 
-use tokio::io::AsyncReadExt;
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, S_OK};
+use windows_sys::core::HRESULT;
+use windows_sys::Win32::Foundation::{
+    CloseHandle, FreeLibrary, HANDLE, INVALID_HANDLE_VALUE, S_OK,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
 };
@@ -24,12 +27,16 @@ use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, GenerateConsoleCtrlEvent, ResizePseudoConsole, COORD,
     CTRL_C_EVENT, HPCON,
 };
-use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, CreatePipe};
+use windows_sys::Win32::System::LibraryLoader::{
+    GetModuleFileNameW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR,
+};
+use windows_sys::Win32::System::Pipes::{CreateNamedPipeW, CreatePipe, PIPE_REJECT_REMOTE_CLIENTS};
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
     InitializeProcThreadAttributeList, OpenProcess, TerminateProcess, UpdateProcThreadAttribute,
     WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    PROCESS_INFORMATION, PROCESS_TERMINATE, STARTUPINFOEXW, STARTUPINFOW,
+    PROCESS_INFORMATION, PROCESS_TERMINATE, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
 use zellij_utils::{errors::prelude::*, input::command::RunCommand};
@@ -49,6 +56,234 @@ const GENERIC_WRITE: u32 = 0x40000000;
 /// the previous pipe handle).
 static PIPE_SEQ: AtomicU64 = AtomicU64::new(0);
 
+// --- ConPTY API loader ---------------------------------------------------
+//
+// The pseudoconsole implementation baked into `kernel32.dll` predates a
+// lot of the terminal-emulation work Microsoft has done in the console
+// host code that lives in `microsoft/terminal`. That newer implementation
+// forwards VT queries from the child to the consumer (so apps inside a
+// pane can, for example, ask the host for its fg/bg via OSC 10/11 and
+// actually get an answer), supports more VT sequences, and carries years
+// of accumulated bug fixes.
+//
+// The kernel32 one also drops every DCS, APC and PM sequence a child
+// writes, which breaks nested Zellij session detection (the guest
+// announces itself with a DCS) as well as sixel and kitty graphics.
+//
+// Microsoft publishes the newer pseudoconsole (`conpty.dll` +
+// `OpenConsole.exe`) as the `Microsoft.Windows.Console.ConPTY` NuGet
+// package, and some apps bundle it (WezTerm, Visual Studio's terminal
+// component). `conpty.dll` starts the `OpenConsole.exe` that sits next to
+// it; without one it quietly falls back to the system console host, so we
+// only use a `conpty.dll` that has its `OpenConsole.exe` beside it.
+//
+// Where we look, in order:
+// - `ZELLIJ_CONPTY_DLL`, if set: a path to a `conpty.dll`, or `system` to
+//   always use kernel32.
+// - zellij's own folder, then each absolute folder on PATH. Unlike
+//   loading by bare name, this never looks in the current directory, so a
+//   `conpty.dll` in whatever folder zellij was started from is not loaded.
+// - Otherwise, kernel32.
+//
+// Which backend was picked, and from where, is logged once at startup.
+
+const CONPTY_DLL_ENV_VAR: &str = "ZELLIJ_CONPTY_DLL";
+const CONPTY_DLL_NAME: &str = "conpty.dll";
+const OPEN_CONSOLE_EXE_NAME: &str = "OpenConsole.exe";
+
+/// Where to get the pseudoconsole from.
+#[derive(Debug, PartialEq)]
+enum ConptySource {
+    /// kernel32's pseudoconsole.
+    System,
+    /// Exactly this `conpty.dll`, from `ZELLIJ_CONPTY_DLL`.
+    Explicit(PathBuf),
+    /// The first usable `conpty.dll` in these folders, in order.
+    Search(Vec<PathBuf>),
+}
+
+fn conpty_source(
+    override_value: Option<OsString>,
+    exe_dir: Option<PathBuf>,
+    path_var: Option<OsString>,
+) -> ConptySource {
+    if let Some(value) = override_value.filter(|value| !value.is_empty()) {
+        if value.to_string_lossy().eq_ignore_ascii_case("system") {
+            return ConptySource::System;
+        }
+        return ConptySource::Explicit(PathBuf::from(value));
+    }
+    let mut dirs: Vec<PathBuf> = exe_dir.into_iter().collect();
+    if let Some(path_var) = path_var {
+        for dir in std::env::split_paths(&path_var) {
+            if dir.is_absolute() && !dirs.contains(&dir) {
+                dirs.push(dir);
+            }
+        }
+    }
+    ConptySource::Search(dirs)
+}
+
+/// Why a `conpty.dll` can't be used, checked before loading it.
+fn conpty_dll_problem(dll: &Path) -> Option<String> {
+    if !dll.is_file() {
+        return Some("the file does not exist".to_owned());
+    }
+    if !dll.with_file_name(OPEN_CONSOLE_EXE_NAME).is_file() {
+        return Some(format!(
+            "{} is not in the same folder (without it, conpty.dll falls back to the system \
+             console host)",
+            OPEN_CONSOLE_EXE_NAME
+        ));
+    }
+    None
+}
+
+type CreatePseudoConsoleFn =
+    unsafe extern "system" fn(COORD, HANDLE, HANDLE, u32, *mut HPCON) -> HRESULT;
+type ResizePseudoConsoleFn = unsafe extern "system" fn(HPCON, COORD) -> HRESULT;
+type ClosePseudoConsoleFn = unsafe extern "system" fn(HPCON);
+
+struct ConptyApi {
+    create: CreatePseudoConsoleFn,
+    resize: ResizePseudoConsoleFn,
+    close: ClosePseudoConsoleFn,
+}
+
+// The function pointers are plain fn pointers and thread-safe.
+unsafe impl Sync for ConptyApi {}
+unsafe impl Send for ConptyApi {}
+
+impl ConptyApi {
+    fn load() -> Self {
+        let source = conpty_source(
+            std::env::var_os(CONPTY_DLL_ENV_VAR),
+            std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(Path::to_path_buf)),
+            std::env::var_os("PATH"),
+        );
+        match source {
+            ConptySource::System => {
+                log::info!(
+                    "Windows pseudoconsole: {}=system, using the system default from \
+                     kernel32.dll.",
+                    CONPTY_DLL_ENV_VAR
+                );
+            },
+            ConptySource::Explicit(dll) => match Self::try_load_conpty_dll(&dll) {
+                Ok(api) => return api,
+                Err(problem) => log::warn!(
+                    "Windows pseudoconsole: {} is set to {}, but {}. Using the system default \
+                     from kernel32.dll.",
+                    CONPTY_DLL_ENV_VAR,
+                    dll.display(),
+                    problem
+                ),
+            },
+            ConptySource::Search(dirs) => {
+                for dll in dirs.iter().map(|dir| dir.join(CONPTY_DLL_NAME)) {
+                    if !dll.is_file() {
+                        continue;
+                    }
+                    match Self::try_load_conpty_dll(&dll) {
+                        Ok(api) => return api,
+                        Err(problem) => log::warn!(
+                            "Windows pseudoconsole: skipping {}: {}.",
+                            dll.display(),
+                            problem
+                        ),
+                    }
+                }
+                log::info!(
+                    "Windows pseudoconsole: using the system default from kernel32.dll. It drops \
+                     some escape sequences programs rely on, which breaks nested Zellij \
+                     sessions, sixel and kitty graphics, and OSC 10/11 color queries. To use \
+                     the newer one, get conpty.dll and OpenConsole.exe (from Microsoft's \
+                     Microsoft.Windows.Console.ConPTY NuGet package, or from an app that \
+                     bundles them such as WezTerm) and put both next to zellij.exe or in a \
+                     folder on PATH, or set {} to the path of conpty.dll.",
+                    CONPTY_DLL_ENV_VAR
+                );
+            },
+        }
+        Self {
+            create: CreatePseudoConsole,
+            resize: ResizePseudoConsole,
+            close: ClosePseudoConsole,
+        }
+    }
+
+    fn try_load_conpty_dll(dll: &Path) -> std::result::Result<Self, String> {
+        if let Some(problem) = conpty_dll_problem(dll) {
+            return Err(problem);
+        }
+        let wide_path: Vec<u16> = dll.as_os_str().encode_wide().chain(Some(0)).collect();
+        unsafe {
+            // Resolve conpty.dll's own dependencies from its folder and the
+            // system folders only, never from the current directory.
+            let hmod = LoadLibraryExW(
+                wide_path.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
+            );
+            if hmod.is_null() {
+                return Err(format!(
+                    "it could not be loaded ({})",
+                    io::Error::last_os_error()
+                ));
+            }
+            let functions = (
+                GetProcAddress(hmod, b"CreatePseudoConsole\0".as_ptr()),
+                GetProcAddress(hmod, b"ResizePseudoConsole\0".as_ptr()),
+                GetProcAddress(hmod, b"ClosePseudoConsole\0".as_ptr()),
+            );
+            let (Some(create), Some(resize), Some(close)) = functions else {
+                FreeLibrary(hmod);
+                return Err("it does not export the pseudoconsole functions".to_owned());
+            };
+            let path = module_path(hmod).unwrap_or_else(|| dll.display().to_string());
+            log::info!(
+                "Windows pseudoconsole: loaded conpty.dll from {}. Child processes use it \
+                 instead of the system default in kernel32.dll.",
+                path
+            );
+            Ok(Self {
+                create: mem::transmute::<_, CreatePseudoConsoleFn>(create),
+                resize: mem::transmute::<_, ResizePseudoConsoleFn>(resize),
+                close: mem::transmute::<_, ClosePseudoConsoleFn>(close),
+            })
+        }
+    }
+}
+
+/// Resolve the full on-disk path of a loaded module for logging.
+/// Returns None on API failure.
+unsafe fn module_path(hmod: *mut core::ffi::c_void) -> Option<String> {
+    let mut buf = vec![0u16; 260]; // start at MAX_PATH; grow if needed
+    loop {
+        let len = GetModuleFileNameW(hmod, buf.as_mut_ptr(), buf.len() as u32);
+        if len == 0 {
+            return None;
+        }
+        // If len == buf.len(), Win32 truncated and did not null-terminate.
+        // Grow and retry (with a sanity cap to avoid runaway allocation).
+        if (len as usize) < buf.len() {
+            buf.truncate(len as usize);
+            return Some(String::from_utf16_lossy(&buf));
+        }
+        if buf.len() >= 32_768 {
+            return None;
+        }
+        buf.resize(buf.len() * 2, 0);
+    }
+}
+
+fn conpty_api() -> &'static ConptyApi {
+    static API: OnceLock<ConptyApi> = OnceLock::new();
+    API.get_or_init(ConptyApi::load)
+}
+
 /// Per-terminal ConPTY state.
 struct ConPtyTerminal {
     hpcon: HPCON,
@@ -66,7 +301,7 @@ impl Drop for ConPtyTerminal {
             // Close the pseudo console first — it may write a final VT frame
             // to the output pipe. The async reader task (if still alive) will
             // drain it. Then close the remaining handle.
-            ClosePseudoConsole(self.hpcon);
+            (conpty_api().close)(self.hpcon);
             CloseHandle(self.input_write_handle);
         }
     }
@@ -98,16 +333,30 @@ impl ConPtyAsyncReader {
 
 #[async_trait]
 impl AsyncReader for ConPtyAsyncReader {
-    async fn read(&mut self, buf: &mut [u8]) -> Result<usize, io::Error> {
+    async fn read_chunk(&mut self, max: usize) -> Result<Vec<u8>, io::Error> {
+        let pipe = self.pipe()?;
+        loop {
+            pipe.readable().await?;
+            let mut buf = vec![0u8; max];
+            match pipe.try_read(&mut buf) {
+                Ok(n) => return Ok(buf[..n].to_vec()),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
+impl ConPtyAsyncReader {
+    fn pipe(&mut self) -> Result<&mut NamedPipeServer, io::Error> {
         if let Some(handle) = self.pending.take() {
             let pipe = unsafe { NamedPipeServer::from_raw_handle(handle.into_raw_handle()) }?;
             self.pipe = Some(pipe);
         }
-        let pipe = self
+        Ok(self
             .pipe
             .as_mut()
-            .expect("ConPtyAsyncReader used after init");
-        pipe.read(buf).await
+            .expect("ConPtyAsyncReader used after init"))
     }
 }
 
@@ -123,9 +372,49 @@ fn to_wide(s: &str) -> Vec<u16> {
         .collect()
 }
 
+/// Quote a single argument per the `CommandLineToArgvW` convention.
+///
+/// Rules:
+///   * n backslashes not followed by a quote are n literal backslashes.
+///   * 2n backslashes followed by a quote produce n backslashes and a
+///     delimiting quote.
+///   * 2n+1 backslashes followed by a quote produce n backslashes and
+///     a literal quote.
+fn append_quoted_arg(cmdline: &mut String, arg: &str) {
+    if !(arg.is_empty() || arg.contains(' ') || arg.contains('\t') || arg.contains('"')) {
+        cmdline.push_str(arg);
+        return;
+    }
+    cmdline.push('"');
+    let mut backslashes: usize = 0;
+    for ch in arg.chars() {
+        if ch == '\\' {
+            backslashes += 1;
+        } else if ch == '"' {
+            for _ in 0..(backslashes * 2 + 1) {
+                cmdline.push('\\');
+            }
+            backslashes = 0;
+            cmdline.push('"');
+        } else {
+            for _ in 0..backslashes {
+                cmdline.push('\\');
+            }
+            backslashes = 0;
+            cmdline.push(ch);
+        }
+    }
+    // Double any trailing backslashes so the closing quote still terminates
+    // the argument rather than being escaped.
+    for _ in 0..(backslashes * 2) {
+        cmdline.push('\\');
+    }
+    cmdline.push('"');
+}
+
 /// Build a Windows command-line string from a `RunCommand`, following the
 /// `CommandLineToArgvW` quoting convention.
-fn build_command_line(cmd: &RunCommand) -> Vec<u16> {
+fn build_command_line_string(cmd: &RunCommand) -> String {
     let mut cmdline = String::new();
 
     // Executable — always quote to handle spaces in paths.
@@ -136,47 +425,31 @@ fn build_command_line(cmd: &RunCommand) -> Vec<u16> {
 
     for arg in &cmd.args {
         cmdline.push(' ');
-        if arg.is_empty() || arg.contains(' ') || arg.contains('\t') || arg.contains('"') {
-            cmdline.push('"');
-            let mut backslashes: usize = 0;
-            for ch in arg.chars() {
-                if ch == '\\' {
-                    backslashes += 1;
-                } else if ch == '"' {
-                    // Double backslashes preceding a quote, then escape the quote.
-                    for _ in 0..backslashes {
-                        cmdline.push('\\');
-                    }
-                    backslashes = 0;
-                    cmdline.push('\\');
-                    cmdline.push('"');
-                } else {
-                    backslashes = 0;
-                    cmdline.push(ch);
-                }
-            }
-            // Double trailing backslashes before the closing quote.
-            for _ in 0..backslashes {
-                cmdline.push('\\');
-            }
-            cmdline.push('"');
-        } else {
-            cmdline.push_str(arg);
-        }
+        append_quoted_arg(&mut cmdline, arg);
     }
 
-    to_wide(&cmdline)
+    cmdline
+}
+
+fn build_command_line(cmd: &RunCommand) -> Vec<u16> {
+    to_wide(&build_command_line_string(cmd))
 }
 
 /// Build a UTF-16 environment block (each entry `KEY=VALUE\0`, terminated by
 /// an extra `\0`) from the current process environment, adding
 /// `ZELLIJ_PANE_ID`.
-fn build_environment_block(terminal_id: u32) -> Vec<u16> {
-    let mut block: Vec<u16> = Vec::new();
-    for (key, value) in std::env::vars() {
-        if key == "ZELLIJ_PANE_ID" {
-            continue;
+fn build_environment_block(terminal_id: u32, pane_env: &PaneEnv) -> Vec<u16> {
+    let mut variables: BTreeMap<String, String> = std::env::vars()
+        .filter(|(key, _)| !key.eq_ignore_ascii_case("ZELLIJ_PANE_ID"))
+        .collect();
+    for (key, value) in pane_env {
+        variables.retain(|existing, _| !existing.eq_ignore_ascii_case(key));
+        if let Some(value) = value {
+            variables.insert(key.clone(), value.clone());
         }
+    }
+    let mut block: Vec<u16> = Vec::new();
+    for (key, value) in variables {
         let entry = format!("{}={}", key, value);
         block.extend(OsStr::new(&entry).encode_wide());
         block.push(0);
@@ -202,17 +475,19 @@ fn create_overlapped_output_pipe(terminal_id: u32) -> io::Result<(HANDLE, HANDLE
         seq
     );
     let wide_name = to_wide(&name);
+    let private = zellij_utils::pipe_access::PrivateAttributes::new()?;
+    let attributes = private.attributes();
 
     let server = unsafe {
         CreateNamedPipeW(
             wide_name.as_ptr(),
             PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-            PIPE_TYPE_BYTE | PIPE_WAIT,
+            PIPE_TYPE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,     // max instances
             0,     // out buffer (we only read)
             65536, // in buffer
             0,     // default timeout
-            std::ptr::null(),
+            &attributes,
         )
     };
     if server == INVALID_HANDLE_VALUE {
@@ -251,7 +526,7 @@ fn create_conpty(
         Y: rows as i16,
     };
     let mut hpcon: HPCON = 0;
-    let hr = unsafe { CreatePseudoConsole(size, input_read, output_write, 0, &mut hpcon) };
+    let hr = unsafe { (conpty_api().create)(size, input_read, output_write, 0, &mut hpcon) };
     if hr != S_OK {
         Err(io::Error::from_raw_os_error(hr))
     } else {
@@ -266,6 +541,7 @@ fn spawn_child_process(
     hpcon: HPCON,
     cmd: &RunCommand,
     terminal_id: u32,
+    pane_env: &PaneEnv,
 ) -> io::Result<(HANDLE, HANDLE, u32)> {
     // --- proc thread attribute list ---
     let mut attr_size: usize = 0;
@@ -303,11 +579,15 @@ fn spawn_child_process(
     // --- startup info ---
     let mut si: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
     si.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+    // Null standard handles make the child use the pseudo console. Without this flag a child
+    // takes the server's own standard handles whenever those are redirected (as they are when
+    // the server is started without a console), and a shell reading a NUL stdin exits at once.
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     si.lpAttributeList = attr_list;
 
     // --- command line & environment ---
     let mut cmd_line = build_command_line(cmd);
-    let env_block = build_environment_block(terminal_id);
+    let env_block = build_environment_block(terminal_id, pane_env);
 
     let cwd: Option<Vec<u16>> = cmd.cwd.as_ref().and_then(|p| {
         if p.exists() && p.is_dir() {
@@ -388,6 +668,7 @@ impl WindowsPtyBackend {
         cmd: RunCommand,
         quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send>,
         terminal_id: u32,
+        pane_env: &PaneEnv,
     ) -> Result<(Box<dyn AsyncReader>, u32)> {
         let err_context = |c: &RunCommand| {
             format!(
@@ -433,11 +714,11 @@ impl WindowsPtyBackend {
 
         // 5. Spawn child process
         let (process_handle, thread_handle, child_pid) =
-            match spawn_child_process(hpcon, &cmd, terminal_id) {
+            match spawn_child_process(hpcon, &cmd, terminal_id, pane_env) {
                 Ok(r) => r,
                 Err(e) => {
                     unsafe {
-                        ClosePseudoConsole(hpcon);
+                        (conpty_api().close)(hpcon);
                         CloseHandle(input_write);
                         CloseHandle(output_read);
                     }
@@ -491,15 +772,16 @@ impl WindowsPtyBackend {
         failover_cmd: Option<RunCommand>,
         quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send>,
         terminal_id: u32,
+        pane_env: &PaneEnv,
     ) -> Result<(Box<dyn AsyncReader>, u32)> {
-        if let Some(resolved) = resolve_command(&cmd) {
+        if let Some(resolved) = resolve_command(&cmd, pane_env) {
             cmd.command = resolved;
-            return self.do_spawn(cmd, quit_cb, terminal_id);
+            return self.do_spawn(cmd, quit_cb, terminal_id, pane_env);
         }
         if let Some(mut failover) = failover_cmd {
-            if let Some(resolved) = resolve_command(&failover) {
+            if let Some(resolved) = resolve_command(&failover, pane_env) {
                 failover.command = resolved;
-                return self.do_spawn(failover, quit_cb, terminal_id);
+                return self.do_spawn(failover, quit_cb, terminal_id, pane_env);
             }
         }
         Err(ZellijError::CommandNotFound {
@@ -537,7 +819,7 @@ impl WindowsPtyBackend {
                         X: cols as i16,
                         Y: rows as i16,
                     };
-                    let hr = unsafe { ResizePseudoConsole(term.hpcon, size) };
+                    let hr = unsafe { (conpty_api().resize)(term.hpcon, size) };
                     if hr != S_OK {
                         Err::<(), _>(anyhow!("ResizePseudoConsole failed: HRESULT 0x{:08x}", hr))
                             .with_context(err_context)
@@ -645,5 +927,145 @@ impl WindowsPtyBackend {
             self.next_terminal_id_counter
                 .fetch_add(1, Ordering::Relaxed),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn cmd(exe: &str, args: &[&str]) -> RunCommand {
+        RunCommand {
+            command: PathBuf::from(exe),
+            args: args.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn plain_arg_is_left_unquoted() {
+        let s = build_command_line_string(&cmd("nvim", &["hello"]));
+        assert_eq!(s, "\"nvim\" hello");
+    }
+
+    #[test]
+    fn arg_with_space_is_quoted() {
+        let s = build_command_line_string(&cmd("nvim", &["hello world"]));
+        assert_eq!(s, "\"nvim\" \"hello world\"");
+    }
+
+    // Regression: zellij edit with a Windows backslash path plus a space in
+    // the path used to eat every backslash inside the quoted arg. See
+    // https://github.com/zellij-org/zellij/issues/5293.
+    #[test]
+    fn backslash_path_with_space_preserves_backslashes() {
+        let path = r"C:\Users\me\Folder With Space\README.md";
+        let s = build_command_line_string(&cmd("nvim", &[path]));
+        assert_eq!(
+            s,
+            "\"nvim\" \"C:\\Users\\me\\Folder With Space\\README.md\""
+        );
+    }
+
+    #[test]
+    fn embedded_quote_is_escaped_with_odd_backslashes() {
+        // Input arg: a"b (contains a literal quote). It should be emitted
+        // as a\"b inside a quoted arg.
+        let s = build_command_line_string(&cmd("prog", &["a\"b"]));
+        assert_eq!(s, "\"prog\" \"a\\\"b\"");
+    }
+
+    #[test]
+    fn backslash_before_embedded_quote_gets_doubled() {
+        // Input arg: a\"b — one literal backslash, then a literal quote.
+        // Must emit 3 backslashes then a quote so CommandLineToArgvW parses
+        // back to a\"b.
+        let s = build_command_line_string(&cmd("prog", &["a\\\"b c"]));
+        assert_eq!(s, "\"prog\" \"a\\\\\\\"b c\"");
+    }
+
+    #[test]
+    fn trailing_backslash_before_closing_quote_gets_doubled() {
+        // "path with space\" would let the trailing backslash escape the
+        // closing quote. The trailing backslash must be doubled.
+        let s = build_command_line_string(&cmd("prog", &["C:\\my path\\"]));
+        assert_eq!(s, "\"prog\" \"C:\\my path\\\\\"");
+    }
+
+    fn os(value: &str) -> Option<OsString> {
+        Some(OsString::from(value))
+    }
+
+    #[test]
+    fn conpty_override_system_uses_kernel32() {
+        assert_eq!(
+            conpty_source(os("system"), None, None),
+            ConptySource::System
+        );
+        assert_eq!(
+            conpty_source(os("SYSTEM"), None, None),
+            ConptySource::System
+        );
+    }
+
+    #[test]
+    fn conpty_override_path_is_used_instead_of_searching() {
+        assert_eq!(
+            conpty_source(
+                os(r"C:\tools\conpty\conpty.dll"),
+                Some(PathBuf::from(r"C:\zellij")),
+                os(r"C:\Program Files\WezTerm"),
+            ),
+            ConptySource::Explicit(PathBuf::from(r"C:\tools\conpty\conpty.dll"))
+        );
+    }
+
+    #[test]
+    fn empty_conpty_override_is_ignored() {
+        assert_eq!(
+            conpty_source(os(""), Some(PathBuf::from(r"C:\zellij")), None),
+            ConptySource::Search(vec![PathBuf::from(r"C:\zellij")])
+        );
+    }
+
+    // Loading conpty.dll by bare name would also look in the current
+    // directory. The search must only cover zellij's folder and absolute
+    // PATH entries.
+    #[test]
+    fn conpty_search_covers_zellij_folder_then_absolute_path_entries() {
+        let source = conpty_source(
+            None,
+            Some(PathBuf::from(r"C:\zellij")),
+            os(r"C:\Program Files\WezTerm;.;bin;;\rooted;C:\zellij;C:\Windows"),
+        );
+        assert_eq!(
+            source,
+            ConptySource::Search(vec![
+                PathBuf::from(r"C:\zellij"),
+                PathBuf::from(r"C:\Program Files\WezTerm"),
+                PathBuf::from(r"C:\Windows"),
+            ])
+        );
+    }
+
+    #[test]
+    fn missing_conpty_dll_is_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(conpty_dll_problem(&dir.path().join(CONPTY_DLL_NAME)).is_some());
+    }
+
+    // Without OpenConsole.exe beside it, conpty.dll quietly uses the system
+    // console host, which drops the same sequences as kernel32.
+    #[test]
+    fn conpty_dll_needs_open_console_beside_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let dll = dir.path().join(CONPTY_DLL_NAME);
+        std::fs::write(&dll, b"").unwrap();
+        let problem = conpty_dll_problem(&dll).unwrap();
+        assert!(problem.contains(OPEN_CONSOLE_EXE_NAME), "{}", problem);
+
+        std::fs::write(dir.path().join(OPEN_CONSOLE_EXE_NAME), b"").unwrap();
+        assert_eq!(conpty_dll_problem(&dll), None);
     }
 }

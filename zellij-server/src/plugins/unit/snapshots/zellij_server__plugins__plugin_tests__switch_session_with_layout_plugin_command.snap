@@ -18,6 +18,8 @@ Some(
             cwd: Some(
                 "CWD",
             ),
+            switch_context: None,
+            remote_url: None,
         },
         1,
         Some(

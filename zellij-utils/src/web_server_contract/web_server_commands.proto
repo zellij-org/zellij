@@ -5,10 +5,20 @@ message InstructionForWebServer {
   oneof instruction {
     ShutdownWebServerMsg shutdown_web_server = 1;
     QueryVersionMsg query_version = 2;
-    // Future commands can be added here
-    // RestartWebServerMsg restart_web_server = 3;
-    // ReloadConfigMsg reload_config = 4;
+    ListConnectionsMsg list_connections = 5;
+    DisconnectConnectionMsg disconnect_connection = 6;
+    DisconnectTokenMsg disconnect_token = 7;
   }
+}
+
+message ListConnectionsMsg {}
+
+message DisconnectConnectionMsg {
+  string id = 1;
+}
+
+message DisconnectTokenMsg {
+  string token_name = 1;
 }
 
 message ShutdownWebServerMsg {
@@ -20,11 +30,23 @@ message QueryVersionMsg {}
 message WebServerResponse {
   oneof response {
     VersionResponseMsg version = 1;
+    ConnectionsResponseMsg connections = 2;
+    AckResponseMsg ack = 3;
   }
+}
+
+message ConnectionsResponseMsg {
+  string connections_json = 1;
+}
+
+message AckResponseMsg {
+  uint32 closed = 1;
 }
 
 message VersionResponseMsg {
   string version = 1;
   string ip = 2;
   uint32 port = 3;
+  optional string fingerprint = 4;
+  bool https = 5;
 }
