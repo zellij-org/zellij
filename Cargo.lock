@@ -6698,6 +6698,7 @@ dependencies = [
  "url",
  "wayland-client",
  "wayland-protocols",
+ "wayland-protocols-plasma",
  "windows",
  "windows-sys 0.59.0",
  "winit",
