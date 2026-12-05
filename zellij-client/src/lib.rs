@@ -421,6 +421,20 @@ fn exit_after_startup_error(teardown: Option<TerminalTeardown>, message: String)
     std::process::exit(1);
 }
 
+fn raw_mode_error_message(error: io::Error) -> String {
+    let message = format!("Error: could not enable terminal raw mode: {error}");
+    #[cfg(unix)]
+    if matches!(
+        error.raw_os_error(),
+        Some(nix::libc::ENXIO | nix::libc::ENOTTY)
+    ) {
+        return format!(
+            "{message}\nZellij requires a terminal. Over SSH, use `ssh -t host zellij`."
+        );
+    }
+    message
+}
+
 fn spawn_server_error_message(e: io::Error) -> String {
     format!(
         "Error: failed to start the {} server process:\n\n\
@@ -964,7 +978,12 @@ fn run_remote_session(
 
     let full_screen_ws = os_input.get_terminal_size();
 
-    os_input.set_raw_mode();
+    if let Err(error) = os_input.set_raw_mode() {
+        let teardown = TerminalTeardown {
+            include_kitty_exit: true,
+        };
+        exit_after_startup_error(Some(teardown), raw_mode_error_message(error));
+    }
     stdout.write_all(ENABLE_BRACKETED_PASTE.as_bytes()).unwrap();
     stdout.write_all(ENABLE_FOCUS_REPORTING.as_bytes()).unwrap();
     let announce = nested_session::NestedSessionMessage::Announce {
@@ -1283,7 +1302,9 @@ pub fn start_client(
 
     let mut command_is_executing = CommandIsExecuting::new();
 
-    os_input.set_raw_mode();
+    if let Err(error) = os_input.set_raw_mode() {
+        exit_after_startup_error(Some(terminal_teardown), raw_mode_error_message(error));
+    }
     let mut stdout = os_input.get_stdout_writer();
     stdout.write_all(ENABLE_BRACKETED_PASTE.as_bytes()).unwrap();
     stdout.write_all(ENABLE_FOCUS_REPORTING.as_bytes()).unwrap();

@@ -3,6 +3,35 @@ use crate::{
     ENABLE_FOCUS_REPORTING,
 };
 
+#[cfg(unix)]
+#[test]
+fn raw_mode_error_suggests_ssh_pty_for_missing_terminal() {
+    use nix::libc::{ENOTTY, ENXIO};
+    use std::io::Error;
+
+    for code in [ENXIO, ENOTTY] {
+        let error = Error::from_raw_os_error(code);
+        let reason = error.to_string();
+        let message = crate::raw_mode_error_message(error);
+        assert!(message.contains(&reason));
+        assert!(message.contains("Zellij requires a terminal"));
+        assert!(message.contains("ssh -t host zellij"));
+    }
+}
+
+#[test]
+fn raw_mode_error_preserves_unrelated_failures_without_ssh_hint() {
+    use std::io::{Error, ErrorKind};
+
+    let error = Error::from(ErrorKind::PermissionDenied);
+    let reason = error.to_string();
+    let message = crate::raw_mode_error_message(error);
+    assert_eq!(
+        message,
+        format!("Error: could not enable terminal raw mode: {reason}")
+    );
+}
+
 #[test]
 fn the_teardown_message_cancels_focus_reporting() {
     let message = terminal_teardown_message("bye", 20, false, false);
