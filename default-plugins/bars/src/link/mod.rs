@@ -2,7 +2,50 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use zellij_tile::prelude::*;
 
-const FILE_PATH_REGEX: &str = r#"(?:^|\s)((?:(?:\./|\.\./|/)[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]+|~/[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]+)(?::\d+(?::\d+)?)?)(?::|\s|$)"#;
+macro_rules! path_chars {
+    () => {
+        r#"[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]"#
+    };
+}
+
+// Characters allowed at the end of a path segment. Excludes trailing sentence
+// punctuation (`.`, `,`, `!`) and `/`, which are handled separately so trailing
+// slashes and `..` components keep working without swallowing sentence punctuation.
+macro_rules! path_end_char {
+    () => {
+        r#"[A-Za-z0-9_\-+@%#=~$\{\}\[\]]"#
+    };
+}
+
+// Remainder of a path after a `/` that does not swallow trailing sentence
+// punctuation, while still matching trailing `/` and `..` path components.
+macro_rules! path_tail {
+    () => {
+        concat!(
+            "(?:\\.\\.|",
+            path_chars!(),
+            "*(?:",
+            path_end_char!(),
+            "|/\\.\\.|/))"
+        )
+    };
+}
+
+// Trailing boundary outside capture group 1: allows sentence punctuation only
+// when followed by `:`, whitespace, or end of line so dot-separated identifiers
+// like `src.len()` do not falsely match.
+macro_rules! trailing_boundary {
+    () => {
+        r#"(?:[.,;!?]*(?::|\s|$))"#
+    };
+}
+
+const FILE_PATH_REGEX: &str = concat!(
+    r#"(?:^|\s)((?:(?:\./|\.\./|/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)"#,
+    path_tail!(),
+    r#")(?::\d+(?::\d+)?)?)"#,
+    trailing_boundary!(),
+);
 
 const CWD_CONTEXT_KEY: &str = "cwd";
 
@@ -106,27 +149,16 @@ impl Link {
     }
 
     fn handle_highlight_clicked(&self, matched_string: String, context: BTreeMap<String, String>) {
-        let (path_str, line_number) = parse_path_and_line(&matched_string);
-        let path_str = path_str.trim();
-        let expanded = expand_path(path_str, &self.env_vars);
-        let path_str = expanded.as_str();
-
-        let absolute_path = if path_str.starts_with('/') {
-            PathBuf::from(path_str)
-        } else if let Some(cwd) = context.get(CWD_CONTEXT_KEY) {
-            PathBuf::from(cwd).join(path_str)
-        } else {
-            PathBuf::from(path_str)
+        let Some((absolute_path, line_number, is_dir)) = resolve_clickable_target(
+            &matched_string,
+            context.get(CWD_CONTEXT_KEY).map(String::as_str),
+            &self.env_vars,
+            Path::new("/host"),
+        ) else {
+            return;
         };
 
-        let host_path =
-            Path::new("/host").join(absolute_path.strip_prefix("/").unwrap_or(&absolute_path));
-        let metadata = match std::fs::metadata(&host_path) {
-            Ok(m) => m,
-            Err(_) => return,
-        };
-
-        if metadata.is_dir() {
+        if is_dir {
             let mut args = BTreeMap::new();
             let mut configuration = BTreeMap::new();
             args.insert("open_directly".to_owned(), "true".to_owned());
@@ -187,7 +219,77 @@ impl Link {
 
 const MAX_DIR_ENTRIES: usize = 500;
 
-const PATH_CHARS: &str = r#"[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]"#;
+const PATH_TAIL: &str = path_tail!();
+const TRAILING_BOUNDARY: &str = trailing_boundary!();
+
+fn resolve_clickable_target(
+    matched_string: &str,
+    cwd: Option<&str>,
+    env_vars: &BTreeMap<String, String>,
+    host_root: &Path,
+) -> Option<(PathBuf, Option<usize>, bool)> {
+    if let Some(target) = resolve_exact_target(matched_string, cwd, env_vars, host_root) {
+        return Some(target);
+    }
+
+    let trimmed = matched_string.trim();
+    let stripped = strip_trailing_punctuation(trimmed);
+    if stripped.is_empty() || stripped == trimmed {
+        return None;
+    }
+    resolve_exact_target(stripped, cwd, env_vars, host_root)
+}
+
+fn resolve_exact_target(
+    candidate: &str,
+    cwd: Option<&str>,
+    env_vars: &BTreeMap<String, String>,
+    host_root: &Path,
+) -> Option<(PathBuf, Option<usize>, bool)> {
+    let (path_str, line_number) = parse_path_and_line(candidate);
+    let path_str = path_str.trim();
+    if path_str.is_empty() {
+        return None;
+    }
+    let expanded = expand_path(path_str, env_vars);
+    let path_str = expanded.as_str();
+
+    let absolute_path = if path_str.starts_with('/') {
+        PathBuf::from(path_str)
+    } else if let Some(cwd) = cwd {
+        PathBuf::from(cwd).join(path_str)
+    } else {
+        PathBuf::from(path_str)
+    };
+
+    let host_path = host_root.join(absolute_path.strip_prefix("/").unwrap_or(&absolute_path));
+    let metadata = std::fs::metadata(&host_path).ok()?;
+    Some((absolute_path, line_number, metadata.is_dir()))
+}
+
+fn strip_trailing_punctuation(s: &str) -> &str {
+    let mut trimmed = s;
+    let mut stripped_dot = false;
+    while let Some(last) = trimmed.chars().next_back() {
+        if !matches!(last, '.' | ',' | ';' | '!' | '?') {
+            break;
+        }
+        if last == '.'
+            && !stripped_dot
+            && (trimmed == "."
+                || trimmed == ".."
+                || trimmed.ends_with("/.")
+                || trimmed.ends_with("/.."))
+        {
+            break;
+        }
+        if last == '.' {
+            stripped_dot = true;
+        }
+        trimmed = &trimmed[..trimmed.len() - last.len_utf8()];
+    }
+    trimmed
+}
 
 fn link_highlight(pattern: String, context: BTreeMap<String, String>) -> RegexHighlight {
     RegexHighlight {
@@ -216,7 +318,7 @@ fn dir_entries_pattern(entries: &[String]) -> Option<String> {
         .collect::<Vec<_>>()
         .join("|");
     Some(format!(
-        "(?:^|\\s)((?:{alternatives})(?:/{PATH_CHARS}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
+        "(?:^|\\s)((?:{alternatives})(?:/(?:{PATH_TAIL})?)?(?::\\d+(?::\\d+)?)?){TRAILING_BOUNDARY}"
     ))
 }
 
@@ -437,16 +539,13 @@ mod tests {
         assert_eq!(
             pattern,
             format!(
-                "(?:^|\\s)((?:Cargo\\.toml|a\\.rs|\\(x\\))(?:/{PATH_CHARS}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
+                "(?:^|\\s)((?:Cargo\\.toml|a\\.rs|\\(x\\))(?:/(?:{PATH_TAIL})?)?(?::\\d+(?::\\d+)?)?){TRAILING_BOUNDARY}"
             )
         );
     }
 
-    #[test]
-    fn dir_entries_pattern_matches_space_separated_names() {
-        let entries = vec!["src".to_owned(), "Cargo.toml".to_owned()];
-        let regex = regex::Regex::new(&dir_entries_pattern(&entries).unwrap()).unwrap();
-        let text = "Cargo.toml src src/main.rs:12 other";
+    fn collect_matches(pattern: &str, text: &str) -> Vec<String> {
+        let regex = regex::Regex::new(pattern).unwrap();
         let mut found = vec![];
         let mut pos = 0;
         while pos <= text.len() {
@@ -457,7 +556,127 @@ mod tests {
             found.push(m.as_str().to_owned());
             pos = m.end().max(pos + 1);
         }
-        assert_eq!(found, vec!["Cargo.toml", "src", "src/main.rs:12"]);
+        found
+    }
+
+    #[test]
+    fn dir_entries_pattern_matches_space_separated_names() {
+        let entries = vec!["src".to_owned(), "Cargo.toml".to_owned()];
+        let pattern = dir_entries_pattern(&entries).unwrap();
+        let text = "Cargo.toml src src/main.rs:12 other";
+        assert_eq!(
+            collect_matches(&pattern, text),
+            vec!["Cargo.toml", "src", "src/main.rs:12"]
+        );
+    }
+
+    #[test]
+    fn dir_entries_pattern_excludes_trailing_punctuation() {
+        let entries = vec![
+            "Documents".to_owned(),
+            "Cargo.toml".to_owned(),
+            ".gitignore".to_owned(),
+            "src".to_owned(),
+        ];
+        let pattern = dir_entries_pattern(&entries).unwrap();
+
+        assert_eq!(
+            collect_matches(&pattern, "Documents/test, Documents/test."),
+            vec!["Documents/test", "Documents/test"]
+        );
+        assert_eq!(
+            collect_matches(
+                &pattern,
+                "See Cargo.toml, .gitignore. Also Documents/test; Documents/test! Documents/test? Documents/test..."
+            ),
+            vec![
+                "Cargo.toml",
+                ".gitignore",
+                "Documents/test",
+                "Documents/test",
+                "Documents/test",
+                "Documents/test",
+            ]
+        );
+        assert_eq!(
+            collect_matches(&pattern, "src/main.rs:42, src/lib.rs:10:5. src/a.tar.gz,"),
+            vec!["src/main.rs:42", "src/lib.rs:10:5", "src/a.tar.gz"]
+        );
+    }
+
+    #[test]
+    fn dir_entries_pattern_preserves_real_trailing_dot_or_comma_entries_and_boundaries() {
+        let entries = vec![
+            "Documents".to_owned(),
+            "src".to_owned(),
+            "note.".to_owned(),
+            "note".to_owned(),
+            "item,".to_owned(),
+        ];
+        let pattern = dir_entries_pattern(&entries).unwrap();
+
+        // Real files in cwd that literally end with `.` or `,` still match cleanly.
+        assert_eq!(
+            collect_matches(&pattern, "note. note.. item, item,, note,"),
+            vec!["note.", "note.", "item,", "item,", "note"]
+        );
+        // Dot-connected expressions like `src.len()` must not falsely match `src`.
+        assert_eq!(
+            collect_matches(&pattern, "src.len() note.foo"),
+            Vec::<String>::new()
+        );
+        // Parent directory traversal, trailing slashes, and internal punctuation are preserved.
+        assert_eq!(
+            collect_matches(
+                &pattern,
+                "Documents/ Documents/. Documents/.. Documents/.., Documents/a,b.txt,"
+            ),
+            vec![
+                "Documents/",
+                "Documents/",
+                "Documents/..",
+                "Documents/..",
+                "Documents/a,b.txt",
+            ]
+        );
+    }
+
+    #[test]
+    fn file_path_regex_excludes_trailing_punctuation_and_preserves_valid_paths() {
+        assert_eq!(
+            collect_matches(
+                FILE_PATH_REGEX,
+                "./foo.rs, ./bar.rs. ../baz/file.tar.gz, /etc/hosts. ~/Documents/test, $HOME/a/b. ${HOME}/c/d;"
+            ),
+            vec![
+                "./foo.rs",
+                "./bar.rs",
+                "../baz/file.tar.gz",
+                "/etc/hosts",
+                "~/Documents/test",
+                "$HOME/a/b",
+                "${HOME}/c/d",
+            ]
+        );
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "./src/main.rs:42, /tmp/foo.rs:10:5."),
+            vec!["./src/main.rs:42", "/tmp/foo.rs:10:5"]
+        );
+        assert_eq!(
+            collect_matches(
+                FILE_PATH_REGEX,
+                "./.gitignore. ../.. /tmp/.. ./.. /tmp/ /tmp/. ./a,b.txt,"
+            ),
+            vec![
+                "./.gitignore",
+                "../..",
+                "/tmp/..",
+                "./..",
+                "/tmp/",
+                "/tmp/",
+                "./a,b.txt",
+            ]
+        );
     }
 
     #[test]
@@ -473,5 +692,88 @@ mod tests {
         entries.sort();
         assert_eq!(entries, vec!["file1.txt", "file2.rs", "subdir"]);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn strip_trailing_punctuation_preserves_dot_components() {
+        assert_eq!(
+            strip_trailing_punctuation("Documents/test."),
+            "Documents/test"
+        );
+        assert_eq!(
+            strip_trailing_punctuation("Documents/test,"),
+            "Documents/test"
+        );
+        assert_eq!(
+            strip_trailing_punctuation("Documents/test..."),
+            "Documents/test"
+        );
+        assert_eq!(
+            strip_trailing_punctuation("Documents/test:42,"),
+            "Documents/test:42"
+        );
+        assert_eq!(strip_trailing_punctuation("."), ".");
+        assert_eq!(strip_trailing_punctuation(".."), "..");
+        assert_eq!(strip_trailing_punctuation("./."), "./.");
+        assert_eq!(strip_trailing_punctuation("Documents/.."), "Documents/..");
+        assert_eq!(strip_trailing_punctuation("Documents/..,"), "Documents/..");
+        assert_eq!(strip_trailing_punctuation("Documents/..."), "Documents/");
+        assert_eq!(strip_trailing_punctuation("..."), "");
+    }
+
+    #[test]
+    fn resolve_clickable_target_prefers_exact_match_and_falls_back_on_trailing_punctuation() {
+        use std::fs;
+        let host_root = std::env::temp_dir().join("zellij_test_resolve_clickable_target");
+        let _ = fs::remove_dir_all(&host_root);
+        let project = host_root.join("project");
+        fs::create_dir_all(project.join("Documents")).unwrap();
+        fs::write(project.join("Documents/test"), "").unwrap();
+        fs::write(project.join("note."), "").unwrap();
+        fs::write(project.join("note"), "").unwrap();
+        fs::write(project.join("item,"), "").unwrap();
+
+        let env = BTreeMap::new();
+        let cwd = Some("/project");
+
+        // Exact match on a normal file (as matched by the updated regexes).
+        assert_eq!(
+            resolve_clickable_target("Documents/test", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/Documents/test"), None, false))
+        );
+        // Real files whose names literally end with `.` or `,` resolve to themselves.
+        assert_eq!(
+            resolve_clickable_target("note.", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/note."), None, false))
+        );
+        assert_eq!(
+            resolve_clickable_target("item,", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/item,"), None, false))
+        );
+        // If a clicked string still carries trailing sentence punctuation, fall back to the real file.
+        assert_eq!(
+            resolve_clickable_target("Documents/test.", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/Documents/test"), None, false))
+        );
+        assert_eq!(
+            resolve_clickable_target("Documents/test,", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/Documents/test"), None, false))
+        );
+        assert_eq!(
+            resolve_clickable_target("Documents/test:42.", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/Documents/test"), Some(42), false))
+        );
+        // Directories and `..` traversal resolve as directories.
+        assert_eq!(
+            resolve_clickable_target("Documents/..", cwd, &env, &host_root),
+            Some((PathBuf::from("/project/Documents/.."), None, true))
+        );
+        // Missing parent path does not silently strip `..`.
+        assert_eq!(
+            resolve_clickable_target("missing/..", cwd, &env, &host_root),
+            None
+        );
+
+        let _ = fs::remove_dir_all(&host_root);
     }
 }
