@@ -16,7 +16,14 @@ use clap::Args;
 use clap_complete::Shell;
 use log::info;
 use serde::{Deserialize, Serialize};
-use std::{convert::TryFrom, fmt::Write as FmtWrite, fs, io::Write, path::PathBuf, process};
+use std::{
+    convert::TryFrom,
+    fmt::Write as FmtWrite,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process,
+};
 
 const CONFIG_NAME: &str = "config.kdl";
 static ARROW_SEPARATOR: &str = "";
@@ -551,6 +558,22 @@ impl Setup {
         Ok(())
     }
 
+    fn has_other_kdl_files(config_file: &Path) -> bool {
+        let Some(config_dir) = config_file.parent() else {
+            return false;
+        };
+        let Ok(entries) = fs::read_dir(config_dir) else {
+            return false;
+        };
+
+        entries.filter_map(Result::ok).any(|entry| {
+            let path = entry.path();
+            path.is_file()
+                && path.extension().and_then(|extension| extension.to_str()) == Some("kdl")
+                && path.file_name() != config_file.file_name()
+        })
+    }
+
     pub fn check_defaults_config(opts: &CliArgs, config_options: &Options) -> std::io::Result<()> {
         let data_dir = opts.data_dir.clone().unwrap_or_else(get_default_data_dir);
         let config_dir = opts.config_dir.clone().or_else(find_default_config_dir);
@@ -637,14 +660,27 @@ impl Setup {
                 config_file.display()
             )
             .unwrap();
-            match Config::from_path(&config_file, None) {
-                Ok(_) => message.push_str("[CONFIG FILE]: Well defined.\n"),
-                Err(e) => writeln!(
-                    &mut message,
-                    "[CONFIG ERROR]: {}. \n By default, zellij loads default configuration",
-                    e
-                )
-                .unwrap(),
+            if opts.config.is_none() && !config_file.exists() {
+                message.push_str("[CONFIG FILE]: Not Found; using default configuration.\n");
+                if Setup::has_other_kdl_files(&config_file) {
+                    writeln!(
+                        &mut message,
+                        "[CONFIG WARNING]: Other .kdl files were found in \"{}\", but only {} is loaded automatically. Pass --config <path> to load another file.",
+                        config_file.parent().unwrap_or_else(|| Path::new("")).display(),
+                        CONFIG_NAME
+                    )
+                    .unwrap();
+                }
+            } else {
+                match Config::from_path(&config_file, None) {
+                    Ok(_) => message.push_str("[CONFIG FILE]: Well defined.\n"),
+                    Err(e) => writeln!(
+                        &mut message,
+                        "[CONFIG ERROR]: {}. \n By default, zellij loads default configuration",
+                        e
+                    )
+                    .unwrap(),
+                }
             }
         } else {
             message.push_str("[CONFIG FILE]: Not Found\n");
@@ -1104,5 +1140,20 @@ mod setup_test {
             );
         };
         assert_eq!(content, layout_kdl);
+    }
+
+    #[test]
+    fn detects_alternative_kdl_files_for_missing_default_config() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let config_file = temp_dir.path().join("config.kdl");
+
+        assert!(!Setup::has_other_kdl_files(&config_file));
+
+        std::fs::write(temp_dir.path().join("notes.txt"), "").unwrap();
+        std::fs::create_dir(temp_dir.path().join("directory.kdl")).unwrap();
+        assert!(!Setup::has_other_kdl_files(&config_file));
+
+        std::fs::write(temp_dir.path().join("myconf.kdl"), "").unwrap();
+        assert!(Setup::has_other_kdl_files(&config_file));
     }
 }
