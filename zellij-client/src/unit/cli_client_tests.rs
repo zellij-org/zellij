@@ -54,7 +54,9 @@ impl ClientOsApi for ScriptedOsApi {
     fn get_terminal_size(&self) -> Size {
         Size { rows: 24, cols: 80 }
     }
-    fn set_raw_mode(&mut self) {}
+    fn set_raw_mode(&mut self) -> io::Result<()> {
+        Ok(())
+    }
     fn unset_raw_mode(&self) -> Result<(), io::Error> {
         Ok(())
     }
