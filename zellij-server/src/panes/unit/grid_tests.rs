@@ -7765,6 +7765,36 @@ fn kitty_unicode_placeholders_letterbox_the_image_in_its_box() {
 }
 
 #[test]
+fn kitty_unicode_placeholders_past_a_shrunk_edge_are_not_painted() {
+    use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
+    // a full-screen app (alternate screen) with an image at column 30; the pane
+    // then narrows to 20 columns, as when a new pane is split off beside it.
+    // The alternate screen keeps the cells past the new edge, so the scan has
+    // to stop at the width or the image is painted over the neighbouring pane.
+    let (mut grid, _kitty_image_store) = new_kitty_grid(10, 40);
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut interceptor = KittyApcInterceptor::new();
+    feed_kitty_bytes(&mut grid, &mut vte_parser, &mut interceptor, b"\x1b[?1049h");
+    feed_kitty_bytes(
+        &mut grid,
+        &mut vte_parser,
+        &mut interceptor,
+        &kitty_apc(
+            "a=T,U=1,f=32,s=20,v=20,i=42,c=2,r=1,q=2",
+            &rgba_raster(20, 20),
+        ),
+    );
+    let row = format!(
+        "\x1b[1;31H\x1b[38;5;42m{p}\u{0305}{p}\x1b[0m",
+        p = PLACEHOLDER_CHAR
+    );
+    feed_kitty_bytes(&mut grid, &mut vte_parser, &mut interceptor, row.as_bytes());
+    assert_eq!(grid.placeholder_kitty_chunks(0, 0).len(), 1);
+    grid.change_size(10, 20);
+    assert!(grid.placeholder_kitty_chunks(0, 0).is_empty());
+}
+
+#[test]
 fn kitty_unicode_placeholders_are_blanked_for_the_host_terminal() {
     use crate::panes::kitty_graphics::PLACEHOLDER_CHAR;
     let (mut grid, _kitty_image_store) = new_kitty_grid(10, 20);

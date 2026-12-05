@@ -2403,6 +2403,15 @@ impl Grid {
             let mut left: Option<(Option<AnsiCode>, Option<AnsiCode>, PlaceholderCell)> = None;
             let mut x = 0;
             for character in row.columns.iter() {
+                // In the alternate screen a resize only records the new width
+                // (`resize_and_reflow`), so after a pane shrinks its rows still
+                // hold the cells that were past the new edge. Text is cropped
+                // to the viewport when rendered; placeholder cells must be as
+                // well, or their images are painted at the old columns, over
+                // whatever pane now sits there, on every frame.
+                if x + character.width() > self.width {
+                    break;
+                }
                 let foreground = character.styles.foreground;
                 let underline = character.styles.underline_color;
                 let decoded = match color_bits(foreground) {
