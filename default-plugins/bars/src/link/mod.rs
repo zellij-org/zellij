@@ -433,6 +433,34 @@ mod tests {
     }
 
     #[test]
+    fn non_ascii_dir_entry_survives_expansion() {
+        let entries = vec!["项目".to_owned(), "Café".to_owned()];
+        let regex = regex::Regex::new(&dir_entries_pattern(&entries).unwrap()).unwrap();
+        let env = BTreeMap::new();
+        for name in ["项目", "Café"] {
+            let text = format!("ls: {name} other");
+            let matched = regex.captures(&text).unwrap().get(1).unwrap().as_str();
+            assert_eq!(matched, name);
+            assert_eq!(expand_path(matched, &env), name);
+        }
+    }
+
+    #[test]
+    fn tilde_path_with_non_ascii_home_survives_expansion() {
+        let regex = regex::Regex::new(FILE_PATH_REGEX).unwrap();
+        let matched = regex
+            .captures("see ~/notes.md")
+            .unwrap()
+            .get(1)
+            .unwrap()
+            .as_str();
+        assert_eq!(matched, "~/notes.md");
+        let mut env = BTreeMap::new();
+        env.insert("HOME".into(), "/home/用户".into());
+        assert_eq!(expand_path(matched, &env), "/home/用户/notes.md");
+    }
+
+    #[test]
     fn regex_escape_special_chars() {
         assert_eq!(regex_escape("file.txt"), r"file\.txt");
         assert_eq!(regex_escape("a+b*c?"), r"a\+b\*c\?");
