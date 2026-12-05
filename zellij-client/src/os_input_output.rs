@@ -4,13 +4,13 @@ use zellij_utils::pane_size::Size;
 
 #[cfg(not(windows))]
 use crate::os_input_output_unix::{
-    connect_ipc, disable_mouse_support, enable_mouse_support, AsyncSignalListener,
-    BlockingSignalIterator,
+    connect_ipc, connect_ipc_for_new_server, disable_mouse_support, enable_mouse_support,
+    AsyncSignalListener, BlockingSignalIterator,
 };
 #[cfg(windows)]
 use crate::os_input_output_windows::{
-    connect_ipc, disable_mouse_support, enable_mouse_support, restore_console_mode,
-    AsyncSignalListener, BlockingSignalIterator,
+    connect_ipc, connect_ipc_for_new_server, disable_mouse_support, enable_mouse_support,
+    restore_console_mode, AsyncSignalListener, BlockingSignalIterator,
 };
 
 use std::io::prelude::*;
@@ -30,6 +30,7 @@ use zellij_utils::{
 
 const SIGWINCH_CB_THROTTLE_DURATION: time::Duration = time::Duration::from_millis(50);
 const RUNNING_SERVER_CONNECT_LIMIT: time::Duration = time::Duration::from_secs(2);
+pub(crate) const NEW_SERVER_CONNECT_LIMIT: time::Duration = time::Duration::from_secs(10);
 
 pub(crate) const ENABLE_MOUSE_SUPPORT: &str =
     "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1015h\u{1b}[?1006h";
@@ -184,6 +185,11 @@ pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
     /// Establish a connection with the server socket, waiting for the server to start listening.
     /// Fails only when the server refuses this client.
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()>;
+    /// Establish a connection with a newly spawned server, giving it a bounded amount of time to
+    /// create and listen on its socket.
+    fn connect_to_new_server(&self, path: &Path) -> std::io::Result<()> {
+        self.connect_to_server(path)
+    }
     fn connect_to_running_server(&self, path: &Path) -> std::io::Result<()> {
         self.connect_to_server(path)
     }
@@ -357,6 +363,12 @@ impl ClientOsApi for ClientOsInputOutput {
     }
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()> {
         let (sender, receiver) = connect_ipc(path, None)?;
+        *self.send_instructions_to_server.lock().unwrap() = Some(sender);
+        *self.receive_instructions_from_server.lock().unwrap() = Some(receiver);
+        Ok(())
+    }
+    fn connect_to_new_server(&self, path: &Path) -> std::io::Result<()> {
+        let (sender, receiver) = connect_ipc_for_new_server(path, NEW_SERVER_CONNECT_LIMIT)?;
         *self.send_instructions_to_server.lock().unwrap() = Some(sender);
         *self.receive_instructions_from_server.lock().unwrap() = Some(receiver);
         Ok(())

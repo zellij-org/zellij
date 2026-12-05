@@ -371,6 +371,16 @@ pub(crate) fn connect_error_message(error: io::Error) -> String {
     message
 }
 
+fn new_server_connect_error_message(session_name: &str, path: &Path, error: io::Error) -> String {
+    format!(
+        "Error: the server for session '{}' did not accept connections on '{}' within {} seconds: {}",
+        session_name,
+        path.display(),
+        os_input_output::NEW_SERVER_CONNECT_LIMIT.as_secs(),
+        error
+    )
+}
+
 // Session sockets are named by a fixed-length session id rather than the session name, so
 // only the socket directory's length can push the path past the limit.
 fn sock_dir_ipc_pipe_length_error(sock_dir: &Path) -> Option<String> {
@@ -1276,8 +1286,18 @@ pub fn start_client(
         }
     }
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
-        exit_after_startup_error(Some(terminal_teardown), connect_error_message(e));
+    let connect_result = if starts_server {
+        os_input.connect_to_new_server(&*ipc_pipe)
+    } else {
+        os_input.connect_to_running_server(&*ipc_pipe)
+    };
+    if let Err(e) = connect_result {
+        let message = if starts_server {
+            new_server_connect_error_message(&own_session_name, &ipc_pipe, e)
+        } else {
+            connect_error_message(e)
+        };
+        exit_after_startup_error(Some(terminal_teardown), message);
     }
     os_input.send_to_server(first_msg);
 
@@ -1792,6 +1812,7 @@ pub fn start_server_detached(
     config_options: Options,
     info: ClientInfo,
 ) {
+    let session_name = info.get_session_name().to_owned();
     envs::set_zellij("0".to_string());
     config.env.set_vars();
 
@@ -1897,8 +1918,11 @@ pub fn start_server_detached(
         },
     };
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
-        eprintln!("{}", connect_error_message(e));
+    if let Err(e) = os_input.connect_to_new_server(&*ipc_pipe) {
+        eprintln!(
+            "{}",
+            new_server_connect_error_message(&session_name, &ipc_pipe, e)
+        );
         std::process::exit(1);
     }
     os_input.send_to_server(first_msg);
