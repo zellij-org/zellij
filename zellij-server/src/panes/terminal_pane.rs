@@ -234,6 +234,7 @@ impl Pane for TerminalPane {
     }
     fn handle_pty_bytes(&mut self, bytes: VteBytes) {
         self.set_should_render(true);
+        self.grid.forget_cursor_pulled_back_by_reflow();
         let bytes = if std::mem::take(&mut self.held_escape) {
             let mut joined = Vec::with_capacity(bytes.len() + 1);
             joined.push(0x1b);
