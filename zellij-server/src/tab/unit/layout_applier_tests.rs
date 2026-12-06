@@ -7563,6 +7563,50 @@ fn test_split_rows_of_borderless_plugins_at_top_and_bottom_are_offset_out_of_vie
 }
 
 #[test]
+fn test_stacked_borderless_plugins_at_bottom_are_all_offset_out_of_viewport() {
+    let kdl_layout = r#"
+        layout {
+            pane size=1 borderless=true {
+                plugin location="zellij:status-bar"
+            }
+            pane split_direction="vertical" {
+                pane
+                pane
+            }
+            pane size=1 borderless=true {
+                plugin location="zellij:status-bar"
+            }
+            pane size=1 borderless=true {
+                plugin location="zellij:tab-bar"
+            }
+        }
+    "#;
+    let size = Size {
+        cols: 100,
+        rows: 30,
+    };
+    let viewport = viewport_after_applying_layout_with_plugins(
+        kdl_layout,
+        vec![(1, None), (2, None)],
+        vec![
+            ("zellij:status-bar", 100),
+            ("zellij:status-bar", 101),
+            ("zellij:tab-bar", 102),
+        ],
+        size,
+    );
+    assert_eq!(
+        viewport,
+        Viewport {
+            x: 0,
+            y: 1,
+            rows: 27,
+            cols: 100,
+        }
+    );
+}
+
+#[test]
 fn test_split_row_mixing_borderless_plugin_and_terminal_is_not_offset_out_of_viewport() {
     let kdl_layout = r#"
         layout {

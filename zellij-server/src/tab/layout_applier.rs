@@ -1189,24 +1189,33 @@ impl<'a> LayoutApplier<'a> {
         let ui_pane_geoms = tiled_panes.non_selectable_pane_geoms_inside_viewport();
         {
             let mut viewport = viewport.borrow_mut();
-            for geom in &ui_pane_geoms {
-                let row_strips = ui_pane_geoms.iter().map(|g| ((g.y, g.rows), (g.x, g.cols)));
-                if let Some(remaining_rows) = LayoutApplier::shrink_by_edge_strip(
-                    (viewport.y, viewport.rows),
-                    (viewport.x, viewport.cols),
-                    (geom.y, geom.rows),
-                    row_strips,
-                ) {
-                    (viewport.y, viewport.rows) = remaining_rows;
-                }
-                let col_strips = ui_pane_geoms.iter().map(|g| ((g.x, g.cols), (g.y, g.rows)));
-                if let Some(remaining_cols) = LayoutApplier::shrink_by_edge_strip(
-                    (viewport.x, viewport.cols),
-                    (viewport.y, viewport.rows),
-                    (geom.x, geom.cols),
-                    col_strips,
-                ) {
-                    (viewport.x, viewport.cols) = remaining_cols;
+            // A strip only touches the viewport edge once the strips outside it
+            // have been removed (eg. two stacked bars at the bottom), so repeat
+            // until no strip shrinks the viewport any further.
+            let mut changed = true;
+            while changed {
+                changed = false;
+                for geom in &ui_pane_geoms {
+                    let row_strips = ui_pane_geoms.iter().map(|g| ((g.y, g.rows), (g.x, g.cols)));
+                    if let Some(remaining_rows) = LayoutApplier::shrink_by_edge_strip(
+                        (viewport.y, viewport.rows),
+                        (viewport.x, viewport.cols),
+                        (geom.y, geom.rows),
+                        row_strips,
+                    ) {
+                        (viewport.y, viewport.rows) = remaining_rows;
+                        changed = true;
+                    }
+                    let col_strips = ui_pane_geoms.iter().map(|g| ((g.x, g.cols), (g.y, g.rows)));
+                    if let Some(remaining_cols) = LayoutApplier::shrink_by_edge_strip(
+                        (viewport.x, viewport.cols),
+                        (viewport.y, viewport.rows),
+                        (geom.x, geom.cols),
+                        col_strips,
+                    ) {
+                        (viewport.x, viewport.cols) = remaining_cols;
+                        changed = true;
+                    }
                 }
             }
         }
