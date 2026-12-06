@@ -10062,6 +10062,39 @@ fn shrinking_keeps_cursor_on_its_own_line_when_it_sits_past_the_content() {
     assert_eq!(grid.viewport.len(), 2);
 }
 
+#[test]
+fn a_cursor_pulled_back_by_a_resize_returns_to_its_column_when_the_pane_widens_again() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    grid.change_size(6, 31);
+    assert_eq!(cursor_position(&grid), Some((24, 1)));
+}
+
+#[test]
+fn a_cursor_pulled_back_by_a_resize_returns_to_its_column_when_its_line_wraps_again() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    // "kay" wraps onto the next row, and the cursor belongs one blank after it
+    grid.change_size(6, 20);
+    assert_eq!(rendered_row(&grid, 2), "kay");
+    assert_eq!(cursor_position(&grid), Some((4, 2)));
+}
+
+#[test]
+fn a_cursor_the_program_moved_after_a_resize_pulled_it_back_stays_where_the_program_put_it() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    feed(&mut grid, "\x1b[2;5H");
+    grid.change_size(6, 31);
+    assert_eq!(cursor_position(&grid), Some((4, 1)));
+}
+
 fn row_of(text: &str) -> super::super::Row {
     super::super::Row::from_columns(
         text.chars()
