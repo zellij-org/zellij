@@ -143,6 +143,25 @@ pub fn pane_session_from(
 fn session_name(names_by_id: &HashMap<String, String>, id: String) -> String {
     names_by_id.get(&id).cloned().unwrap_or(id)
 }
+/// A session's socket is named by its id: a user-chosen name for sessions from before ids
+/// existed, or a generated short hex id (see `generate_session_id`). A generated id whose name
+/// can't be resolved through the session index (typically because this command runs with a
+/// different `XDG_CACHE_HOME` than the server) is shown with a hint rather than passed off
+/// silently as a session name.
+fn looks_like_generated_session_id(name: &str) -> bool {
+    name.len() == crate::consts::SESSION_ID_LENGTH
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+}
+
+fn session_name_for_listing(name: &str) -> String {
+    if looks_like_generated_session_id(name) {
+        format!("{} (unresolved name; index mismatch?)", name)
+    } else {
+        name.to_owned()
+    }
+}
 
 pub fn get_sessions() -> Result<Vec<(String, Duration)>, io::ErrorKind> {
     match fs::read_dir(&*ZELLIJ_SOCK_DIR) {
@@ -382,12 +401,13 @@ pub fn print_sessions(
     sessions
         .iter()
         .for_each(|(session_name, timestamp, is_dead)| {
+            let session_name = session_name_for_listing(session_name);
             if short {
                 println!("{}", session_name);
                 return;
             }
             if no_formatting {
-                let suffix = if curr_session == *session_name {
+                let suffix = if curr_session == session_name {
                     format!("(current)")
                 } else if *is_dead {
                     format!("(EXITED - attach to resurrect)")
@@ -398,7 +418,7 @@ pub fn print_sessions(
                 println!("{} {} {}", session_name, timestamp, suffix);
             } else {
                 let formatted_session_name = format!("\u{1b}[32;1m{}\u{1b}[m", session_name);
-                let suffix = if curr_session == *session_name {
+                let suffix = if curr_session == session_name {
                     format!("(current)")
                 } else if *is_dead {
                     format!("(\u{1b}[31;1mEXITED\u{1b}[m - attach to resurrect)")
@@ -417,7 +437,8 @@ pub fn print_sessions(
 pub fn print_sessions_with_index(sessions: Vec<String>) {
     let curr_session = envs::get_session_name().unwrap_or_else(|_| "".into());
     for (i, session) in sessions.iter().enumerate() {
-        let suffix = if curr_session == *session {
+        let session = session_name_for_listing(session);
+        let suffix = if curr_session == session {
             " (current)"
         } else {
             ""
@@ -1108,6 +1129,35 @@ mod session_id_tests {
             resolve(Some(""), "work", &HashMap::new(), &["work"]),
             PaneSession::Unknown
         );
+    }
+
+    #[test]
+    fn a_generated_session_id_the_index_does_not_know_is_listed_with_a_hint() {
+        let id = generate_session_id();
+        let listed = session_name_for_listing(&id);
+        assert!(
+            listed.starts_with(&id),
+            "the id must still be shown: {}",
+            listed
+        );
+        assert!(
+            listed.contains("(unresolved name; index mismatch?)"),
+            "the raw id must not pass as a session name silently: {}",
+            listed
+        );
+    }
+
+    #[test]
+    fn a_session_name_is_listed_as_itself() {
+        for name in [
+            "work",
+            "my-session",
+            // a legacy session's id is its user-chosen name, not a generated hex id
+            "ABC123DEF456",
+            "deadbeef12",
+        ] {
+            assert_eq!(session_name_for_listing(name), name);
+        }
     }
 }
 
