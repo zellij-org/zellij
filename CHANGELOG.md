@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(terminal): long copies not reaching the clipboard (https://github.com/zellij-org/zellij/pull/6062)
 * fix(link): open clicked paths with non-ASCII names (https://github.com/zellij-org/zellij/pull/5593)
 * fix(link): detect file paths with parentheses (https://github.com/zellij-org/zellij/pull/6071)
+* fix(link): leave punctuation around file paths out of links (https://github.com/zellij-org/zellij/pull/6074)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)

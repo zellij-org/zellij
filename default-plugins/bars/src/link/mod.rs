@@ -4,27 +4,83 @@ use zellij_tile::prelude::*;
 
 macro_rules! path_char {
     () => {
-        r#"[A-Za-z0-9_./\-+@%,#=~!\$\{\}\[\]]"#
+        r#"[A-Za-z0-9_./\-+@%,#=~!\$\{\}]"#
     };
 }
 
-// A path character, or a balanced `(...)` group, as in Next.js and SvelteKit
-// route groups like `app/(protected)/page.tsx`. A lone `(` or `)` still ends
-// the path, so `(see ./src/main.rs)` doesn't take the closing `)` with it.
+// Parentheses and brackets only count as part of a path in balanced groups, as
+// in Next.js and SvelteKit routes: `app/(protected)`, `[id]`, `[[...slug]]`.
+// A lone one is punctuation around the path, as in `(see ./src/main.rs)`.
+macro_rules! path_group {
+    () => {
+        concat!(
+            r"\(",
+            path_char!(),
+            r"*\)|\[\[",
+            path_char!(),
+            r"*\]\]|\[",
+            path_char!(),
+            r"*\]"
+        )
+    };
+}
+
 macro_rules! path_unit {
     () => {
-        concat!("(?:", path_char!(), r"|\(", path_char!(), r"*\))")
+        concat!("(?:", path_char!(), "|", path_group!(), ")")
+    };
+}
+
+// What a path can end with: not `.`, `,` or `!`, which after a path are
+// sentence punctuation, as in `see src/main.rs.`
+macro_rules! path_end {
+    () => {
+        concat!(r#"(?:[A-Za-z0-9_\-+@%#=~$\{\}]|"#, path_group!(), ")")
+    };
+}
+
+// The rest of a path after a `/`. It can also end in `/` or a `..` component.
+macro_rules! path_tail {
+    () => {
+        concat!(
+            "(?:",
+            path_unit!(),
+            "*(?:",
+            path_end!(),
+            "|/)|(?:",
+            path_unit!(),
+            r"*/)?\.\.)"
+        )
+    };
+}
+
+// What can come right before a path: whitespace, or an opening quote, backtick,
+// parenthesis or bracket, as in `File "app/main.py"` or `[src/main.rs:3:5]`.
+macro_rules! before_path {
+    () => {
+        r#"(?:^|[\s"'`(\[])"#
+    };
+}
+
+// What can come right after a path: sentence punctuation and closing quotes,
+// backticks, parentheses or brackets, then `:`, whitespace or the end of the
+// line. Dotted code like `src.len()` therefore doesn't link `src`.
+macro_rules! after_path {
+    () => {
+        r#"[.,;!?"'`)\]]*(?::|\s|$)"#
     };
 }
 
 const FILE_PATH_REGEX: &str = concat!(
-    r#"(?:^|\s)((?:(?:\./|\.\./|/)"#,
-    path_unit!(),
-    "+|~/",
-    path_unit!(),
-    r#"+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/"#,
-    path_unit!(),
-    r#"+)(?::\d+(?::\d+)?)?)(?::|\s|$)"#,
+    before_path!(),
+    r#"((?:(?:\./|\.\./|/)"#,
+    path_tail!(),
+    "|~/",
+    path_tail!(),
+    r#"|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/"#,
+    path_tail!(),
+    r#")(?::\d+(?::\d+)?)?)"#,
+    after_path!(),
 );
 
 const CWD_CONTEXT_KEY: &str = "cwd";
@@ -227,7 +283,9 @@ impl Link {
 
 const MAX_DIR_ENTRIES: usize = 500;
 
-const PATH_UNIT: &str = path_unit!();
+const PATH_TAIL: &str = path_tail!();
+const BEFORE_PATH: &str = before_path!();
+const AFTER_PATH: &str = after_path!();
 
 fn link_highlight(pattern: String, context: BTreeMap<String, String>) -> RegexHighlight {
     RegexHighlight {
@@ -256,7 +314,7 @@ fn dir_entries_pattern(entries: &[String]) -> Option<String> {
         .collect::<Vec<_>>()
         .join("|");
     Some(format!(
-        "(?:^|\\s)((?:{alternatives})(?:/{PATH_UNIT}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
+        "{BEFORE_PATH}((?:{alternatives})(?:/(?:{PATH_TAIL})?)?(?::\\d+(?::\\d+)?)?){AFTER_PATH}"
     ))
 }
 
@@ -541,7 +599,7 @@ mod tests {
         assert_eq!(
             pattern,
             format!(
-                "(?:^|\\s)((?:Cargo\\.toml|a\\.rs|\\(x\\))(?:/{PATH_UNIT}+)?(?::\\d+(?::\\d+)?)?)(?::|\\s|$)"
+                "{BEFORE_PATH}((?:Cargo\\.toml|a\\.rs|\\(x\\))(?:/(?:{PATH_TAIL})?)?(?::\\d+(?::\\d+)?)?){AFTER_PATH}"
             )
         );
     }
@@ -587,14 +645,138 @@ mod tests {
     }
 
     #[test]
-    fn file_path_regex_leaves_out_unbalanced_parentheses() {
-        for text in [
-            "(see ./src/main.rs)",
-            "see ./src/main.rs) here",
-            "see ./src/(main.rs here",
+    fn a_lone_parenthesis_is_not_part_of_the_path() {
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "(see ./src/main.rs)"),
+            vec!["./src/main.rs"]
+        );
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "see ./src/main.rs) here"),
+            vec!["./src/main.rs"]
+        );
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "see ./src/(main.rs here"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn trailing_punctuation_is_not_part_of_the_path() {
+        let entries = ["Documents", "Cargo.toml", "src"].map(String::from);
+        let pattern = dir_entries_pattern(&entries).unwrap();
+        assert_eq!(
+            collect_matches(&pattern, "touch Documents/test, then Documents/test."),
+            vec!["Documents/test", "Documents/test"]
+        );
+        assert_eq!(
+            collect_matches(
+                &pattern,
+                "edit Cargo.toml, src/lib.rs; src/main.rs? src/a.rs! src/b.rs..."
+            ),
+            vec![
+                "Cargo.toml",
+                "src/lib.rs",
+                "src/main.rs",
+                "src/a.rs",
+                "src/b.rs"
+            ]
+        );
+        assert_eq!(
+            collect_matches(
+                FILE_PATH_REGEX,
+                "see ./foo.rs, ~/notes.md. $HOME/a.txt; /etc/hosts?"
+            ),
+            vec!["./foo.rs", "~/notes.md", "$HOME/a.txt", "/etc/hosts"]
+        );
+    }
+
+    #[test]
+    fn line_numbers_are_kept_before_trailing_punctuation() {
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "./src/main.rs:42, /tmp/foo.rs:10:5."),
+            vec!["./src/main.rs:42", "/tmp/foo.rs:10:5"]
+        );
+    }
+
+    #[test]
+    fn punctuation_inside_a_name_stays() {
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "./a,b.txt, ./v1.2/x.tar.gz."),
+            vec!["./a,b.txt", "./v1.2/x.tar.gz"]
+        );
+        // A name in the current folder that really ends in punctuation.
+        let entries = ["note.", "note", "item,"].map(String::from);
+        let pattern = dir_entries_pattern(&entries).unwrap();
+        assert_eq!(
+            collect_matches(&pattern, "note. item, note,"),
+            vec!["note.", "item,", "note"]
+        );
+    }
+
+    #[test]
+    fn dotted_code_is_not_a_path() {
+        let entries = ["src", "Documents"].map(String::from);
+        let pattern = dir_entries_pattern(&entries).unwrap();
+        assert_eq!(
+            collect_matches(&pattern, "src.len() and Documents.iter()"),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn dot_components_and_trailing_slashes_stay() {
+        assert_eq!(
+            collect_matches(FILE_PATH_REGEX, "../.. /tmp/. ./.."),
+            vec!["../..", "/tmp/", "./.."]
+        );
+        let pattern = dir_entries_pattern(&["Documents".to_owned()]).unwrap();
+        assert_eq!(
+            collect_matches(&pattern, "Documents/.. Documents/ Documents/."),
+            vec!["Documents/..", "Documents/", "Documents/"]
+        );
+    }
+
+    #[test]
+    fn paths_wrapped_in_quotes_backticks_or_brackets() {
+        for (text, path) in [
+            (
+                r#"  File "/usr/lib/python3.12/runpy.py", line 198"#,
+                "/usr/lib/python3.12/runpy.py",
+            ),
+            (
+                "    at Object.<anonymous> (/home/u/app.js:3:9)",
+                "/home/u/app.js:3:9",
+            ),
+            ("error: couldn't read './foo.rs': no such file", "./foo.rs"),
+            ("Updated `./README.md`.", "./README.md"),
         ] {
-            assert_eq!(collect_matches(FILE_PATH_REGEX, text), Vec::<String>::new());
+            assert_eq!(collect_matches(FILE_PATH_REGEX, text), vec![path]);
         }
+        let entries = ["src", "app", "Makefile"].map(String::from);
+        let pattern = dir_entries_pattern(&entries).unwrap();
+        for (text, path) in [
+            ("[src/main.rs:3:5] x = 5", "src/main.rs:3:5"),
+            ("make: *** [Makefile:12: all] Error 1", "Makefile:12"),
+            (r#"  File "app/main.py", line 3"#, "app/main.py"),
+        ] {
+            assert_eq!(collect_matches(&pattern, text), vec![path]);
+        }
+    }
+
+    #[test]
+    fn a_path_can_end_in_a_group_before_punctuation() {
+        let pattern = dir_entries_pattern(&["app".to_owned()]).unwrap();
+        assert_eq!(
+            collect_matches(&pattern, "app/(protected). app/[id], [app/[id]]"),
+            vec!["app/(protected)", "app/[id]", "app/[id]"]
+        );
+        assert_eq!(
+            collect_matches(
+                FILE_PATH_REGEX,
+                "./app/[[...slug]]/page.tsx, ./app/[...slug]."
+            ),
+            vec!["./app/[[...slug]]/page.tsx", "./app/[...slug]"]
+        );
     }
 
     #[test]
