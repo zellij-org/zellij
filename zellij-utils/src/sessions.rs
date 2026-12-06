@@ -163,6 +163,13 @@ fn session_name_for_listing(name: &str) -> String {
     }
 }
 
+/// The name to print for a listed session, and whether it is the one this command runs inside
+/// ($ZELLIJ_SESSION_NAME). The current-session marker is decided on the raw listed name, so
+/// that it still lands when the printed name carries the "unresolved name" hint.
+fn listed_session(curr_session: &str, raw_name: &str) -> (String, bool) {
+    (session_name_for_listing(raw_name), curr_session == raw_name)
+}
+
 pub fn get_sessions() -> Result<Vec<(String, Duration)>, io::ErrorKind> {
     match fs::read_dir(&*ZELLIJ_SOCK_DIR) {
         Ok(files) => {
@@ -401,13 +408,13 @@ pub fn print_sessions(
     sessions
         .iter()
         .for_each(|(session_name, timestamp, is_dead)| {
-            let session_name = session_name_for_listing(session_name);
+            let (session_name, is_current) = listed_session(&curr_session, session_name);
             if short {
                 println!("{}", session_name);
                 return;
             }
             if no_formatting {
-                let suffix = if curr_session == session_name {
+                let suffix = if is_current {
                     format!("(current)")
                 } else if *is_dead {
                     format!("(EXITED - attach to resurrect)")
@@ -418,7 +425,7 @@ pub fn print_sessions(
                 println!("{} {} {}", session_name, timestamp, suffix);
             } else {
                 let formatted_session_name = format!("\u{1b}[32;1m{}\u{1b}[m", session_name);
-                let suffix = if curr_session == session_name {
+                let suffix = if is_current {
                     format!("(current)")
                 } else if *is_dead {
                     format!("(\u{1b}[31;1mEXITED\u{1b}[m - attach to resurrect)")
@@ -437,12 +444,8 @@ pub fn print_sessions(
 pub fn print_sessions_with_index(sessions: Vec<String>) {
     let curr_session = envs::get_session_name().unwrap_or_else(|_| "".into());
     for (i, session) in sessions.iter().enumerate() {
-        let session = session_name_for_listing(session);
-        let suffix = if curr_session == session {
-            " (current)"
-        } else {
-            ""
-        };
+        let (session, is_current) = listed_session(&curr_session, session);
+        let suffix = if is_current { " (current)" } else { "" };
         println!("{}: {}{}", i, session, suffix);
     }
 }
@@ -1158,6 +1161,28 @@ mod session_id_tests {
         ] {
             assert_eq!(session_name_for_listing(name), name);
         }
+    }
+
+    #[test]
+    fn the_current_session_marker_survives_the_unresolved_name_hint() {
+        // "deadbeefcafe" looks like a generated session id, so it is listed with the hint;
+        // the (current) marker must still be decided on the raw listed name.
+        let (listed, is_current) = listed_session("deadbeefcafe", "deadbeefcafe");
+        assert!(listed.contains("(unresolved name; index mismatch?)"));
+        assert!(
+            is_current,
+            "the marker must be decided on the raw name, not the annotated one"
+        );
+    }
+
+    #[test]
+    fn a_session_other_than_the_current_one_is_not_marked() {
+        let (listed, is_current) = listed_session("work", "deadbeefcafe");
+        assert!(listed.contains("(unresolved name; index mismatch?)"));
+        assert!(!is_current);
+        let (listed, is_current) = listed_session("work", "play");
+        assert_eq!(listed, "play");
+        assert!(!is_current);
     }
 }
 
