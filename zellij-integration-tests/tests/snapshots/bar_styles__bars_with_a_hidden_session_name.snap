@@ -1,0 +1,18 @@
+---
+source: zellij-integration-tests/tests/bar_styles.rs
+expression: first_and_last_rows(&grid_snapshot)
+---
+ 0 │ Zellij  Tab #1  +                                                                                                                                          │
+   │aaaaaaaabbbbbbbbbcddddefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 1 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT            Alt +  <n> New Pane  <f> Floating  │
+   │aaaaaaagdddhdddddddedddhdddddddedddhddddddedddhdddddddddedddhdddddddedddhdddddddddedddhddddddddddedddhdddddddeaaaaaaaaaaaiiiiiidddhdddddddddddedddhdddddddddddef│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+c: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+d: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+e: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+f: bg=rgb(11,11,11)
+g: fg=rgb(11,11,11) bg=rgb(11,11,11)
+h: fg=rgb(79,26,34) bg=rgb(152,152,152) bold
+i: fg=rgb(255,145,70) bg=rgb(11,11,11) bold

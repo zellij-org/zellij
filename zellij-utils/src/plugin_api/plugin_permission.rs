@@ -37,6 +37,7 @@ impl TryFrom<ProtobufPermissionType> for PermissionType {
             ProtobufPermissionType::ManageRemoteConnections => {
                 Ok(PermissionType::ManageRemoteConnections)
             },
+            ProtobufPermissionType::ReadDiagnostics => Ok(PermissionType::ReadDiagnostics),
         }
     }
 }
@@ -75,6 +76,7 @@ impl TryFrom<PermissionType> for ProtobufPermissionType {
             PermissionType::ManageRemoteConnections => {
                 Ok(ProtobufPermissionType::ManageRemoteConnections)
             },
+            PermissionType::ReadDiagnostics => Ok(ProtobufPermissionType::ReadDiagnostics),
         }
     }
 }

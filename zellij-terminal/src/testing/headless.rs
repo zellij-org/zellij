@@ -417,7 +417,7 @@ impl Headless {
         unsafe { self.renderer.gl().get_error() == glow::INVALID_OPERATION }
     }
 
-    fn forget_uploads(&mut self) {
+    pub(crate) fn forget_uploads(&mut self) {
         self.renderer.forget_uploads();
         self.read_back = None;
     }

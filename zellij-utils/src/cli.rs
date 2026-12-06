@@ -28,6 +28,20 @@ const CLI_STYLES: Styles = Styles::styled()
     .valid(ansi(AnsiColor::Green))
     .invalid(ansi(AnsiColor::Yellow));
 
+fn parse_diagnostics_section(name: &str) -> Result<crate::diagnostics::DiagnosticsSection, String> {
+    use crate::diagnostics::DiagnosticsSection;
+    DiagnosticsSection::from_name(name).ok_or_else(|| {
+        let known: Vec<String> = DiagnosticsSection::ALL
+            .iter()
+            .map(|section| section.name())
+            .collect();
+        format!(
+            "unknown section '{name}', expected one of: {}",
+            known.join(", ")
+        )
+    })
+}
+
 fn validate_session(name: &str) -> Result<String, String> {
     // Socket paths are named by a fixed-length session id, not the session name,
     // so the name no longer contributes to the socket-path length limit. The
@@ -2138,6 +2152,32 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         popup_outside_click: Option<crate::data::OutsideClick>,
     },
     ListClients,
+    /// Report the session's diagnostics: panes and scrollback, memory,
+    /// plugins, queues, clients and plugin errors
+    ///
+    /// Returns: A text summary, or the full report as JSON, to stdout. The
+    /// text is the compact one: columns are two or more spaces apart, and `-`
+    /// marks an empty cell. JSON has exact numbers; attach it to bug reports.
+    /// Plugins' arguments, paths, URLs and error details are left out while
+    /// the session's `redact_diagnostics` is on, as it is by default,
+    /// whichever client asks: the text says when they aren't, and the JSON
+    /// report's `redacted` field says which. Plugins' own file names and
+    /// aliases remain: check them before sharing a report publicly.
+    DumpDiagnostics {
+        /// Only these sections, comma-separated: panes, memory, plugins,
+        /// queues, clients, plugin_errors. All of them by default. Ask only
+        /// for what you need to keep the output short
+        #[clap(
+            long,
+            value_delimiter = ',',
+            value_parser = parse_diagnostics_section
+        )]
+        sections: Vec<crate::diagnostics::DiagnosticsSection>,
+
+        /// Output the full report as JSON
+        #[clap(short, long, value_parser)]
+        json: bool,
+    },
     /// List all panes in the current session
     ///
     /// Returns: Formatted list of panes (table or JSON) to stdout
@@ -2446,6 +2486,67 @@ mod tests {
         match cli.command {
             Some(Command::Subscribe(s)) => s,
             other => panic!("Expected Subscribe, got {:?}", other),
+        }
+    }
+
+    fn parse_dump_diagnostics(args: &[&str]) -> Result<CliAction, clap::Error> {
+        let mut full_args = vec!["action", "dump-diagnostics"];
+        full_args.extend(args);
+        match try_parse(&full_args)?.command {
+            Some(Command::Action(action)) => Ok(*action),
+            other => panic!("Expected an action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn dump_diagnostics_takes_section_names() {
+        use crate::diagnostics::DiagnosticsSection;
+        match parse_dump_diagnostics(&["--sections", "Panes,clients", "--json"]).unwrap() {
+            CliAction::DumpDiagnostics { sections, json } => {
+                assert_eq!(
+                    sections,
+                    vec![DiagnosticsSection::Panes, DiagnosticsSection::Clients]
+                );
+                assert!(json);
+            },
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+        match parse_dump_diagnostics(&[]).unwrap() {
+            CliAction::DumpDiagnostics { sections, json } => {
+                assert!(sections.is_empty(), "all sections by default");
+                assert!(!json);
+            },
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+        let error = parse_dump_diagnostics(&["--sections", "threads"])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("expected one of: panes, memory"), "{error}");
+        match parse_dump_diagnostics(&["--sections", "plugin_errors,plugin-errors"]).unwrap() {
+            CliAction::DumpDiagnostics { sections, .. } => assert_eq!(
+                sections,
+                vec![DiagnosticsSection::PluginErrors; 2],
+                "snake_case, as in JSON, or with dashes"
+            ),
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn dump_diagnostics_help_names_every_section() {
+        use crate::diagnostics::DiagnosticsSection;
+        use clap::CommandFactory;
+        let help = on_large_stack(|| {
+            let mut command = CliArgs::command();
+            command
+                .find_subcommand_mut("action")
+                .and_then(|action| action.find_subcommand_mut("dump-diagnostics"))
+                .expect("zellij action dump-diagnostics")
+                .render_long_help()
+                .to_string()
+        });
+        for section in DiagnosticsSection::ALL {
+            assert!(help.contains(&section.name()), "{section:?} in {help}");
         }
     }
 

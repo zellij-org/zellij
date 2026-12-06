@@ -454,6 +454,28 @@ fn create_new_tab_with_cell_size(
 }
 
 #[test]
+fn diagnostics_list_a_suppressed_pane_under_its_own_id() {
+    use zellij_utils::data::PaneId as ReportPaneId;
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    // The scrollback editor, pane 5, replaces pane 1, which the tab keeps
+    // aside under the editor's id.
+    tab.replace_active_pane_with_editor_pane(PaneId::Terminal(5), 1)
+        .unwrap();
+    let ids: Vec<ReportPaneId> = crate::diagnostics::collect_panes(std::iter::once(&tab))
+        .iter()
+        .map(|pane| pane.pane_id)
+        .collect();
+    assert_eq!(
+        ids,
+        vec![ReportPaneId::Terminal(1), ReportPaneId::Terminal(5)]
+    );
+}
+
+#[test]
 fn write_to_suppressed_pane() {
     let size = Size {
         cols: 121,
