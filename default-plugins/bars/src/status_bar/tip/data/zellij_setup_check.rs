@@ -1,19 +1,15 @@
+use crate::painting::{PaintStyle, Painted, PaintedLine};
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
 
+use crate::painting::Ink;
 use crate::status_bar::LinePart;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::palette_match;
 
 macro_rules! strings {
-    ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+    ($PaintedLine:expr) => {{
+        let strings: &[Painted] = $PaintedLine;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = PaintedLine(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),
@@ -23,42 +19,42 @@ macro_rules! strings {
     }};
 }
 
-pub fn zellij_setup_check_full(help: &ModeInfo) -> LinePart {
-    let orange_color = palette_match!(help.style.colors.text_unselected.emphasis_0);
+pub fn zellij_setup_check_full(_help: &ModeInfo) -> LinePart {
+    let orange_color = Ink::Emphasis(0);
 
     strings!(&[
-        Style::new().paint(" Tip: "),
-        Style::new().paint("Having issues with Zellij? Try running "),
-        Style::new()
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().paint("Having issues with Zellij? Try running "),
+        PaintStyle::new()
             .fg(orange_color)
             .bold()
             .paint("zellij setup --check"),
     ])
 }
 
-pub fn zellij_setup_check_medium(help: &ModeInfo) -> LinePart {
-    let orange_color = palette_match!(help.style.colors.text_unselected.emphasis_0);
+pub fn zellij_setup_check_medium(_help: &ModeInfo) -> LinePart {
+    let orange_color = Ink::Emphasis(0);
 
     strings!(&[
-        Style::new().paint(" Tip: "),
-        Style::new().paint("Run "),
-        Style::new()
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().paint("Run "),
+        PaintStyle::new()
             .fg(orange_color)
             .bold()
             .paint("zellij setup --check"),
-        Style::new().paint(" to find issues"),
+        PaintStyle::new().paint(" to find issues"),
     ])
 }
 
-pub fn zellij_setup_check_short(help: &ModeInfo) -> LinePart {
-    let orange_color = palette_match!(help.style.colors.text_unselected.emphasis_0);
+pub fn zellij_setup_check_short(_help: &ModeInfo) -> LinePart {
+    let orange_color = Ink::Emphasis(0);
 
     strings!(&[
-        Style::new().paint(" Run "),
-        Style::new()
+        PaintStyle::new().paint(" Run "),
+        PaintStyle::new()
             .fg(orange_color)
             .bold()
             .paint("zellij setup --check"),
-        Style::new().paint(" to find issues"),
+        PaintStyle::new().paint(" to find issues"),
     ])
 }

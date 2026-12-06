@@ -1211,6 +1211,39 @@ impl From<Metadata> for FileMetadata {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TextAttribute {
+    DimKeepColor,
+    DefaultColor,
+    SeparatorColor,
+    Select,
+    Player(usize),
+}
+
+impl TextAttribute {
+    pub fn encode(&self) -> String {
+        match self {
+            TextAttribute::DimKeepColor => "dc".to_owned(),
+            TextAttribute::DefaultColor => "df".to_owned(),
+            TextAttribute::SeparatorColor => "sc".to_owned(),
+            TextAttribute::Select => "sl".to_owned(),
+            TextAttribute::Player(player) => format!("p{}", player),
+        }
+    }
+    pub fn decode(encoded: &str) -> Option<TextAttribute> {
+        match encoded {
+            "dc" => Some(TextAttribute::DimKeepColor),
+            "df" => Some(TextAttribute::DefaultColor),
+            "sc" => Some(TextAttribute::SeparatorColor),
+            "sl" => Some(TextAttribute::Select),
+            _ => encoded
+                .strip_prefix('p')
+                .and_then(|player| player.parse::<usize>().ok())
+                .map(TextAttribute::Player),
+        }
+    }
+}
+
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StyledText {
     pub text: String,
@@ -1378,6 +1411,10 @@ pub enum Event {
         source_size: Option<crate::pane_size::Size>,
         release_key: String,
     },
+    /// The answer to `request_diagnostics`, sent only to the plugin that asked.
+    Diagnostics(crate::diagnostics::DiagnosticsReport),
+    /// A batch of the plugin API trace. Subscribing turns the trace on.
+    PluginApiTrace(crate::diagnostics::ApiTraceBatch),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -1883,6 +1920,7 @@ pub enum Permission {
     WriteToClipboard,
     ReadSessionEnvironmentVariables,
     ManageRemoteConnections,
+    ReadDiagnostics,
 }
 
 impl PermissionType {
@@ -1919,6 +1957,10 @@ impl PermissionType {
             },
             PermissionType::ManageRemoteConnections => {
                 "Manage remote servers and the machines connected to this one".to_owned()
+            },
+            PermissionType::ReadDiagnostics => {
+                "Read diagnostics about this session: performance, memory, other plugins' activity and errors, in full while redact_diagnostics is off"
+                    .to_owned()
             },
         }
     }
@@ -5496,6 +5538,7 @@ pub enum PluginCommand {
     RegisterSettingsEntry(String),
     UnregisterSettingsEntry,
     RemoteConnections(crate::remote::RemoteCommand),
+    RequestDiagnostics(crate::diagnostics::DiagnosticsRequest),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -5620,6 +5663,7 @@ setting_keys! {
     ShowStartupTips => (TopLevel, "show_startup_tips", true, Flag),
     ShowReleaseNotes => (TopLevel, "show_release_notes", true, Flag),
     ShowSetupScreen => (TopLevel, "show_setup_screen", true, Flag),
+    RedactDiagnostics => (TopLevel, "redact_diagnostics", false, Flag),
     AdvancedMouseActions => (TopLevel, "advanced_mouse_actions", false, Flag),
     MouseScrollResize => (TopLevel, "mouse_scroll_resize", false, Flag),
     ScrollModeSync => (TopLevel, "scroll_mode_sync", false, Flag),

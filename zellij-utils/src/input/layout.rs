@@ -1013,6 +1013,17 @@ impl TiledPaneLayout {
             pane_count
         }
     }
+    /// The panes `counts` keeps, judging each by what it runs.
+    pub fn pane_count_where(&self, counts: &dyn Fn(Option<&Run>) -> bool) -> usize {
+        if self.children.is_empty() {
+            usize::from(counts(self.run.as_ref()))
+        } else {
+            self.children
+                .iter()
+                .map(|child| child.pane_count_where(counts))
+                .sum()
+        }
+    }
     pub fn position_panes_in_space(
         &self,
         space: &PaneGeom,
@@ -1919,6 +1930,28 @@ impl Layout {
             for _ in floating_panes {
                 pane_count += 1;
             }
+        }
+        pane_count
+    }
+    /// Like `pane_count`, for the panes `counts` keeps, judging each by what
+    /// it runs.
+    pub fn pane_count_where(&self, counts: &dyn Fn(Option<&Run>) -> bool) -> usize {
+        let mut pane_count = 0;
+        let tabs = self
+            .template
+            .iter()
+            .map(|(tiled, floating)| (tiled, floating))
+            .chain(
+                self.tabs
+                    .iter()
+                    .map(|(_, tiled, floating)| (tiled, floating)),
+            );
+        for (tiled_pane_layout, floating_panes) in tabs {
+            pane_count += tiled_pane_layout.pane_count_where(counts);
+            pane_count += floating_panes
+                .iter()
+                .filter(|floating| counts(floating.run.as_ref()))
+                .count();
         }
         pane_count
     }

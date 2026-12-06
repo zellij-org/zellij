@@ -12,6 +12,7 @@ import "key.proto";
 import "pane_frame_style.proto";
 import "style.proto";
 import "prompt.proto";
+import "diagnostics.proto";
 
 package api.plugin_command;
 
@@ -274,6 +275,7 @@ enum CommandName {
   RegisterSettingsEntry = 284;
   UnregisterSettingsEntry = 285;
   RemoteConnections = 286;
+  RequestDiagnostics = 287;
 }
 
 message PluginCommand {
@@ -486,6 +488,7 @@ message PluginCommand {
     BarNamesPayload hide_bars_payload = 225;
     string register_settings_entry_payload = 226;
     string remote_connections_payload = 227;
+    api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
   }
 }
 

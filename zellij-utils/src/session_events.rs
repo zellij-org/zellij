@@ -80,7 +80,7 @@ pub fn input_mode_name(mode: InputMode) -> String {
     format!("{:?}", mode).to_lowercase()
 }
 
-mod pane_id_string {
+pub(crate) mod pane_id_string {
     use super::*;
 
     pub fn serialize<S: Serializer>(pane_id: &PaneId, serializer: S) -> Result<S::Ok, S::Error> {
