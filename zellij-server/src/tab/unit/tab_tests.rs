@@ -21700,3 +21700,302 @@ pub fn making_a_pane_tiled_by_pane_id_hides_floating_panes_and_focuses_it() {
     assert!(!tab.are_floating_panes_visible());
     assert_eq!(tab.get_active_pane_id(client_id), Some(new_pane_id));
 }
+
+fn create_new_tab_with_floating_and_swap_layouts(
+    size: Size,
+    layout: TiledPaneLayout,
+    floating_panes_layout: Vec<zellij_utils::input::layout::FloatingPaneLayout>,
+    swap_layouts: (
+        Vec<zellij_utils::input::layout::SwapTiledLayout>,
+        Vec<zellij_utils::input::layout::SwapFloatingLayout>,
+    ),
+) -> Tab {
+    let index = 0;
+    let position = 0;
+    let name = String::new();
+    let os_api = Box::new(FakeInputOutput {});
+    let senders = ThreadSenders::default().silently_fail_on_send();
+    let max_panes = None;
+    let mode_info = ModeInfo::default();
+    let style = Style::default();
+    let draw_pane_frames = PaneFrameStyle::Full;
+    let auto_layout = true;
+    let client_id = 1;
+    let session_is_mirrored = true;
+    let mut connected_clients = HashMap::new();
+    let character_cell_info = Rc::new(RefCell::new(None));
+    let stacked_resize = Rc::new(RefCell::new(true));
+    connected_clients.insert(client_id, false);
+    let connected_clients = Rc::new(RefCell::new(connected_clients));
+    let terminal_emulator_colors = Rc::new(RefCell::new(Palette::default()));
+    let copy_options = CopyOptions::default();
+    let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
+    let terminal_emulator_color_codes = Rc::new(RefCell::new(HashMap::new()));
+    let current_pane_group = Rc::new(RefCell::new(PaneGroups::new(ThreadSenders::default())));
+    let currently_marking_pane_group = Rc::new(RefCell::new(HashMap::new()));
+    let debug = false;
+    let arrow_fonts = true;
+    let styled_underlines = true;
+    let osc8_hyperlinks = true;
+    let explicitly_disable_kitty_keyboard_protocol = false;
+    let advanced_mouse_actions = true;
+    let mouse_scroll_resize = true;
+    let web_sharing = WebSharing::Off;
+    let web_server_ip = IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1));
+    let web_server_port = 8080;
+    let mut tab = Tab::new(
+        index,
+        position,
+        name,
+        size,
+        character_cell_info,
+        stacked_resize,
+        Rc::new(RefCell::new(false)),
+        StackListOrientation::default(),
+        sixel_image_store,
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        os_api,
+        senders,
+        max_panes,
+        style,
+        mode_info,
+        draw_pane_frames,
+        auto_layout,
+        connected_clients,
+        Rc::new(RefCell::new(HashMap::new())),
+        session_is_mirrored,
+        Some(client_id),
+        copy_options,
+        terminal_emulator_colors,
+        terminal_emulator_color_codes,
+        swap_layouts,
+        PathBuf::from("my_default_shell"),
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+        None,
+        false,
+        web_sharing,
+        current_pane_group,
+        currently_marking_pane_group,
+        advanced_mouse_actions,
+        mouse_scroll_resize,
+        true,
+        true,
+        false,
+        false,
+        web_server_ip,
+        web_server_port,
+    );
+    let tiled_count = layout.extract_run_instructions().len();
+    let new_terminal_ids = (1..=tiled_count).map(|i| (i as u32, None)).collect();
+    let floating_start = tiled_count + 1;
+    let new_floating_terminal_ids = (0..floating_panes_layout.len())
+        .map(|i| ((floating_start + i) as u32, None))
+        .collect();
+    tab.apply_layout(
+        layout,
+        floating_panes_layout,
+        new_terminal_ids,
+        new_floating_terminal_ids,
+        HashMap::new(),
+        client_id,
+        None,
+    )
+    .unwrap();
+    tab
+}
+
+#[test]
+pub fn new_floating_pane_does_not_inherit_closed_restored_popup_name() {
+    use zellij_utils::input::layout::{FloatingPaneLayout, PercentOrFixed};
+
+    let size = Size {
+        cols: 121,
+        rows: 30,
+    };
+    let client_id = 1;
+    let restored_popup = FloatingPaneLayout {
+        name: Some("Example popup".to_string()),
+        x: Some(PercentOrFixed::Fixed(10)),
+        y: Some(PercentOrFixed::Fixed(4)),
+        width: Some(PercentOrFixed::Fixed(40)),
+        height: Some(PercentOrFixed::Fixed(10)),
+        ..Default::default()
+    };
+    let mut tab = create_new_tab_with_floating_and_swap_layouts(
+        size,
+        TiledPaneLayout::default(),
+        vec![restored_popup],
+        (vec![], vec![]),
+    );
+
+    let restored_pane_id = PaneId::Terminal(2);
+    assert_eq!(
+        tab.get_pane_with_id(restored_pane_id)
+            .unwrap()
+            .current_title(),
+        "Example popup"
+    );
+
+    tab.close_pane(restored_pane_id, false, None);
+
+    let new_pane_id = PaneId::Terminal(3);
+    tab.new_pane(
+        new_pane_id,
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Floating(None),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+
+    let new_pane = tab.get_pane_with_id(new_pane_id).unwrap();
+    let geom = new_pane.position_and_size();
+    assert_eq!(geom.x, 10);
+    assert_eq!(geom.y, 4);
+    assert_eq!(geom.cols.as_usize(), 40);
+    assert_eq!(geom.rows.as_usize(), 10);
+    assert_ne!(new_pane.current_title(), "Example popup");
+    assert_eq!(new_pane.current_title(), "Pane #2");
+}
+
+#[test]
+pub fn new_named_floating_pane_keeps_its_title_after_closing_restored_popup() {
+    use zellij_utils::input::layout::{FloatingPaneLayout, PercentOrFixed};
+
+    let size = Size {
+        cols: 121,
+        rows: 30,
+    };
+    let client_id = 1;
+    let restored_popup = FloatingPaneLayout {
+        name: Some("Example popup".to_string()),
+        x: Some(PercentOrFixed::Fixed(10)),
+        y: Some(PercentOrFixed::Fixed(4)),
+        width: Some(PercentOrFixed::Fixed(40)),
+        height: Some(PercentOrFixed::Fixed(10)),
+        ..Default::default()
+    };
+    let mut tab = create_new_tab_with_floating_and_swap_layouts(
+        size,
+        TiledPaneLayout::default(),
+        vec![restored_popup],
+        (vec![], vec![]),
+    );
+
+    tab.close_pane(PaneId::Terminal(2), false, None);
+
+    let new_pane_id = PaneId::Terminal(3);
+    tab.new_pane(
+        new_pane_id,
+        Some("Fresh pane".to_string()),
+        None,
+        false,
+        true,
+        NewPanePlacement::Floating(None),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+
+    let new_pane = tab.get_pane_with_id(new_pane_id).unwrap();
+    let geom = new_pane.position_and_size();
+    assert_eq!(geom.x, 10);
+    assert_eq!(geom.y, 4);
+    assert_eq!(geom.cols.as_usize(), 40);
+    assert_eq!(geom.rows.as_usize(), 10);
+    assert_eq!(new_pane.current_title(), "Fresh pane");
+}
+
+#[test]
+pub fn explicit_swap_floating_layout_still_applies_pane_name() {
+    use std::collections::BTreeMap;
+    use zellij_utils::input::layout::{FloatingPaneLayout, LayoutConstraint, PercentOrFixed};
+
+    let size = Size {
+        cols: 121,
+        rows: 30,
+    };
+    let mut swap_map = BTreeMap::new();
+    swap_map.insert(
+        LayoutConstraint::ExactPanes(1),
+        vec![FloatingPaneLayout {
+            name: Some("Explicit Swap Name".to_string()),
+            x: Some(PercentOrFixed::Fixed(15)),
+            y: Some(PercentOrFixed::Fixed(3)),
+            width: Some(PercentOrFixed::Fixed(50)),
+            height: Some(PercentOrFixed::Fixed(12)),
+            ..Default::default()
+        }],
+    );
+    let swap_floating_layouts = vec![(swap_map, Some("named-swap".to_string()))];
+    let mut tab = create_new_tab_with_floating_and_swap_layouts(
+        size,
+        TiledPaneLayout::default(),
+        vec![FloatingPaneLayout::default()],
+        (vec![], swap_floating_layouts),
+    );
+
+    assert!(tab.apply_floating_swap_layout("named-swap").unwrap());
+    let pane = tab.get_pane_with_id(PaneId::Terminal(2)).unwrap();
+    assert_eq!(pane.current_title(), "Explicit Swap Name");
+    assert_eq!(pane.position_and_size().x, 15);
+    assert_eq!(pane.position_and_size().y, 3);
+}
+
+#[test]
+pub fn tiled_base_swap_layout_does_not_inherit_closed_named_pane_title() {
+    let size = Size {
+        cols: 121,
+        rows: 30,
+    };
+    let client_id = 1;
+    let named_tiled_pane = TiledPaneLayout {
+        name: Some("Example tiled".to_string()),
+        ..Default::default()
+    };
+    let tiled_layout = TiledPaneLayout {
+        children_split_direction: SplitDirection::Vertical,
+        children: vec![TiledPaneLayout::default(), named_tiled_pane],
+        ..Default::default()
+    };
+
+    let mut tab =
+        create_new_tab_with_floating_and_swap_layouts(size, tiled_layout, vec![], (vec![], vec![]));
+
+    let restored_named_pane = PaneId::Terminal(2);
+    assert_eq!(
+        tab.get_pane_with_id(restored_named_pane)
+            .unwrap()
+            .current_title(),
+        "Example tiled"
+    );
+
+    tab.close_pane(restored_named_pane, false, None);
+
+    let new_pane_id = PaneId::Terminal(3);
+    tab.new_pane(
+        new_pane_id,
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::NoPreference {
+            borderless: None,
+            border_style: None,
+        },
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+
+    assert!(tab.apply_tiled_swap_layout("BASE").unwrap());
+    let new_pane = tab.get_pane_with_id(new_pane_id).unwrap();
+    assert_ne!(new_pane.current_title(), "Example tiled");
+}
