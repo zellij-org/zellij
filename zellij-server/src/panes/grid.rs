@@ -968,6 +968,16 @@ struct KittyRowSnapshot {
     split_rows: u64,
 }
 
+/// A cursor that a reflow had to pull back onto the last cell of its line, because the cell
+/// it was on would have been on a row the line no longer has (see `resize_and_reflow`).
+#[derive(Clone, Copy, Debug)]
+struct CursorPulledBackByReflow {
+    /// where the reflow put the cursor in its canonical line
+    index_in_line: usize,
+    /// where the cursor was in its canonical line before the reflow
+    original_index_in_line: usize,
+}
+
 #[derive(Clone)]
 pub struct Grid {
     pub(crate) lines_above: VecDeque<Row>,
@@ -996,6 +1006,9 @@ pub struct Grid {
     pub changed_colors: Option<[Option<AnsiCode>; 256]>,
     pub should_render: bool,
     pub change_counter: u64,
+    // kept until the program writes to the pane, so that the next reflow can put the cursor
+    // back where it was instead of where the previous reflow had to pull it
+    cursor_pulled_back_by_reflow: Option<CursorPulledBackByReflow>,
     pub lock_renders: bool,
     render_lock_opened_at: Option<std::time::Instant>,
     pub cursor_key_mode: bool, // DECCKM - when set, cursor keys should send ANSI direction codes (eg. "OD") instead of the arrow keys (eg. "[D")
@@ -1393,6 +1406,7 @@ impl Grid {
             height: rows,
             should_render: true,
             change_counter: 0,
+            cursor_pulled_back_by_reflow: None,
             cursor_key_mode: false,
             bracketed_paste_mode: false,
             erasure_mode: false,
@@ -1888,6 +1902,11 @@ impl Grid {
     pub fn note_change(&mut self) {
         self.change_counter = self.change_counter.wrapping_add(1);
     }
+    /// The program is writing to the pane and may move the cursor itself, so where a reflow
+    /// pulled it back from no longer tells us where the program thinks it is.
+    pub fn forget_cursor_pulled_back_by_reflow(&mut self) {
+        self.cursor_pulled_back_by_reflow = None;
+    }
     pub fn will_render_all_lines(&self) -> bool {
         self.output_buffer.renders_all_lines()
     }
@@ -1913,7 +1932,17 @@ impl Grid {
         let cursors = if force_rewrap || new_columns != self.width {
             self.horizontal_tabstops = create_horizontal_tabstops(new_columns);
             let mut cursor_canonical_line_index = self.cursor_canonical_line_index();
-            let cursor_index_in_canonical_line = self.cursor_index_in_canonical_line();
+            let cursor_index_in_canonical_line = {
+                let index_in_line = self.cursor_index_in_canonical_line();
+                // if the previous reflow pulled the cursor back and it hasn't moved since, we
+                // start from where it was before that, or it would stay pulled back for good
+                match self.cursor_pulled_back_by_reflow.take() {
+                    Some(pulled_back) if pulled_back.index_in_line == index_in_line => {
+                        pulled_back.original_index_in_line
+                    },
+                    _ => index_in_line,
+                }
+            };
             let saved_cursor_index_in_canonical_line = self.saved_cursor_index_in_canonical_line();
             let mut saved_cursor_canonical_line_index = self
                 .saved_cursor_position
@@ -2017,6 +2046,11 @@ impl Grid {
                     .saturating_sub((cursor_line_last_y - cursor_line_first_y) * new_columns);
                 new_cursor_y = cursor_line_last_y;
                 new_cursor_x = offset_in_last_row.min(new_columns.saturating_sub(1));
+                self.cursor_pulled_back_by_reflow = Some(CursorPulledBackByReflow {
+                    index_in_line: (cursor_line_last_y - cursor_line_first_y) * new_columns
+                        + new_cursor_x,
+                    original_index_in_line: cursor_index_in_canonical_line,
+                });
             }
             let saved_cursor_x_coordinates = match (
                 saved_cursor_index_in_canonical_line.as_ref(),
