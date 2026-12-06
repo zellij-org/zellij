@@ -316,7 +316,9 @@ mod tests {
         fn get_terminal_size(&self) -> Size {
             Size::default()
         }
-        fn set_raw_mode(&mut self) {}
+        fn set_raw_mode(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
         fn unset_raw_mode(&self) -> Result<(), std::io::Error> {
             Ok(())
         }
