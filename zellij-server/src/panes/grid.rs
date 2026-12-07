@@ -6349,7 +6349,9 @@ impl Handler for Grid {
                     }
                 }
             }
-        } else if c == 'r' {
+        } else if c == 'r' && intermediates.is_empty() {
+            // DECSTBM. With intermediates this is something else, e.g. XTRESTORE (CSI ? Pm r)
+            // or DECCARA (CSI ... $ r), which we don't support and fall through to the end.
             if params.value_count() > 1 {
                 let top = (next_param_or(1) as usize).saturating_sub(1);
                 let bottom = params_iter
@@ -6463,7 +6465,8 @@ impl Handler for Grid {
                 let count = next_param_or(1);
                 self.rotate_scroll_region_down(count);
             }
-        } else if c == 's' {
+        } else if c == 's' && intermediates.is_empty() {
+            // SCOSC. XTSAVE (CSI ? Pm s) must not touch the saved cursor.
             self.save_cursor_position();
         } else if c == 'u' && intermediates == &[b'>'] {
             // Zellij only supports the first "progressive enhancement" layer of the kitty keyboard
