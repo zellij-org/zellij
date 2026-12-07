@@ -6296,6 +6296,62 @@ fn row_without_scroll_has_no_bg_color() {
     );
 }
 
+// XTSAVE (CSI ? Pm s) and XTRESTORE (CSI ? Pm r) save and restore DEC private modes. Zellij
+// doesn't support them, so they must be ignored rather than run as SCOSC and DECSTBM (#6082).
+
+#[test]
+fn xtrestore_does_not_set_scroll_region_or_move_cursor() {
+    let content = b"one\r\ntwo\r\nthree\r\n\x1b[?1000;1006rAFTER";
+    let grid = create_grid_with_size_and_raw(10, 40, content);
+
+    assert_eq!(grid.scroll_region, (0, 9));
+    let vp = viewport_texts(&grid);
+    assert_eq!(vp[0], "one");
+    assert_eq!(vp[3], "AFTER");
+}
+
+#[test]
+fn xtrestore_keeps_pane_scrolling() {
+    let mut content = b"\x1b[?1000;1006r".to_vec();
+    for i in 1..=30 {
+        content.extend_from_slice(format!("line {}\r\n", i).as_bytes());
+    }
+    content.extend_from_slice(b"last");
+    let grid = create_grid_with_size_and_raw(10, 40, &content);
+
+    let vp = viewport_texts(&grid);
+    assert_eq!(vp[0], "line 22");
+    assert_eq!(vp[8], "line 30");
+    assert_eq!(vp[9], "last");
+    assert_eq!(scrollback_texts(&grid).len(), 21);
+}
+
+#[test]
+fn xtrestore_with_one_param_keeps_the_scroll_region() {
+    let grid = create_grid_with_size_and_raw(10, 40, b"\x1b[2;5r\x1b[?1000r");
+
+    assert_eq!(grid.scroll_region, (1, 4));
+}
+
+#[test]
+fn xtsave_does_not_overwrite_the_saved_cursor() {
+    // DECSC at row 3 col 5, XTSAVE somewhere else, then DECRC and a mark
+    let content = b"\x1b[3;5H\x1b7\x1b[10;20H\x1b[?1000s\x1b[1;1H\x1b8X";
+    let grid = create_grid_with_size_and_raw(10, 40, content);
+
+    assert_eq!(viewport_texts(&grid)[2], "    X");
+    assert_eq!((grid.cursor.x, grid.cursor.y), (5, 2));
+}
+
+#[test]
+fn csi_r_with_other_intermediates_is_not_decstbm() {
+    // DECCARA: CSI Pt;Pl;Pb;Pr;Ps $ r
+    let grid = create_grid_with_size_and_raw(10, 40, b"abc\x1b[1;1;5;5;1$r");
+
+    assert_eq!(grid.scroll_region, (0, 9));
+    assert_eq!((grid.cursor.x, grid.cursor.y), (3, 0));
+}
+
 fn new_grid_for_forwarding_test() -> Grid {
     Grid::new(
         10,
