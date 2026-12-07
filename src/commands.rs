@@ -1016,10 +1016,10 @@ pub(crate) fn start_client(opts: CliArgs) {
                     }
                     match config_options.attach_to_session {
                         Some(true) => {
-                            let client = match session_resolution::attach_by_name(
-                                Some(session_name.clone()),
+                            let client = match session_resolution::resolve_configured_session(
+                                session_name,
                                 config_options.clone(),
-                                true,
+                                new_session_cwd.clone(),
                             ) {
                                 Ok(client) => client,
                                 Err(failure) => failure.report_and_exit(),
