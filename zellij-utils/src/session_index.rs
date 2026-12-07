@@ -689,9 +689,8 @@ impl SessionIndex {
         let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut deleted = 0;
         {
-            let mut statement = transaction.prepare(
-                "DELETE FROM sessions WHERE id = ?1 OR (id IS NULL AND name = ?1)",
-            )?;
+            let mut statement = transaction
+                .prepare("DELETE FROM sessions WHERE id = ?1 OR (id IS NULL AND name = ?1)")?;
             for id in ids {
                 deleted += statement.execute(params![id])?;
             }
