@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(link): leave punctuation around file paths out of links (https://github.com/zellij-org/zellij/pull/6074)
 * fix: keep the last row of panes visible when bars are stacked on one edge (https://github.com/zellij-org/zellij/pull/6077)
 * fix: keep the cursor from getting stuck on a line's last character after a resize (https://github.com/zellij-org/zellij/pull/6080)
+* fix: ignore XTSAVE (`CSI ? Pm s`) and XTRESTORE (`CSI ? Pm r`) instead of misinterpreting them (https://github.com/zellij-org/zellij/pull/6083)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
