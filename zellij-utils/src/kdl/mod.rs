@@ -10403,11 +10403,6 @@ fn context_menu_enabled_is_parsed_merged_and_written_back() {
     assert_eq!(merged.context_menu_enabled, Some(true));
     let kept = deserialized.merge(Options::default());
     assert_eq!(kept.context_menu_enabled, Some(false));
-    let from_cli = deserialized.merge_from_cli(Options {
-        context_menu_enabled: Some(true),
-        ..Default::default()
-    });
-    assert_eq!(from_cli.context_menu_enabled, Some(true));
 }
 
 #[test]

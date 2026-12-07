@@ -116,12 +116,6 @@ impl CliArgs {
         }
         false
     }
-    pub fn options(&self) -> Option<Options> {
-        if let Some(Command::Options(options)) = &self.command {
-            return Some(options.clone());
-        }
-        None
-    }
     /// The clap command, named after the running distribution rather than after Zellij
     pub fn command_for_distribution() -> clap::Command {
         use clap::CommandFactory;

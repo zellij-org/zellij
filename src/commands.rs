@@ -5,7 +5,7 @@ use std::{path::PathBuf, process, time::Duration};
 #[cfg(feature = "web_server_capability")]
 use isahc::{config::RedirectPolicy, prelude::*, HttpClient, Request};
 
-use zellij_client::session_resolution::{self, Resolved};
+use zellij_client::session_resolution::{self, AttachTarget, Resolved};
 use zellij_client::{
     os_input_output::get_client_os_input, start_client as start_client_impl, ClientInfo,
 };
@@ -929,9 +929,11 @@ pub(crate) fn start_client(opts: CliArgs) {
                     mut client,
                     config_options,
                 } = match session_resolution::resolve_attach(
-                    &args,
+                    AttachTarget {
+                        create: args.create || should_create_detached,
+                        ..AttachTarget::from(&args)
+                    },
                     config_options,
-                    should_create_detached,
                     new_session_cwd.clone(),
                 ) {
                     Ok(resolved) => resolved,
