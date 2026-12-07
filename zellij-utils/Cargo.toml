@@ -20,7 +20,7 @@ colorsys = { version = "0.6.5", default-features = false, features = ["std"] }
 crossbeam = { version = "0.8.1", default-features = false, features = ["alloc", "std"] }
 directories = { version = "6.0", default-features = false }
 include_dir = { version = "0.7.3", default-features = false }
-kdl = { version = "4.5.0", default-features = false, features = ["span"] }
+kdl = { workspace = true }
 lazy_static = { workspace = true }
 log = { workspace = true }
 miette = { workspace = true }
@@ -55,7 +55,7 @@ curl-sys = { version = "0.4", default-features = false, features = ["force-syste
 humantime = { workspace = true }
 suggest = { workspace = true }
 names = { workspace = true }
-rusqlite = { version = "0.30", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }
 notify = { workspace = true }
 rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
 rustls-pki-types = "1"

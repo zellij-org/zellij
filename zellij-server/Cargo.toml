@@ -18,7 +18,7 @@ bytes = { version = "1.6.0", default-features = false, features = ["std"] }
 chrono = { workspace = true }
 crossbeam = { version = "0.8", default-features = false, features = ["crossbeam-channel", "std"] }
 flate2 = { version = "1.1.9", default-features = false, features = ["rust_backend"] }
-highway = { version = "=1.2.0", default-features = false, features = ["std"] }
+highway = { version = "1.3", default-features = false, features = ["std"] }
 interprocess = { workspace = true }
 isahc = { workspace = true }
 kasuari = { version = "0.4.12", default-features = false }
@@ -26,7 +26,7 @@ kdl = { workspace = true }
 lazy_static = { workspace = true }
 log = { workspace = true }
 notify-debouncer-full = { workspace = true }
-png = { version = "0.17.16", default-features = false }
+png = { workspace = true }
 prost = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }

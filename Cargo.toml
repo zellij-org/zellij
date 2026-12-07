@@ -98,7 +98,7 @@ glutin-winit = { version = "0.5", default-features = false, features = ["egl", "
 humantime = { version = "2.1.0", default-features = false }
 interprocess = { version = "2.2", default-features = false, features = ["tokio"] }
 isahc = { version = "1.7.2", default-features = false, features = ["http2", "text-decoding"] }
-kdl = { version = "4.5.0", default-features = false, features = ["span"] }
+kdl = { version = "4.7", default-features = false, features = ["span"] }
 khronos-egl = { version = "6.0", default-features = false, features = ["1_5", "dynamic"] }
 lazy_static = { version = "1.4.0", default-features = false }
 libc = { version = "0.2", default-features = false, features = ["std"] }
@@ -109,13 +109,13 @@ nix = { version = "0.30", default-features = false }
 notify-debouncer-full = { version = "0.5", default-features = false }
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 num_cpus = { version = "1.16", default-features = false }
-png = { version = "0.17", default-features = false }
-prost = { version = "0.12.6", default-features = false, features = ["std", "prost-derive"] }
+png = { version = "0.18", default-features = false }
+prost = { version = "0.14", default-features = false, features = ["std", "derive"] }
 rand = { version = "0.10.2", default-features = false, features = ["std", "std_rng", "thread_rng"] }
 regex = { version = "1.5.5", default-features = false, features = ["perf", "std", "unicode-perl"] }
 serde = { version = "1.0", default-features = false, features = ["derive", "std"] }
 serde_json = { version = "1.0", default-features = false, features = ["std"] }
-signal-hook = { version = "0.3", default-features = false, features = ["iterator"] }
+signal-hook = { version = "0.4.4", default-features = false, features = ["iterator"] }
 strip-ansi-escapes = { version = "0.2.1", default-features = false }
 strum = { version = "0.28.0", default-features = false, features = ["std"] }
 strum_macros = { version = "0.28.0", default-features = false }
