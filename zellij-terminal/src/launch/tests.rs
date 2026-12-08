@@ -15,6 +15,7 @@ use zellij_client::ClientInfo;
 use zellij_utils::app_control::OpenWindowRequest;
 use zellij_utils::cli::AttachArgs;
 use zellij_utils::cli::CliArgs;
+use zellij_utils::cli::SessionCommand;
 use zellij_utils::cli::TerminalArgs;
 use zellij_utils::data::ConnectToSession;
 use zellij_utils::data::LayoutInfo;
@@ -391,6 +392,29 @@ fn the_request_handed_to_the_app_keeps_the_window_flags() {
     assert_eq!(request.layout, None);
 }
 
+#[test]
+fn the_request_handed_to_the_app_carries_a_relative_preset_as_an_absolute_path() {
+    let mut args = TerminalArgs {
+        working_directory: Some(PathBuf::from("/somewhere/else")),
+        ..windowed()
+    };
+    args.attach.options = Some(Box::new(SessionCommand::Options(SessionOptions {
+        keybinds_preset: Some("./vim.kdl".to_owned()),
+        ..SessionOptions::default()
+    })));
+    let request = window_request(&args);
+    assert_eq!(
+        request.options.and_then(|options| options.keybinds_preset),
+        Some(
+            std::env::current_dir()
+                .unwrap()
+                .join("./vim.kdl")
+                .display()
+                .to_string()
+        )
+    );
+}
+
 fn with_attach(attach: zellij_utils::cli::AttachArgs) -> TerminalArgs {
     TerminalArgs {
         attach,
@@ -683,40 +707,6 @@ fn a_window_request_with_session_options_resolves_with_them() {
     );
 }
 
-#[test]
-fn a_frame_style_in_the_request_wins_over_pane_frames_off_in_the_config() {
-    use zellij_utils::input::options::PaneFrameStyle;
-    let config_file = SessionOptions {
-        pane_frames: Some(false),
-        ..SessionOptions::default()
-    };
-    let mut dialer = dialer();
-    dialer.config_options = config_file.clone();
-    // As on the server, which merges the client's options over the config file.
-    let on_the_server = |request: &OpenWindowRequest| {
-        PaneFrameStyle::from_options(&config_file.merge(dialer.options_for(request)))
-    };
-    for style in [
-        PaneFrameStyle::Full,
-        PaneFrameStyle::Titles,
-        PaneFrameStyle::None,
-    ] {
-        let request = OpenWindowRequest {
-            options: Some(SessionOptions {
-                pane_frame_style: Some(style),
-                ..SessionOptions::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(on_the_server(&request), style);
-    }
-    assert_eq!(
-        on_the_server(&OpenWindowRequest::default()),
-        PaneFrameStyle::None,
-        "without a style in the request, the config's choice stands"
-    );
-}
-
 fn capabilities() -> session::connection::Capabilities {
     session::connection::Capabilities {
         local_media: false,
@@ -840,4 +830,35 @@ fn an_unknown_session_name_is_refused_with_the_clients_own_words() {
         refusal.text,
         "No session with the name 'zellij-terminal-no-such-session' found!"
     );
+}
+
+#[test]
+fn the_window_requests_booleans_replace_the_apps_own() {
+    let dialer = Dialer {
+        config_options: SessionOptions {
+            mouse_mode: Some(true),
+            pane_frames: Some(true),
+            ..SessionOptions::default()
+        },
+        ..dialer()
+    };
+    let request = OpenWindowRequest {
+        options: Some(SessionOptions {
+            mouse_mode: Some(true),
+            pane_frames: Some(false),
+            ..SessionOptions::default()
+        }),
+        ..OpenWindowRequest::default()
+    };
+    let options = dialer.options_for(&request);
+    assert_eq!(options.mouse_mode, Some(true));
+    assert_eq!(options.pane_frames, Some(false));
+
+    let request = OpenWindowRequest {
+        options: Some(SessionOptions::default()),
+        ..OpenWindowRequest::default()
+    };
+    let options = dialer.options_for(&request);
+    assert_eq!(options.mouse_mode, Some(true));
+    assert_eq!(options.pane_frames, Some(true));
 }

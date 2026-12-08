@@ -28,7 +28,7 @@ use anyhow::{anyhow, bail, Result};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use zellij_client::session_resolution::{self};
+use zellij_client::session_resolution::{self, AttachTarget};
 use zellij_client::ClientInfo;
 use zellij_utils::app_control::{AppReply, AppRequest, OpenWindowRequest};
 use zellij_utils::cli::{AttachArgs, CliArgs, TerminalArgs};
@@ -36,7 +36,6 @@ use zellij_utils::data::ConnectToSession;
 use zellij_utils::input::actions::initial_panes_from_cli;
 use zellij_utils::input::config::Config;
 use zellij_utils::input::options::Options as SessionOptions;
-use zellij_utils::input::options::PaneFrameStyle;
 use zellij_utils::sessions::generate_unique_session_name;
 use zellij_utils::setup::Setup;
 
@@ -329,15 +328,7 @@ impl Dialer {
     pub(crate) fn options_for(&self, request: &OpenWindowRequest) -> SessionOptions {
         let config_options = self.current_options();
         match &request.options {
-            Some(options) => {
-                let mut merged = config_options.merge_from_cli(options.clone());
-                // `pane_frames false` in the config would hide the requested style, also on
-                // the server, which merges the config file again.
-                if let (Some(style), None) = (options.pane_frame_style, options.pane_frames) {
-                    merged.pane_frames = Some(style != PaneFrameStyle::None);
-                }
-                merged
-            },
+            Some(options) => config_options.merge(options.clone()),
             None => config_options,
         }
     }
@@ -378,14 +369,14 @@ impl Dialer {
                 )
             },
             Some(name) => {
-                let attach = AttachArgs {
+                let target = AttachTarget {
                     session_name: Some(name.clone()),
                     create: request.create,
                     force_run_commands: request.force_run_commands,
-                    ..AttachArgs::default()
+                    ..AttachTarget::default()
                 };
                 let mut resolved =
-                    session_resolution::resolve_attach(&attach, options.clone(), false, None)
+                    session_resolution::resolve_attach(target, options.clone(), None)
                         .map_err(|failure| anyhow!("{}", failure.text()))?;
                 if let Some(initial_panes) = initial_panes {
                     resolved.client.set_initial_panes(initial_panes);
