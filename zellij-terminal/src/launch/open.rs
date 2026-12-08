@@ -5,11 +5,12 @@ use crate::launch::refuse;
 use crate::launch::starting_folder;
 use crate::launch::Refusal;
 use anyhow::Result;
-use zellij_client::session_resolution;
+use zellij_client::session_resolution::{self, AttachTarget};
 use zellij_client::ClientInfo;
 use zellij_utils::app_control::OpenWindowRequest;
 use zellij_utils::cli::{CliArgs, Command, SessionCommand, TerminalArgs};
 use zellij_utils::input::config::Config;
+use zellij_utils::input::keybind_presets::command_line_preset_relative_to;
 use zellij_utils::input::options::Options as SessionOptions;
 use zellij_utils::setup::Setup;
 
@@ -73,12 +74,11 @@ fn with_the_index_resolved(
     if args.attach.index.is_none() || args.attach.remote_url().is_some() {
         return Ok(args);
     }
-    let resolved =
-        match session_resolution::resolve_attach(&args.attach, config_options.clone(), false, None)
-        {
-            Ok(resolved) => resolved,
-            Err(failure) => return Err(refuse(Refusal::from(failure), &args, None)),
-        };
+    let target = AttachTarget::from(&args.attach);
+    let resolved = match session_resolution::resolve_attach(target, config_options.clone(), None) {
+        Ok(resolved) => resolved,
+        Err(failure) => return Err(refuse(Refusal::from(failure), &args, None)),
+    };
     args.attach.session_name = Some(resolved.client.get_session_name().to_owned());
     args.attach.create = matches!(resolved.client, ClientInfo::New(..));
     args.attach.index = None;
@@ -146,7 +146,15 @@ pub(crate) fn window_request(args: &TerminalArgs) -> OpenWindowRequest {
             .attach
             .options
             .as_deref()
-            .map(|SessionCommand::Options(options)| options.clone()),
+            .map(|SessionCommand::Options(options)| {
+                let mut options = options.clone();
+                // The app resolves a relative preset against its config dir, so resolve it here,
+                // against the folder it was typed in (not `--working-directory`).
+                if let Ok(cwd) = std::env::current_dir() {
+                    command_line_preset_relative_to(&mut options, &cwd);
+                }
+                options
+            }),
         token: args.attach.token.clone(),
         remember: args.attach.remember,
         forget: args.attach.forget,

@@ -4,7 +4,7 @@ use crate::{remote, session};
 use anyhow::{anyhow, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use zellij_client::session_resolution::{self, ResolutionFailure};
+use zellij_client::session_resolution::{self, AttachTarget, ResolutionFailure};
 use zellij_client::{first_message, ClientInfo};
 use zellij_utils::cli::{AttachArgs, CliArgs, TerminalArgs};
 use zellij_utils::data::ConnectToSession;
@@ -77,9 +77,8 @@ pub(crate) fn resolve(
         ClientInfo::New(name, None, chosen_folder, initial_panes)
     } else {
         let mut resolved = session_resolution::resolve_attach(
-            attach,
+            AttachTarget::from(attach),
             config_options.clone(),
-            false,
             chosen_folder.clone(),
         )?;
         if let Some(initial_panes) = initial_panes {
@@ -165,13 +164,13 @@ pub(crate) fn switch_target(
         None => generate_unique_session_name()
             .ok_or_else(|| anyhow!("Failed to generate a unique session name, giving up"))?,
     };
-    let args = AttachArgs {
+    let target = AttachTarget {
         session_name: Some(name),
         create: true,
-        ..AttachArgs::default()
+        ..AttachTarget::default()
     };
     let mut resolved =
-        session_resolution::resolve_attach(&args, config_options.clone(), false, to.cwd.clone())
+        session_resolution::resolve_attach(target, config_options.clone(), to.cwd.clone())
             .map_err(|failure| anyhow!("{}", failure.text()))?;
     if let Some(layout) = &to.layout {
         resolved.client.set_layout_info(layout.clone());
