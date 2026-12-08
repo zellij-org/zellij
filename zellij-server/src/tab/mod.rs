@@ -2662,9 +2662,11 @@ impl Tab {
     /// collapsed bar would go on holding its row out of the viewport. Offset it again once
     /// they are gone, the same as `resize_whole_tab` does.
     fn restore_collapsed_panes_after_relayout(&mut self, collapsed_panes: CoveredPanes) {
-        if self.tiled_panes.restore_collapsed_panes(collapsed_panes) {
-            let display_area = *self.display_area.borrow();
-            self.tiled_panes.resize(display_area);
+        let display_area = *self.display_area.borrow();
+        if self
+            .tiled_panes
+            .restore_collapsed_panes(collapsed_panes, display_area)
+        {
             LayoutApplier::offset_viewport(
                 self.viewport.clone(),
                 self.display_area.clone(),
@@ -6493,13 +6495,9 @@ impl Tab {
             self.swap_layouts.set_is_tiled_damaged();
             let _ = self.relayout_tiled_panes(false);
         }
-        if self
-            .tiled_panes
-            .restore_collapsed_panes(collapsed_panes_to_restore)
-        {
-            // solve once more, now without them, so their neighbors take the space back
-            self.tiled_panes.resize(new_screen_size);
-        }
+        // this solves once more, now without them, so their neighbors take the space back
+        self.tiled_panes
+            .restore_collapsed_panes(collapsed_panes_to_restore, new_screen_size);
         self.set_should_clear_display_before_rendering();
         LayoutApplier::offset_viewport(
             self.viewport.clone(),
