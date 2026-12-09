@@ -1,5 +1,5 @@
 use swash::text::Codepoint;
-use unicode_bidi::{bidi_class, BidiClass, BidiInfo};
+use unicode_bidi::{bidi_class, BidiClass, ParagraphBidiInfo};
 use zellij_utils::structured_render::GeometryRecord;
 
 use crate::emulation::screen_buffer::Occupancy;
@@ -95,42 +95,53 @@ impl RowBidi {
             col = unit_end;
         }
 
-        let bidi = BidiInfo::new(&self.text, None);
-        let Some(para) = bidi.paragraphs.first() else {
-            return;
-        };
-        let (levels, runs) = bidi.visual_runs(para, 0..self.text.len());
-
+        let is_separator = |ch| bidi_class(ch) == BidiClass::B;
         let mut visual = content_start;
-        for run in runs {
-            let is_rtl = levels[run.start].is_rtl();
-            let first = self
-                .units
-                .partition_point(|&(byte_offset, _, _)| byte_offset < run.start);
-            let last = self
-                .units
-                .partition_point(|&(byte_offset, _, _)| byte_offset < run.end);
+        let mut paragraph_start = 0;
+        for paragraph in self.text.split_inclusive(is_separator) {
+            let text = paragraph.trim_end_matches(is_separator);
+            if !text.is_empty() {
+                let bidi = ParagraphBidiInfo::new(text, None);
+                let (levels, runs) = bidi.visual_runs(0..text.len());
+                for run in runs {
+                    let is_rtl = levels[run.start].is_rtl();
+                    let first = self.units.partition_point(|&(byte_offset, _, _)| {
+                        byte_offset < paragraph_start + run.start
+                    });
+                    let last = self.units.partition_point(|&(byte_offset, _, _)| {
+                        byte_offset < paragraph_start + run.end
+                    });
 
-            let slice = &self.units[first..last];
-            if is_rtl {
-                for &(_, unit_start, unit_end) in slice.iter().rev() {
-                    for logical in unit_start..unit_end {
-                        self.visual_to_logical[visual] = logical;
-                        self.logical_to_visual[logical] = visual;
-                        self.rtl[visual] = true;
-                        visual += 1;
-                    }
-                }
-            } else {
-                for &(_, unit_start, unit_end) in slice {
-                    for logical in unit_start..unit_end {
-                        self.visual_to_logical[visual] = logical;
-                        self.logical_to_visual[logical] = visual;
-                        self.rtl[visual] = false;
-                        visual += 1;
+                    let slice = &self.units[first..last];
+                    if is_rtl {
+                        for &(_, unit_start, unit_end) in slice.iter().rev() {
+                            for logical in unit_start..unit_end {
+                                self.visual_to_logical[visual] = logical;
+                                self.logical_to_visual[logical] = visual;
+                                self.rtl[visual] = true;
+                                visual += 1;
+                            }
+                        }
+                    } else {
+                        for &(_, unit_start, unit_end) in slice {
+                            for logical in unit_start..unit_end {
+                                self.visual_to_logical[visual] = logical;
+                                self.logical_to_visual[logical] = visual;
+                                self.rtl[visual] = false;
+                                visual += 1;
+                            }
+                        }
                     }
                 }
             }
+            if text.len() < paragraph.len() {
+                // Leave the separator in place so shaping cannot join across it.
+                let separator = self
+                    .units
+                    .partition_point(|&(offset, _, _)| offset < paragraph_start + text.len());
+                visual = self.units[separator].2;
+            }
+            paragraph_start += paragraph.len();
         }
     }
 
@@ -325,6 +336,16 @@ mod tests {
         bidi.compute(&cells, &GeometryRecord::default(), 0);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "ملاع (رابتخا) ابحرم");
+    }
+
+    #[test]
+    fn paragraph_separator_keeps_rtl_paragraphs_in_sequence() {
+        let cells = row_from("سلام\u{2029}مرحبا");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+
+        assert_eq!(visual_string(&cells, &bidi), "مالس\u{2029}ابحرم");
+        assert_eq!(bidi.visual_col(4), 4);
     }
 
     #[test]
