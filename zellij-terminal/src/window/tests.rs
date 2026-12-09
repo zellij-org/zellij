@@ -2247,6 +2247,31 @@ fn the_pointer_becomes_a_hand_over_a_link_and_a_beam_beside_it() {
 }
 
 #[test]
+fn a_link_moves_under_the_pointer_when_an_rtl_frame_arrives() {
+    links::launch::forget_opened();
+    let mut harness = Harness::new(5, true, "");
+    let size = harness.app.state.size();
+    let uri = "https://example.com";
+    let frame = crate::testing::painter::Painter::frame(size.rows, size.cols, |painter| {
+        painter.text(0, 0, "مرحبا ");
+        painter.links(&[(1, uri)]);
+        painter.linked(0, 6, "link", 1);
+    });
+    harness.app.on_cursor_moved(PhysicalPosition::new(4.0, 4.0));
+    harness.app.on_frame(&frame);
+
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+    left_click(&mut harness);
+    assert_eq!(opened_urls(), vec![uri.to_owned()]);
+
+    let old_x = f64::from(harness.app.metrics.width) * 6.0 + 4.0;
+    harness
+        .app
+        .on_cursor_moved(PhysicalPosition::new(old_x, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+}
+
+#[test]
 fn a_link_this_client_will_not_open_never_shows_the_hand() {
     let mut harness = Harness::new(1, true, "");
     with_a_link_under_the_pointer(&mut harness, "javascript:alert(1)");

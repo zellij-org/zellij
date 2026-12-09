@@ -7,6 +7,7 @@ use crate::input::momentum::{self, Touch};
 use crate::input::mouse::{self};
 use crate::platform::Platform;
 use crate::render::retained::{self};
+use crate::render::scene::SceneInputs;
 use crate::window::desktop::grips::{grip_at, Grip};
 use crate::window::desktop::{hover, start_grip, Hover, WindowOps};
 use crate::window::App;
@@ -261,9 +262,9 @@ impl App {
         if button != winit::event::MouseButton::Left {
             return false;
         }
-        let cell = self.mouse.pointer.cell_if_inside(self.geometry.get());
         if state.is_pressed() {
-            if self.refresh_hover() {
+            let cell = self.logical_link_cell();
+            if self.refresh_hover_at(cell) {
                 self.refresh_pointer();
             }
             self.mouse.armed_link = links::armed_by_press(
@@ -279,9 +280,11 @@ impl App {
                 .as_ref()
                 .is_some_and(|armed| armed.deliberate);
         }
-        let armed = self.mouse.armed_link.take();
-        let deliberate = armed.as_ref().is_some_and(|armed| armed.deliberate);
-        if let Some(uri) = links::released_on(armed, cell) {
+        let Some(armed) = self.mouse.armed_link.take() else {
+            return false;
+        };
+        let deliberate = armed.deliberate;
+        if let Some(uri) = links::released_on(Some(armed), self.logical_link_cell()) {
             if let Err(e) = links::open(&uri) {
                 report!("{}", e);
             }
@@ -304,11 +307,33 @@ impl App {
     }
 
     pub(in crate::window) fn refresh_hover(&mut self) -> bool {
-        let hovered = self
-            .mouse
-            .pointer
-            .cell_if_inside(self.geometry.get())
-            .and_then(|(x, y)| links::run_at(self.state.screen(), y as usize, x as usize));
+        let cell = self.logical_link_cell();
+        self.refresh_hover_at(cell)
+    }
+
+    fn logical_link_cell(&mut self) -> Option<(u16, u16)> {
+        let (x, y) = self.mouse.pointer.cell_if_inside(self.geometry.get())?;
+        let cursor = self.cursor_options();
+        let preedit = self.ime.composition.shown();
+        let col = self.retained.logical_link_col(
+            SceneInputs {
+                state: &self.state,
+                phase: self.timing.blink,
+                paints: &self.options.paints,
+                cursor,
+                hovered_link: None,
+                preedit: preedit.as_ref(),
+            },
+            &self.cache,
+            y as usize,
+            x as usize,
+        )?;
+        Some((u16::try_from(col).ok()?, y))
+    }
+
+    fn refresh_hover_at(&mut self, cell: Option<(u16, u16)>) -> bool {
+        let hovered =
+            cell.and_then(|(x, y)| links::run_at(self.state.screen(), y as usize, x as usize));
         if hovered == self.mouse.hovered_link {
             return false;
         }

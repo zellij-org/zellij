@@ -626,6 +626,99 @@ pub struct RowScratch {
     unit_text: String,
 }
 
+impl RowScratch {
+    fn prepare_row(
+        &mut self,
+        context: &RowContext<'_>,
+        row: usize,
+        cursor_span: Option<&std::ops::Range<usize>>,
+    ) {
+        let (state, paints) = (context.state, context.paints);
+        let RowScratch {
+            row_paints, bidi, ..
+        } = self;
+        row_paints.clear();
+        for col in 0..context.size.cols {
+            let composed = context
+                .preedit
+                .as_ref()
+                .and_then(|overlay| overlay.at(row, col));
+            let (cell, occupancy, cluster) = match composed {
+                Some((cell, occupancy, cluster)) => (*cell, *occupancy, cluster.is_some()),
+                None => (
+                    state.screen().cell(row, col),
+                    state.occupancy(row, col),
+                    state.screen().cluster_at(row, col).is_some(),
+                ),
+            };
+            let under_cursor = cursor_span.is_some_and(|span| span.contains(&col));
+            let inverted_by_cursor = under_cursor
+                && context.cursor_shape == CursorShape::Block
+                && !context.cursor_hollow;
+
+            let blinked_out = context.phase == BlinkPhase::Off
+                && composed.is_none()
+                && state.blink_at(row, col).is_set()
+                && !under_cursor;
+            let mut paint = paint_of(cell, occupancy, paints, context.contrast);
+            if blinked_out {
+                paint.foreground = paint.background;
+                paint.hidden = true;
+            }
+            if inverted_by_cursor {
+                let glyph = paint.background;
+                paint.background = paints.cursor_over(paint.foreground);
+                paint.foreground = match context.contrast {
+                    Some(contrast) if !paint.hidden => contrast.apply(glyph, paint.background),
+                    _ => glyph,
+                };
+            }
+            let selected = context.selects(row, col);
+            if selected && !inverted_by_cursor {
+                std::mem::swap(&mut paint.foreground, &mut paint.background);
+            }
+            let explicit_background = inverted_by_cursor
+                || selected
+                || cell.has(ATTR_REVERSE)
+                || !matches!(WireColor::unpack(cell.bg), WireColor::Default);
+            if context.transparent_background && paint.hidden && !explicit_background {
+                paint.draw_glyph = false;
+            }
+
+            row_paints.push(RowCell {
+                cell,
+                occupancy,
+                paint,
+                explicit_background,
+                inverted_by_cursor,
+                composing: composed.is_some(),
+                held: context.holds(row, col),
+                cluster,
+                continuation: occupancy != Occupancy::WideTail && cell.is_group_continuation(),
+                complex: false,
+                unit_end: 0,
+            });
+        }
+        mark_units(row_paints);
+        bidi.compute(row_paints, state.geometry(), row);
+    }
+
+    pub(super) fn logical_link_col(
+        &mut self,
+        context: &RowContext<'_>,
+        row: usize,
+        visual: usize,
+    ) -> Option<usize> {
+        if row >= context.size.rows || visual >= context.size.cols {
+            return None;
+        }
+        self.prepare_row(context, row, None);
+        let logical = self.bidi.logical_col(visual);
+        let entry = &self.row_paints[logical];
+        (!entry.held && !entry.composing).then_some(logical)
+    }
+}
+
 pub fn build_row(
     context: &RowContext<'_>,
     cache: &mut GlyphCache,
@@ -638,6 +731,8 @@ pub fn build_row(
         return;
     }
 
+    let cursor_span = context.cursor_span(row);
+    scratch.prepare_row(context, row, cursor_span.as_ref());
     let RowScratch {
         row_paints,
         bidi,
@@ -649,71 +744,6 @@ pub fn build_row(
     } = scratch;
     let (state, paints, metrics) = (context.state, context.paints, context.metrics);
     let origin_y = (row as u32 * metrics.height) as i32;
-
-    let cursor_span = context.cursor_span(row);
-    row_paints.clear();
-    for col in 0..context.size.cols {
-        let composed = context
-            .preedit
-            .as_ref()
-            .and_then(|overlay| overlay.at(row, col));
-        let (cell, occupancy, cluster) = match composed {
-            Some((cell, occupancy, cluster)) => (*cell, *occupancy, cluster.is_some()),
-            None => (
-                state.screen().cell(row, col),
-                state.occupancy(row, col),
-                state.screen().cluster_at(row, col).is_some(),
-            ),
-        };
-        let under_cursor = cursor_span.as_ref().is_some_and(|span| span.contains(&col));
-        let inverted_by_cursor =
-            under_cursor && context.cursor_shape == CursorShape::Block && !context.cursor_hollow;
-
-        let blinked_out = context.phase == BlinkPhase::Off
-            && composed.is_none()
-            && state.blink_at(row, col).is_set()
-            && !under_cursor;
-        let mut paint = paint_of(cell, occupancy, paints, context.contrast);
-        if blinked_out {
-            paint.foreground = paint.background;
-            paint.hidden = true;
-        }
-        if inverted_by_cursor {
-            let glyph = paint.background;
-            paint.background = paints.cursor_over(paint.foreground);
-            paint.foreground = match context.contrast {
-                Some(contrast) if !paint.hidden => contrast.apply(glyph, paint.background),
-                _ => glyph,
-            };
-        }
-        let selected = context.selects(row, col);
-        if selected && !inverted_by_cursor {
-            std::mem::swap(&mut paint.foreground, &mut paint.background);
-        }
-        let explicit_background = inverted_by_cursor
-            || selected
-            || cell.has(ATTR_REVERSE)
-            || !matches!(WireColor::unpack(cell.bg), WireColor::Default);
-        if context.transparent_background && paint.hidden && !explicit_background {
-            paint.draw_glyph = false;
-        }
-
-        row_paints.push(RowCell {
-            cell,
-            occupancy,
-            paint,
-            explicit_background,
-            inverted_by_cursor,
-            composing: composed.is_some(),
-            held: context.holds(row, col),
-            cluster,
-            continuation: occupancy != Occupancy::WideTail && cell.is_group_continuation(),
-            complex: false,
-            unit_end: 0,
-        });
-    }
-    mark_units(row_paints);
-    bidi.compute(row_paints, state.geometry(), row);
 
     shaped.clear();
     shaped.resize(context.size.cols, false);
