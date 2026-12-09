@@ -925,6 +925,34 @@ mod tests {
     }
 
     #[test]
+    fn tall_arabic_fallback_keeps_both_fatha_marks_inside_the_row() {
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontOptions, FontStack};
+
+        let font = FontStack::with_test_fallback(
+            &FontOptions::default(),
+            include_bytes!("../../../fixtures/fonts/NotoNastaliqUrdu-Test.ttf"),
+            "Noto Nastaliq Urdu test subset",
+        )
+        .unwrap();
+        let mut cache = GlyphCache::new(font);
+        let height = cache.metrics().height as i32;
+        let state = Painter::state(1, 4, |painter| {
+            painter.cluster(0, 0, "مَ", 1);
+            painter.cluster(0, 1, "مَ", 1);
+        });
+        let scene = build(&state, &mut cache);
+
+        assert_eq!(scene.glyphs.len(), 4, "two base glyphs and two fatha marks");
+        assert!(scene
+            .glyphs
+            .iter()
+            .all(|glyph| glyph.y >= 0 && glyph.y + glyph.entry.height as i32 <= height));
+    }
+
+    #[test]
     fn headless_draws_ink_for_the_arabic_ligature() {
         use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;

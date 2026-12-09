@@ -424,6 +424,10 @@ impl GlyphCache {
         self.fonts.shape_rtl(font, cells)
     }
 
+    pub fn rtl_vertical_fit(&self, font: FontId) -> (u32, u32) {
+        self.fonts.rtl_vertical_fit(font)
+    }
+
     pub fn raw_glyph_scaled(&mut self, font: FontId, glyph: GlyphId, scale_milli: u32) -> Lookup {
         let key = RasterKey {
             font,

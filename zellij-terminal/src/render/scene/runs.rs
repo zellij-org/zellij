@@ -396,12 +396,14 @@ pub(super) fn push_rtl_run(
     let bottom = origin_y + metrics.height as i32;
     let run_width = (right - left).max(1);
     let total_advance: i32 = glyphs.iter().map(|glyph| glyph.advance).sum();
-    let scale_milli = if total_advance > run_width && total_advance > 0 {
+    let horizontal_scale = if total_advance > run_width && total_advance > 0 {
         let ratio = run_width as f32 / total_advance as f32;
         ((ratio * 40.0).floor() as u32 * 25).clamp(250, 1000)
     } else {
         1000
     };
+    let (vertical_scale, fitted_baseline) = cache.rtl_vertical_fit(key.font);
+    let scale_milli = horizontal_scale.min(vertical_scale);
     let scale = scale_milli as f32 / 1000.0;
     let scaled_advance = (total_advance as f32 * scale).round() as i32;
     let slack = (run_width - scaled_advance).max(0);
@@ -417,7 +419,7 @@ pub(super) fn push_rtl_run(
     let used_slack = (extra_per_space * space_count as f32).round() as i32;
     let x_offset = (slack - used_slack).max(0) / 2;
 
-    let baseline = origin_y + metrics.baseline as i32;
+    let baseline = origin_y + fitted_baseline as i32;
     let first_paint = cells[bidi.logical_col(start)].paint;
     let one_paint = (start..=end)
         .all(|visual| cells[bidi.logical_col(visual)].paint == first_paint)

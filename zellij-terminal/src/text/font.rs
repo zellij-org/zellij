@@ -425,6 +425,19 @@ impl FontStack {
 
     #[cfg(test)]
     pub(crate) fn with_arabic_test_face(options: &FontOptions) -> Result<Self> {
+        Self::with_test_fallback(
+            options,
+            include_bytes!("../../fixtures/fonts/DejaVuSansMono-ArabicTest.ttf"),
+            "DejaVu Sans Mono Arabic test subset",
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_fallback(
+        options: &FontOptions,
+        bytes: &'static [u8],
+        name: &str,
+    ) -> Result<Self> {
         let mut stack = Self::assemble(
             &FontOptions {
                 system_fonts: false,
@@ -432,10 +445,7 @@ impl FontStack {
             },
             None,
         )?;
-        let fallback = face(
-            include_bytes!("../../fixtures/fonts/DejaVuSansMono-ArabicTest.ttf"),
-            "DejaVu Sans Mono Arabic test subset",
-        )?;
+        let fallback = face(bytes, name)?;
         let id = FontId(stack.faces.len());
         stack.faces.push(fallback);
         stack.coords.push(Vec::new());
