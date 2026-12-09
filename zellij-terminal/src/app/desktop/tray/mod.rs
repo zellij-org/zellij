@@ -31,6 +31,7 @@ pub enum MenuAction {
     ShowInbox,
     ShowSessions,
     NewWindow,
+    Reopen,
     DetachAllWindows,
     DetachEverywhere,
     ClearAll,

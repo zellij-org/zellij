@@ -1454,6 +1454,122 @@ impl Desktop {
     }
 }
 
+impl Desktop {
+    fn configure(&self, extra: &str) {
+        std::fs::write(
+            self.root.path().join("config/zellij/config.kdl"),
+            format!("{}{}", CONFIG, extra),
+        )
+        .unwrap();
+    }
+}
+
+const CONFIGURED: &str = "main";
+
+#[test]
+fn with_attach_to_session_on_every_plain_launch_shows_the_configured_session() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.configure("session_name \"main\"\nattach_to_session true\n");
+    desktop.launch(&[]);
+    desktop.wait_for_state("the first window on the configured session", |state| {
+        state.windows.len() == 1 && windows_on(state, CONFIGURED) == 1
+    });
+    assert!(desktop.launch_and_wait(&[]).success());
+    std::thread::sleep(QUIET);
+    let state = desktop.state().unwrap();
+    assert_eq!(state.windows.len(), 1, "{:?}\n{}", state, desktop.logs());
+    let client = desktop.only_client_of(CONFIGURED);
+    desktop.act_as(CONFIGURED, client, Action::Detach);
+    desktop.wait_for_state("the window to close", |state| state.windows.is_empty());
+    assert!(desktop.answers(CONFIGURED));
+    assert!(desktop.launch_and_wait(&[]).success());
+    desktop.wait_for_state("a window on the configured session again", |state| {
+        state.windows.len() == 1 && windows_on(state, CONFIGURED) == 1
+    });
+    assert_eq!(desktop.listed_sessions(), vec![CONFIGURED.to_owned()]);
+}
+
+#[test]
+fn with_attach_to_session_off_a_plain_launch_brings_the_window_on_the_configured_session_forward() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.configure("session_name \"main\"\n");
+    desktop.launch(&[]);
+    desktop.wait_for_state("the first window on the configured session", |state| {
+        state.windows.len() == 1 && windows_on(state, CONFIGURED) == 1
+    });
+    assert!(desktop.launch_and_wait(&[]).success());
+    std::thread::sleep(QUIET);
+    let state = desktop.state().unwrap();
+    assert_eq!(state.windows.len(), 1, "{:?}\n{}", state, desktop.logs());
+    assert_eq!(windows_on(&state, CONFIGURED), 1);
+}
+
+#[test]
+fn with_attach_to_session_off_a_running_configured_session_without_a_window_is_not_opened() {
+    let Some(mut desktop) = Desktop::start_with_bus() else {
+        return;
+    };
+    desktop.configure("session_name \"main\"\n");
+    desktop.launch(&["--new-session"]);
+    let state = desktop.wait_for_state("a window on a new session", |state| {
+        state.windows.len() == 1 && state.windows[0].session.is_some()
+    });
+    assert_eq!(windows_on(&state, CONFIGURED), 0);
+    desktop.create_background_session(CONFIGURED);
+    assert!(desktop.launch_and_wait(&[]).success());
+    desktop.wait_for("the app to say the session is already running", || {
+        desktop
+            .notifications()
+            .iter()
+            .any(|(_, text)| text.contains("is already running"))
+    });
+    let state = desktop.state().unwrap();
+    assert_eq!(state.windows.len(), 1, "{:?}", state);
+    assert_eq!(windows_on(&state, CONFIGURED), 0);
+}
+
+#[test]
+fn with_attach_to_session_off_a_first_launch_refuses_a_running_configured_session_without_starting_the_app(
+) {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.configure("session_name \"main\"\n");
+    desktop.create_background_session(CONFIGURED);
+    let index = desktop.launch(&[]);
+    desktop.wait_for("the launch to refuse", || {
+        desktop.logs().contains("is already running")
+    });
+    assert!(desktop.state().is_none(), "the app started");
+    let _ = desktop.apps[index].kill();
+    desktop.wait_for_exit(index);
+}
+
+#[test]
+fn a_new_session_or_a_command_still_opens_a_fresh_session_when_one_is_configured() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.configure("session_name \"main\"\nattach_to_session true\n");
+    desktop.launch(&[]);
+    desktop.wait_for_state("the first window on the configured session", |state| {
+        state.windows.len() == 1 && windows_on(state, CONFIGURED) == 1
+    });
+    assert!(desktop.launch_and_wait(&["--new-session"]).success());
+    desktop.wait_for_state("a second window on another session", |state| {
+        state.windows.len() == 2 && state.windows.iter().all(|w| w.session.is_some())
+    });
+    assert!(desktop.launch_and_wait(&["--", "sh"]).success());
+    let state = desktop.wait_for_state("a third window on another session", |state| {
+        state.windows.len() == 3 && state.windows.iter().all(|w| w.session.is_some())
+    });
+    assert_eq!(windows_on(&state, CONFIGURED), 1, "{:?}", state);
+}
+
 fn windows_on(state: &AppState, session: &str) -> usize {
     state
         .windows
