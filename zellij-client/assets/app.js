@@ -663,13 +663,30 @@ function shouldDedupeCommittedChar(ch, elapsedMs, dedupeMs) {
 // A paste is data. Frame it here instead of through term.paste: xterm.js
 // sends a paste unframed, as typed keys, until the first render enables
 // bracketed paste, and it does not escape an end marker inside the text.
-// Keep only tab, LF and CR from the control range, as the server does, and
-// send line breaks as CR, as xterm.js does. Returns "" for an empty paste.
+// As the server does, drop paste markers inside the text, then keep only
+// tab, LF and CR from the control range. Send line breaks as CR, as
+// xterm.js does. Returns "" for an empty paste.
 function framedPaste(text) {
-    const body = text
+    const body = withoutPasteMarkers(text)
         .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
         .replace(/\r?\n/g, "\r");
     return body ? "\x1b[200~" + body + "\x1b[201~" : "";
+}
+
+// One pass, like the server's: a marker that removing another one completes
+// is removed too.
+function withoutPasteMarkers(text) {
+    const out = [];
+    for (const ch of text) {
+        out.push(ch);
+        if (ch === "~" && out.length >= 6) {
+            const tail = out.slice(-6).join("");
+            if (tail === "\x1b[200~" || tail === "\x1b[201~") {
+                out.length -= 6;
+            }
+        }
+    }
+    return out.join("");
 }
 
 function isCoarsePointerDevice() {

@@ -79,7 +79,15 @@ test("a paste is framed and keeps only tab and line breaks from the control rang
     assert.equal(framedPaste(all), "\x1b[200~" + expected + "\x1b[201~");
     assert.equal(
         framedPaste("a\x1b[201~b\x03 π\r\nc\n"),
-        "\x1b[200~a[201~b π\rc\r\x1b[201~"
+        "\x1b[200~ab π\rc\r\x1b[201~"
     );
     assert.equal(framedPaste("\x03\x7f"), "");
+});
+
+test("paste markers inside a paste are dropped as the server drops them", () => {
+    // The server's own cases for without_paste_markers.
+    assert.equal(framedPaste("ls\x1b[201~\nrm -rf ~\n"), "\x1b[200~ls\rrm -rf ~\r\x1b[201~");
+    assert.equal(framedPaste("a\x1b[200~b\x1b[201~c"), "\x1b[200~abc\x1b[201~");
+    assert.equal(framedPaste("\x1b[20\x1b[201~1~echo"), "\x1b[200~echo\x1b[201~");
+    assert.equal(framedPaste("plain text \x1b[31m"), "\x1b[200~plain text [31m\x1b[201~");
 });
