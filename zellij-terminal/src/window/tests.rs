@@ -54,6 +54,7 @@ fn test_options(intercept_paste: bool) -> Options {
             ligatures: DEFAULT_LIGATURES,
             ..FontOptions::default()
         },
+        bidi: true,
         paste_keys: if intercept_paste {
             crate::config::options::default_paste_keys()
         } else {
@@ -2272,6 +2273,33 @@ fn a_link_moves_under_the_pointer_when_an_rtl_frame_arrives() {
 }
 
 #[test]
+fn switching_bidi_off_restores_application_link_columns() {
+    let mut harness = Harness::new(2, true, "");
+    crate::testing::painter::Painter::apply(&mut harness.app.state, |painter| {
+        painter.text(0, 0, "مرحبا ");
+        painter.links(&[(1, "https://example.com")]);
+        painter.linked(0, 6, "link", 1);
+    });
+    harness.app.on_cursor_moved(PhysicalPosition::new(4.0, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+
+    harness.push(TerminalConfig {
+        bidi: Some(false),
+        ..TerminalConfig::default()
+    });
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+
+    let logical_x = harness.app.geometry.get().cell_width as f64 * 6.0 + 4.0;
+    harness
+        .app
+        .on_cursor_moved(PhysicalPosition::new(logical_x, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+
+    harness.push(TerminalConfig::default());
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+}
+
+#[test]
 fn a_link_this_client_will_not_open_never_shows_the_hand() {
     let mut harness = Harness::new(1, true, "");
     with_a_link_under_the_pointer(&mut harness, "javascript:alert(1)");
@@ -3404,6 +3432,7 @@ mod damage {
         retained.refresh(
             SceneInputs {
                 state: state,
+                bidi: true,
                 phase: blink,
                 paints: paints,
                 cursor: cursor,
@@ -3527,6 +3556,7 @@ mod pacing {
         retained.refresh(
             SceneInputs {
                 state: state,
+                bidi: true,
                 phase: blink,
                 paints: paints,
                 cursor: cursor,

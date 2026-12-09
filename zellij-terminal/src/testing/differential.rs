@@ -1448,6 +1448,7 @@ mod tests {
                 retained.refresh(
                     SceneInputs {
                         state: state,
+                        bidi: true,
                         phase: self.phase,
                         paints: &Paints::default(),
                         cursor: self.cursor,

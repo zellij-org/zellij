@@ -510,6 +510,7 @@ pub struct TerminalConfig {
     pub font_size: Option<f32>,
     pub system_fonts: Option<bool>,
     pub ligatures: Option<bool>,
+    pub bidi: Option<bool>,
     pub cursor_style: Option<CursorStyle>,
     pub cursor_blink: Option<bool>,
     pub paste_keys: Option<Vec<KeyWithModifier>>,
@@ -581,6 +582,9 @@ impl TerminalConfig {
         }
         if let Some(ligatures) = kdl_get_child_entry_bool_value!(kdl, "ligatures") {
             window.ligatures = Some(ligatures);
+        }
+        if let Some(bidi) = kdl_get_child_entry_bool_value!(kdl, "bidi") {
+            window.bidi = Some(bidi);
         }
         if let Some(cursor_style) = kdl_get_child!(kdl, "cursor_style") {
             window.cursor_style = Some(CursorStyle::from_kdl(cursor_style)?);
@@ -926,6 +930,7 @@ impl TerminalConfig {
         }
         for (name, value) in [
             ("open_links_with_shift", self.open_links_with_shift),
+            ("bidi", self.bidi),
             ("shift_drag_selects", self.shift_drag_selects),
             ("reuse_session_windows", self.reuse_session_windows),
             (
@@ -963,6 +968,7 @@ impl TerminalConfig {
         merged.font_size = other.font_size.or(merged.font_size);
         merged.system_fonts = other.system_fonts.or(merged.system_fonts);
         merged.ligatures = other.ligatures.or(merged.ligatures);
+        merged.bidi = other.bidi.or(merged.bidi);
         merged.cursor_style = other.cursor_style.or(merged.cursor_style);
         merged.cursor_blink = other.cursor_blink.or(merged.cursor_blink);
         merged.paste_keys = other.paste_keys.or(merged.paste_keys);
@@ -1364,6 +1370,14 @@ mod tests {
     }
 
     #[test]
+    fn merging_bidi_preserves_an_explicit_false() {
+        let enabled = section("terminal {\n bidi true\n}").unwrap();
+        let disabled = section("terminal {\n bidi false\n}").unwrap();
+        assert_eq!(enabled.merge(disabled.clone()).bidi, Some(false));
+        assert_eq!(disabled.merge(TerminalConfig::default()).bidi, Some(false));
+    }
+
+    #[test]
     fn every_option_round_trips_through_kdl() {
         let parsed = section(
             r##"
@@ -1372,6 +1386,7 @@ mod tests {
                 font_size 18
                 system_fonts false
                 ligatures false
+                bidi false
                 cursor_style "bar"
                 cursor_blink true
                 paste_keys "Ctrl Shift v" "Shift Insert"
@@ -1403,6 +1418,7 @@ mod tests {
         assert_eq!(parsed.font_size, Some(18.0));
         assert_eq!(parsed.system_fonts, Some(false));
         assert_eq!(parsed.ligatures, Some(false));
+        assert_eq!(parsed.bidi, Some(false));
         assert_eq!(parsed.cursor_style, Some(CursorStyle::Bar));
         assert_eq!(parsed.cursor_blink, Some(true));
         assert_eq!(

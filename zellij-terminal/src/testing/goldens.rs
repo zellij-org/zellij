@@ -803,6 +803,7 @@ mod tests {
             retained.refresh(
                 SceneInputs {
                     state: state,
+                    bidi: true,
                     phase: BlinkPhase::On,
                     paints: &Paints::default(),
                     cursor: CursorOptions::default(),

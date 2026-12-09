@@ -36,6 +36,7 @@ pub fn build_at(
     let scene = build_once(
         SceneInputs {
             state: state,
+            bidi: true,
             phase: phase,
             paints: paints,
             cursor: cursor,
@@ -51,6 +52,7 @@ pub fn build_at(
     build_once(
         SceneInputs {
             state: state,
+            bidi: true,
             phase: phase,
             paints: paints,
             cursor: cursor,

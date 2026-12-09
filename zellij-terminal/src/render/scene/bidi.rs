@@ -16,8 +16,12 @@ pub(super) struct RowBidi {
 }
 
 impl RowBidi {
-    pub(super) fn compute(&mut self, cells: &[RowCell], geometry: &GeometryRecord, row: usize) {
+    pub(super) fn clear(&mut self) {
         self.has_rtl = false;
+    }
+
+    pub(super) fn compute(&mut self, cells: &[RowCell], geometry: &GeometryRecord, row: usize) {
+        self.clear();
         let cols = cells.len();
         if cols == 0 {
             return;

@@ -318,6 +318,7 @@ impl App {
         let col = self.retained.logical_link_col(
             SceneInputs {
                 state: &self.state,
+                bidi: self.options.bidi,
                 phase: self.timing.blink,
                 paints: &self.options.paints,
                 cursor,

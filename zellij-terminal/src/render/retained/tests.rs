@@ -17,6 +17,7 @@ fn refreshed(scene: &mut RetainedScene, state: &TerminalState, cache: &mut Glyph
     scene.refresh(
         SceneInputs {
             state: state,
+            bidi: true,
             phase: BlinkPhase::On,
             paints: &Paints::default(),
             cursor: CursorOptions::default(),
@@ -180,6 +181,7 @@ fn a_blink_flip_damages_only_the_rows_that_blink() {
     retained.refresh(
         SceneInputs {
             state: &state,
+            bidi: true,
             phase: BlinkPhase::Off,
             paints: &Paints::default(),
             cursor: CursorOptions::default(),

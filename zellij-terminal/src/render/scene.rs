@@ -424,6 +424,7 @@ pub enum BlinkPhase {
 #[derive(Clone, Copy)]
 pub struct SceneInputs<'a> {
     pub state: &'a TerminalState,
+    pub bidi: bool,
     pub phase: BlinkPhase,
     pub paints: &'a Paints,
     pub cursor: CursorOptions,
@@ -433,6 +434,7 @@ pub struct SceneInputs<'a> {
 
 pub struct RowContext<'a> {
     state: &'a TerminalState,
+    bidi: bool,
     paints: &'a Paints,
     hovered_link: Option<&'a LinkRun>,
     phase: BlinkPhase,
@@ -559,6 +561,7 @@ impl<'a> RowContext<'a> {
     pub fn new(inputs: SceneInputs<'a>, cache: &GlyphCache) -> Self {
         let SceneInputs {
             state,
+            bidi,
             phase,
             paints,
             cursor,
@@ -581,6 +584,7 @@ impl<'a> RowContext<'a> {
                 .unwrap_or(true);
         Self {
             state,
+            bidi,
             paints,
             hovered_link,
             phase,
@@ -700,7 +704,11 @@ impl RowScratch {
             });
         }
         mark_units(row_paints);
-        bidi.compute(row_paints, state.geometry(), row);
+        if context.bidi {
+            bidi.compute(row_paints, state.geometry(), row);
+        } else {
+            bidi.clear();
+        }
     }
 
     pub(super) fn logical_link_col(
