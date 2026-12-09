@@ -27,6 +27,7 @@ pub struct ServerLaunch {
     pub env: BTreeMap<String, String>,
     pub clear_env: bool,
     pub cwd: Option<PathBuf>,
+    pub without_terminal: bool,
 }
 
 impl ServerLaunch {
@@ -38,6 +39,7 @@ impl ServerLaunch {
             env: BTreeMap::new(),
             clear_env: false,
             cwd: None,
+            without_terminal: false,
         }
     }
 
@@ -60,6 +62,9 @@ impl ServerLaunch {
         cmd.args(self.args()).envs(&self.env);
         if let Some(cwd) = &self.cwd {
             cmd.current_dir(cwd);
+        }
+        if self.without_terminal {
+            cmd.stdin(Stdio::null());
         }
         #[cfg(windows)]
         {
@@ -204,6 +209,29 @@ mod tests {
             )]
         );
         assert_eq!(command.get_current_dir(), Some(Path::new("/tmp/project")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_server_started_without_a_terminal_sees_none_and_a_plain_one_inherits_it() {
+        use std::os::fd::AsFd;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::TempDir::new().unwrap();
+        let program = dir.path().join("server");
+        std::fs::write(&program, "#!/bin/sh\ntest -t 0\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let pty = nix::pty::openpty(None, &None).unwrap();
+        let sees_a_terminal = |without_terminal: bool| {
+            let mut launch = ServerLaunch::new(program.clone().into_os_string(), Path::new("sock"));
+            launch.without_terminal = without_terminal;
+            let mut command = launch.command();
+            if !without_terminal {
+                command.stdin(pty.slave.as_fd().try_clone_to_owned().unwrap());
+            }
+            command.status().unwrap().success()
+        };
+        assert!(sees_a_terminal(false));
+        assert!(!sees_a_terminal(true));
     }
 
     #[cfg(unix)]

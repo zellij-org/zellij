@@ -3857,6 +3857,8 @@ pub struct AppOpenWindowRequest {
     pub insecure: bool,
     #[prost(map = "string, string", tag = "19")]
     pub env: ::std::collections::HashMap<::prost::alloc::string::String, ::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "20")]
+    pub configured_attach: ::core::option::Option<bool>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppToggleTrayIconRequest {
