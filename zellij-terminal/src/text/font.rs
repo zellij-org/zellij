@@ -343,6 +343,7 @@ pub struct ShapedGlyph {
 enum Shaping {
     Run,
     Cluster,
+    RtlRun,
 }
 
 pub enum ClusterRaster {

@@ -1,0 +1,928 @@
+use swash::text::Codepoint;
+use unicode_bidi::{bidi_class, BidiClass, BidiInfo};
+use zellij_utils::structured_render::GeometryRecord;
+
+use crate::emulation::screen_buffer::Occupancy;
+use crate::render::scene::runs::region_of;
+use crate::render::scene::RowCell;
+
+#[derive(Default)]
+pub(super) struct RowBidi {
+    has_rtl: bool,
+    visual_to_logical: Vec<usize>,
+    logical_to_visual: Vec<usize>,
+    rtl: Vec<bool>,
+    text: String,
+    units: Vec<(usize, usize, usize)>,
+}
+
+impl RowBidi {
+    pub(super) fn compute(&mut self, cells: &[RowCell], geometry: &GeometryRecord, row: usize) {
+        self.has_rtl = false;
+        let cols = cells.len();
+        if cols == 0 {
+            return;
+        }
+
+        let mut col = 0;
+        while col < cols {
+            let Some(region) = pane_region(cells, geometry, row, col) else {
+                col += 1;
+                continue;
+            };
+            let start = col;
+            col += 1;
+            while col < cols && pane_region(cells, geometry, row, col) == Some(region) {
+                col += 1;
+            }
+            let end = col;
+
+            if !segment_has_rtl(&cells[start..end]) {
+                continue;
+            }
+
+            if !self.has_rtl {
+                self.has_rtl = true;
+                self.visual_to_logical.clear();
+                self.visual_to_logical.extend(0..cols);
+                self.logical_to_visual.clear();
+                self.logical_to_visual.extend(0..cols);
+                self.rtl.clear();
+                self.rtl.resize(cols, false);
+            }
+
+            self.reorder_segment(cells, start, end);
+        }
+    }
+
+    fn reorder_segment(&mut self, cells: &[RowCell], start: usize, end: usize) {
+        // Keep leading indentation and trailing terminal padding spaces at their
+        // original columns so auto-RTL lines stay aligned with the terminal layout
+        // instead of jumping across wide panes.
+        let mut content_start = start;
+        while content_start < end && is_plain_space(&cells[content_start]) {
+            content_start += 1;
+        }
+        let mut content_end = end;
+        while content_end > content_start && is_plain_space(&cells[content_end - 1]) {
+            content_end -= 1;
+        }
+        if content_start >= content_end {
+            return;
+        }
+
+        self.text.clear();
+        self.units.clear();
+
+        let mut col = content_start;
+        while col < content_end {
+            let unit_end = if cells[col].occupancy == Occupancy::WideTail {
+                col + 1
+            } else {
+                cells[col].unit_end.clamp(col + 1, content_end)
+            };
+            let ch = if cells[col].occupancy == Occupancy::WideTail {
+                ' '
+            } else {
+                cells[col].cell.character()
+            };
+            let byte_offset = self.text.len();
+            self.text.push(ch);
+            self.units.push((byte_offset, col, unit_end));
+            col = unit_end;
+        }
+
+        let bidi = BidiInfo::new(&self.text, None);
+        let Some(para) = bidi.paragraphs.first() else {
+            return;
+        };
+        let (levels, runs) = bidi.visual_runs(para, 0..self.text.len());
+
+        let mut visual = content_start;
+        for run in runs {
+            let is_rtl = levels[run.start].is_rtl();
+            let first = self
+                .units
+                .partition_point(|&(byte_offset, _, _)| byte_offset < run.start);
+            let last = self
+                .units
+                .partition_point(|&(byte_offset, _, _)| byte_offset < run.end);
+
+            let slice = &self.units[first..last];
+            if is_rtl {
+                for &(_, unit_start, unit_end) in slice.iter().rev() {
+                    for logical in unit_start..unit_end {
+                        self.visual_to_logical[visual] = logical;
+                        self.logical_to_visual[logical] = visual;
+                        self.rtl[visual] = true;
+                        visual += 1;
+                    }
+                }
+            } else {
+                for &(_, unit_start, unit_end) in slice {
+                    for logical in unit_start..unit_end {
+                        self.visual_to_logical[visual] = logical;
+                        self.logical_to_visual[logical] = visual;
+                        self.rtl[visual] = false;
+                        visual += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn has_rtl(&self) -> bool {
+        self.has_rtl
+    }
+
+    pub(super) fn logical_col(&self, visual_col: usize) -> usize {
+        if self.has_rtl {
+            self.visual_to_logical[visual_col]
+        } else {
+            visual_col
+        }
+    }
+
+    pub(super) fn visual_col(&self, logical_col: usize) -> usize {
+        if self.has_rtl {
+            self.logical_to_visual[logical_col]
+        } else {
+            logical_col
+        }
+    }
+
+    pub(super) fn is_rtl(&self, visual_col: usize) -> bool {
+        self.has_rtl && self.rtl[visual_col]
+    }
+
+    pub(super) fn display_char(&self, visual_col: usize, ch: char) -> char {
+        if self.is_rtl(visual_col) {
+            ch.mirror().unwrap_or(ch)
+        } else {
+            ch
+        }
+    }
+}
+
+fn is_plain_space(entry: &RowCell) -> bool {
+    entry.occupancy == Occupancy::Single && entry.cell.character() == ' ' && !entry.cluster
+}
+
+fn pane_region(
+    cells: &[RowCell],
+    geometry: &GeometryRecord,
+    row: usize,
+    col: usize,
+) -> Option<usize> {
+    if cells[col].held {
+        return None;
+    }
+    region_of(geometry, row, col)
+}
+
+fn segment_has_rtl(cells: &[RowCell]) -> bool {
+    cells.iter().any(|entry| {
+        entry.occupancy != Occupancy::WideTail && is_rtl_trigger(entry.cell.character())
+    })
+}
+
+fn is_rtl_trigger(ch: char) -> bool {
+    if ch.is_ascii() {
+        return false;
+    }
+    matches!(
+        bidi_class(ch),
+        BidiClass::R | BidiClass::AL | BidiClass::RLE | BidiClass::RLO | BidiClass::RLI
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::emulation::color::Paints;
+    use crate::render::scene::{mark_units, paint_of};
+    use zellij_utils::structured_render::{PaneRect, WireCell, PANE_FRAMED};
+
+    fn row_from(text: &str) -> Vec<RowCell> {
+        let paints = Paints::default();
+        let mut cells: Vec<RowCell> = text
+            .chars()
+            .map(|ch| {
+                let cell = WireCell {
+                    ch: ch as u32,
+                    ..WireCell::BLANK
+                };
+                RowCell {
+                    cell,
+                    occupancy: Occupancy::Single,
+                    paint: paint_of(cell, Occupancy::Single, &paints, None),
+                    explicit_background: false,
+                    inverted_by_cursor: false,
+                    composing: false,
+                    held: false,
+                    cluster: false,
+                    continuation: false,
+                    complex: false,
+                    unit_end: 0,
+                }
+            })
+            .collect();
+        mark_units(&mut cells);
+        cells
+    }
+
+    fn visual_string(cells: &[RowCell], bidi: &RowBidi) -> String {
+        (0..cells.len())
+            .map(|visual| {
+                let logical = bidi.logical_col(visual);
+                bidi.display_char(visual, cells[logical].cell.character())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ascii_row_takes_fast_path_with_identity_mapping() {
+        let cells = row_from("hello world");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        assert!(!bidi.has_rtl());
+        assert_eq!(visual_string(&cells, &bidi), "hello world");
+        for col in 0..cells.len() {
+            assert_eq!(bidi.logical_col(col), col);
+            assert_eq!(bidi.visual_col(col), col);
+            assert!(!bidi.is_rtl(col));
+        }
+    }
+
+    #[test]
+    fn empty_row_does_not_panic() {
+        let mut bidi = RowBidi::default();
+        bidi.compute(&[], &GeometryRecord::default(), 0);
+        assert!(!bidi.has_rtl());
+    }
+
+    #[test]
+    fn pure_arabic_reorders_right_to_left_while_keeping_trailing_spaces() {
+        let cells = row_from("مرحبا بالعالم   ");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&cells, &bidi), "ملاعلاب ابحرم   ");
+        assert_eq!(bidi.visual_col(0), 12); // 'م' at logical 0 moves to visual 12
+        assert_eq!(bidi.logical_col(12), 0);
+        assert!(bidi.is_rtl(0));
+        assert!(bidi.is_rtl(12));
+        assert!(!bidi.is_rtl(13));
+    }
+
+    #[test]
+    fn mixed_english_arabic_and_digits_preserve_ltr_base_flow() {
+        let cells = row_from("Hello مرحبا world");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&cells, &bidi), "Hello ابحرم world");
+        assert!(!bidi.is_rtl(0));
+        assert!(bidi.is_rtl(6));
+        assert!(!bidi.is_rtl(11));
+
+        // UAX #9 Rule W2: digits after an Arabic letter resolve as AN (level 2),
+        // so they sit to the left of the Arabic word while staying '123' LTR.
+        let with_digits = row_from("Hello مرحبا 123 world");
+        bidi.compute(&with_digits, &GeometryRecord::default(), 0);
+        assert_eq!(visual_string(&with_digits, &bidi), "Hello 123 ابحرم world");
+        assert!(!bidi.is_rtl(6)); // '1' is level 2 (LTR)
+        assert!(bidi.is_rtl(10)); // 'ا' is level 1 (RTL)
+    }
+
+    #[test]
+    fn arabic_with_embedded_digits_keeps_digits_ltr_inside_rtl_phrase() {
+        let cells = row_from("العدد 123 هنا");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&cells, &bidi), "انه 123 ددعلا");
+    }
+
+    #[test]
+    fn paired_brackets_mirror_inside_rtl_context() {
+        let cells = row_from("مرحبا (اختبار) عالم");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&cells, &bidi), "ملاع (رابتخا) ابحرم");
+    }
+
+    #[test]
+    fn side_by_side_panes_reorder_independently_without_crossing_border() {
+        // Left pane: cols 0..7 (content cols 1..6), border at 0 and 6
+        // Right pane: cols 7..14 (content cols 8..13), border at 7 and 13
+        let geometry = GeometryRecord {
+            panes: vec![
+                PaneRect {
+                    x: 0,
+                    y: 0,
+                    cols: 7,
+                    rows: 3,
+                    top: 1,
+                    bottom: 1,
+                    left: 1,
+                    right: 1,
+                    flags: PANE_FRAMED,
+                },
+                PaneRect {
+                    x: 7,
+                    y: 0,
+                    cols: 7,
+                    rows: 3,
+                    top: 1,
+                    bottom: 1,
+                    left: 1,
+                    right: 1,
+                    flags: PANE_FRAMED,
+                },
+            ],
+        };
+        let cells = row_from("│مرحبا││سلام │");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &geometry, 1);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&cells, &bidi), "│ابحرم││مالس │");
+        // Borders stay fixed at columns 0, 6, 7, 13
+        for border in [0, 6, 7, 13] {
+            assert_eq!(bidi.logical_col(border), border);
+            assert_eq!(bidi.visual_col(border), border);
+            assert!(!bidi.is_rtl(border));
+        }
+    }
+
+    #[test]
+    fn wide_cjk_character_stays_paired_next_to_arabic() {
+        let paints = Paints::default();
+        let make = |ch: char, width: u8, occupancy: Occupancy| {
+            let cell = WireCell {
+                ch: ch as u32,
+                width,
+                ..WireCell::BLANK
+            };
+            RowCell {
+                cell,
+                occupancy,
+                paint: paint_of(cell, occupancy, &paints, None),
+                explicit_background: false,
+                inverted_by_cursor: false,
+                composing: false,
+                held: false,
+                cluster: false,
+                continuation: false,
+                complex: false,
+                unit_end: 0,
+            }
+        };
+        // "مرحبا 中 عالم" where 中 occupies cols 6 (WideHead) and 7 (WideTail)
+        let mut cells = vec![
+            make('م', 1, Occupancy::Single),
+            make('ر', 1, Occupancy::Single),
+            make('ح', 1, Occupancy::Single),
+            make('ب', 1, Occupancy::Single),
+            make('ا', 1, Occupancy::Single),
+            make(' ', 1, Occupancy::Single),
+            make('中', 2, Occupancy::WideHead),
+            make(' ', 1, Occupancy::WideTail),
+            make(' ', 1, Occupancy::Single),
+            make('ع', 1, Occupancy::Single),
+            make('ا', 1, Occupancy::Single),
+            make('ل', 1, Occupancy::Single),
+            make('م', 1, Occupancy::Single),
+        ];
+        mark_units(&mut cells);
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
+        // WideHead (6) must stay immediately followed by WideTail (7)
+        let v_head = bidi.visual_col(6);
+        let v_tail = bidi.visual_col(7);
+        assert_eq!(v_tail, v_head + 1);
+        assert_eq!(bidi.logical_col(v_head), 6);
+        assert_eq!(bidi.logical_col(v_tail), 7);
+    }
+
+    #[test]
+    fn scene_draws_arabic_glyphs_right_to_left_and_maps_cursors() {
+        use crate::emulation::screen_buffer::CursorShape;
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build_at;
+        use crate::render::scene::{BlinkPhase, CursorOptions};
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let stack = FontStack::build(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let cell_w = cache.metrics().width as i32;
+        let cell_h = cache.metrics().height;
+
+        // Place block cursor on logical col 0 ('م' in "مرحبا") -> visual col 4
+        let state = Painter::state(1, 10, |painter| {
+            painter.text(0, 0, "مرحبا");
+            painter.cursor(0, 0, CursorShape::Block);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &Paints::default(),
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        let block = scene
+            .rects
+            .iter()
+            .find(|rect| rect.width == cell_w as u32 && rect.height == cell_h)
+            .expect("block cursor rect should be emitted");
+        assert_eq!(block.x, 4 * cell_w);
+
+        // Place beam cursor on logical col 1 ('ر' in "مرحبا") -> visual col 3
+        let state = Painter::state(1, 10, |painter| {
+            painter.text(0, 0, "مرحبا");
+            painter.cursor(0, 1, CursorShape::Beam);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &Paints::default(),
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        let beam = scene
+            .rects
+            .iter()
+            .find(|rect| rect.height == cell_h && rect.width < cell_w as u32)
+            .expect("beam cursor rect should be emitted");
+        assert_eq!(beam.x, 3 * cell_w);
+    }
+
+    #[test]
+    fn scene_keeps_pane_borders_fixed_around_arabic_content() {
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let geometry = GeometryRecord {
+            panes: vec![
+                PaneRect {
+                    x: 0,
+                    y: 0,
+                    cols: 7,
+                    rows: 3,
+                    top: 1,
+                    bottom: 1,
+                    left: 1,
+                    right: 1,
+                    flags: PANE_FRAMED,
+                },
+                PaneRect {
+                    x: 7,
+                    y: 0,
+                    cols: 7,
+                    rows: 3,
+                    top: 1,
+                    bottom: 1,
+                    left: 1,
+                    right: 1,
+                    flags: PANE_FRAMED,
+                },
+            ],
+        };
+        let stack = FontStack::build(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let cell_w = cache.metrics().width as i32;
+        let state = Painter::state(3, 14, |painter| {
+            painter.geometry(&geometry);
+            painter.text(1, 0, "│مرحبا││سلام │");
+        });
+        let scene = build(&state, &mut cache);
+        // Border glyphs/rects stay at cols 0, 6, 7, 13 (box-drawing '│' is a sprite)
+        let border_entry = match cache.glyph(crate::text::font::FaceStyle::Regular, '│', 1) {
+            crate::render::atlas::Lookup::Rendered(rendered) => rendered.entry,
+            other => panic!("expected border glyph, got {:?}", other),
+        };
+        let mut border_cols: Vec<i32> = scene
+            .glyphs
+            .iter()
+            .filter(|q| q.entry == border_entry)
+            .map(|q| q.x / cell_w)
+            .collect();
+        border_cols.sort_unstable();
+        assert_eq!(border_cols, vec![0, 6, 7, 13]);
+    }
+
+    #[test]
+    fn scene_shapes_arabic_words_ligatures_and_harakat_even_with_ligatures_off() {
+        use crate::render::atlas::{GlyphCache, Lookup};
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let stack = FontStack::build(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ligatures: false,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
+            return;
+        }
+        let metrics = cache.metrics();
+        let cell_w = metrics.width as i32;
+        let cell_h = metrics.height as i32;
+
+        // 1. "سلام" should form the 'لا' ligature -> 3 glyphs, all inside [0, 4*cell_w] x [0, cell_h]
+        let isolated_lam = match cache.glyph(FaceStyle::Regular, 'ل', 1) {
+            Lookup::Rendered(rendered) => rendered.entry,
+            other => panic!("expected isolated lam: {:?}", other),
+        };
+        let state = Painter::state(1, 8, |painter| painter.text(0, 0, "سلام"));
+        let scene = build(&state, &mut cache);
+        assert_eq!(
+            scene.glyphs.len(),
+            3,
+            "expected 3 shaped glyphs for 'سلام' (س + لا + م), got {}",
+            scene.glyphs.len()
+        );
+        assert!(
+            scene.glyphs.iter().all(|q| q.entry != isolated_lam),
+            "lam should be ligated into لا, not drawn isolated"
+        );
+        for quad in &scene.glyphs {
+            assert!(quad.x >= 0 && quad.x + quad.entry.width as i32 <= 4 * cell_w);
+            assert!(quad.y >= 0 && quad.y + quad.entry.height as i32 <= cell_h);
+        }
+
+        // 2. "مَرْحَبًا" with combining harakat clusters -> shaped joined with marks (> 5 glyphs)
+        let state = Painter::state(1, 8, |painter| {
+            painter.cluster(0, 0, "مَ", 1);
+            painter.cluster(0, 1, "رْ", 1);
+            painter.cluster(0, 2, "حَ", 1);
+            painter.cluster(0, 3, "بً", 1);
+            painter.text(0, 4, "ا");
+        });
+        let scene = build(&state, &mut cache);
+        assert!(
+            scene.glyphs.len() > 5,
+            "expected base letters + harakat glyphs, got {}",
+            scene.glyphs.len()
+        );
+        for quad in &scene.glyphs {
+            assert!(quad.x >= 0 && quad.x + quad.entry.width as i32 <= 5 * cell_w);
+            assert!(quad.y >= 0 && quad.y + quad.entry.height as i32 <= cell_h);
+        }
+    }
+
+    #[test]
+    fn scene_preserves_joining_with_per_word_colors_and_block_cursor() {
+        use crate::emulation::screen_buffer::CursorShape;
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build_at;
+        use crate::render::scene::{BlinkPhase, CursorOptions};
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+        use zellij_utils::structured_render::WireColor;
+
+        let stack = FontStack::build(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
+            return;
+        }
+        let paints = Paints::default();
+        let red = WireColor::Indexed(1).pack();
+        let green = WireColor::Indexed(2).pack();
+
+        // Foreground-only color change between two words in "مرحبا سلام"
+        let state = Painter::state(1, 12, |painter| {
+            painter.styled(0, 0, "مرحبا", |cell| cell.fg = green);
+            painter.text(0, 5, " ");
+            painter.styled(0, 6, "سلام", |cell| cell.fg = red);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &paints,
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        let expected_green = paints.foreground(green);
+        let expected_red = paints.foreground(red);
+        assert!(scene.glyphs.iter().any(|q| q.color == expected_green));
+        assert!(scene.glyphs.iter().any(|q| q.color == expected_red));
+        // "مرحبا" (5) + "سلام" (3 with لا ligature) = 8 visible glyphs (space emits none)
+        assert_eq!(scene.glyphs.len(), 8);
+
+        // Block cursor inside "سلام" keeps the لا ligature intact (does not break the run)
+        let state = Painter::state(1, 8, |painter| {
+            painter.text(0, 0, "سلام");
+            painter.cursor(0, 1, CursorShape::Block);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &paints,
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        assert!(!scene.glyphs.is_empty());
+        assert!(
+            scene.glyphs.iter().any(|q| q.color == paints.background),
+            "glyph pixels over block cursor should use inverted foreground"
+        );
+    }
+
+    #[test]
+    fn scene_handles_single_arabic_letter_and_missing_font_safely() {
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontStack, DEFAULT_FONT_SIZE};
+
+        // Embedded-only stack has no Arabic glyphs -> emits tofu without panicking
+        let mut embedded = GlyphCache::new(FontStack::embedded(DEFAULT_FONT_SIZE).unwrap());
+        let state = Painter::state(1, 6, |painter| painter.text(0, 0, "مرحبا"));
+        let scene = build(&state, &mut embedded);
+        assert!(!scene.rects.is_empty());
+
+        // Single Arabic letter with system font -> draws cleanly without panicking
+        let stack = FontStack::build(&crate::text::font::FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let state = Painter::state(1, 4, |painter| painter.text(0, 0, "م"));
+        let scene = build(&state, &mut cache);
+        assert!(!scene.glyphs.is_empty());
+    }
+
+    #[test]
+    fn arabic_first_lines_with_english_and_punctuation_flow_right_to_left() {
+        // Arabic-first line ending with English + colon (keeps trailing padding)
+        let line2 = row_from("تجربة في zellij terminal:   ");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&line2, &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&line2, &bidi), ":zellij terminal يف ةبرجت   ");
+
+        // Indented Arabic bullet with multiple English words, parens, digits, and period
+        let bullet = row_from("  • تم تشغيل zellij مع BiDi و swash (اختبار 123).   ");
+        bidi.compute(&bullet, &GeometryRecord::default(), 0);
+        assert_eq!(
+            visual_string(&bullet, &bidi),
+            "  .(123 رابتخا) swash و BiDi عم zellij ليغشت مت •   "
+        );
+        // Leading 2-space indentation and trailing 3-space padding stay fixed
+        assert_eq!(bidi.logical_col(0), 0);
+        assert_eq!(bidi.logical_col(1), 1);
+        assert!(!bidi.is_rtl(0));
+        assert!(!bidi.is_rtl(1));
+
+        // English-first command line keeps LTR base direction
+        let cmd = row_from("$ printf 'مرحبا'");
+        bidi.compute(&cmd, &GeometryRecord::default(), 0);
+        assert_eq!(visual_string(&cmd, &bidi), "$ printf 'ابحرم'");
+    }
+
+    #[test]
+    fn scene_typing_arabic_prompt_and_cursor_shapes_align_visually() {
+        use crate::emulation::screen_buffer::CursorShape;
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build_at;
+        use crate::render::scene::{BlinkPhase, CursorOptions};
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let stack = FontStack::build(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
+            return;
+        }
+        let cell_w = cache.metrics().width as i32;
+        let cell_h = cache.metrics().height;
+
+        // Typing at prompt "> مرحبا" with cursor on trailing space (logical col 7 -> visual col 7)
+        let state = Painter::state(1, 16, |painter| {
+            painter.text(0, 0, "> مرحبا");
+            painter.cursor(0, 7, CursorShape::Block);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &Paints::default(),
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        let block = scene
+            .rects
+            .iter()
+            .find(|r| r.width == cell_w as u32 && r.height == cell_h)
+            .expect("trailing block cursor should render");
+        assert_eq!(block.x, 7 * cell_w);
+
+        // Auto-RTL on "> مرحبا" places "> " at cols 5..7 and logical col 2 ('م') at visual col 4
+        let state = Painter::state(1, 16, |painter| {
+            painter.text(0, 0, "> مرحبا");
+            painter.cursor(0, 2, CursorShape::Underline);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &Paints::default(),
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        let underline = scene
+            .rects
+            .iter()
+            .find(|r| r.width == cell_w as u32 && r.height < cell_h)
+            .expect("underline cursor should render");
+        assert_eq!(underline.x, 4 * cell_w);
+
+        // Hollow (unfocused) cursor on logical col 2 ('م' -> visual col 4) emits 4 border rects at 4*cell_w
+        let state = Painter::state(1, 16, |painter| {
+            painter.text(0, 0, "> مرحبا");
+            painter.cursor(0, 2, CursorShape::Block);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &Paints::default(),
+            CursorOptions {
+                hollow: true,
+                ..CursorOptions::default()
+            },
+            None,
+            None,
+        );
+        let hollow_rects: Vec<&crate::render::scene::Rect> = scene
+            .rects
+            .iter()
+            .filter(|r| r.x >= 4 * cell_w && r.x < 5 * cell_w)
+            .collect();
+        assert_eq!(hollow_rects.len(), 4);
+    }
+
+    #[test]
+    fn scene_keeps_multi_space_arabic_columns_separated_and_handles_mixed_prompt() {
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let stack = FontStack::build(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            system_fonts: true,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
+            return;
+        }
+        let cell_w = cache.metrics().width as i32;
+
+        // Multi-space padding ("مرحبا     سلام"): visual order has "سلام" at cols 0..4,
+        // 5 spaces at cols 4..9, "مرحبا" at cols 9..14. Splitting on 2+ spaces keeps "مرحبا"
+        // anchored at visual col 9 instead of collapsing the column gap.
+        let state = Painter::state(1, 20, |painter| painter.text(0, 0, "مرحبا     سلام"));
+        let scene = build(&state, &mut cache);
+        assert!(
+            scene.glyphs.iter().any(|q| q.x >= 9 * cell_w),
+            "second column Arabic word should stay anchored at col 9+, got {:?}",
+            scene.glyphs.iter().map(|q| q.x).collect::<Vec<_>>()
+        );
+
+        // Mixed prompt with English, digits, mirrored brackets, and Arabic
+        let mixed = Painter::state(1, 40, |painter| {
+            painter.text(0, 0, "> مرحبا world 123 (اختبار)");
+        });
+        let mixed_scene = build(&mixed, &mut cache);
+        assert!(!mixed_scene.glyphs.is_empty());
+
+        // ZWNJ cluster inside Arabic-script word ("شناسه‌ها") renders without tofu
+        let zwnj = Painter::state(1, 12, |painter| {
+            painter.text(0, 0, "شناس");
+            painter.cluster(0, 4, "ه\u{200c}", 1);
+            painter.text(0, 5, "ها");
+        });
+        let zwnj_scene = build(&zwnj, &mut cache);
+        assert_eq!(
+            zwnj_scene.rects.len(),
+            0,
+            "ZWNJ word should not emit tofu rects"
+        );
+        assert_eq!(zwnj_scene.glyphs.len(), 7);
+    }
+
+    #[test]
+    fn headless_renders_arabic_lines_visually() {
+        use crate::emulation::screen_buffer::CursorShape;
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::headless::Headless;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontOptions, FontStack};
+        use zellij_utils::structured_render::{WireColor, ATTR_BOLD};
+
+        let Some(mut gpu) = Headless::exclusive() else {
+            return;
+        };
+        let stack = FontStack::build(&FontOptions {
+            size: 20.0,
+            system_fonts: true,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let pill_bg = WireColor::Indexed(8).pack();
+        let state = Painter::state(7, 120, |painter| {
+            painter.text(0, 0, "أهلاً يا محمد! ");
+            painter.wide(0, 15, '👋');
+            let p1 = "دي تجربة سريعة عشان تتأكد إن كل الحالات شغالة تمام في ";
+            let p1_len = p1.chars().count();
+            painter.text(1, 0, p1);
+            painter.styled(1, p1_len, "zellij terminal", |c| c.bg = pill_bg);
+            painter.text(1, p1_len + 15, ":");
+            let b1_head = "• جملة عربي عادية + لام ألف:";
+            let b1_len = b1_head.chars().count();
+            painter.styled(2, 0, b1_head, |c| c.attrs |= ATTR_BOLD);
+            painter.text(
+                2,
+                b1_len,
+                " مرحباً بك في العالم، السلام عليكم ولا توجد أي مشكلة بإذن الله!",
+            );
+            let b3_head = "• عربي مع إنجليزي وأرقام وأقواس:";
+            let mut col = 0;
+            painter.styled(3, col, b3_head, |c| c.attrs |= ATTR_BOLD);
+            col += b3_head.chars().count();
+            let seg1 = " تم تشغيل ";
+            painter.text(3, col, seg1);
+            col += seg1.chars().count();
+            painter.styled(3, col, "zellij terminal", |c| c.bg = pill_bg);
+            col += 15;
+            let seg2 = " بنجاح مع دعم ";
+            painter.text(3, col, seg2);
+            col += seg2.chars().count();
+            painter.styled(3, col, "BiDi", |c| c.bg = pill_bg);
+            col += 4;
+            painter.text(3, col, " و ");
+            col += 3;
+            painter.styled(3, col, "swash", |c| c.bg = pill_bg);
+            col += 5;
+            painter.text(3, col, " (اختبار 123 من داخل الترمينال).");
+            painter.cluster(4, 0, "مَ", 1);
+            painter.cluster(4, 1, "رْ", 1);
+            painter.cluster(4, 2, "حَ", 1);
+            painter.cluster(4, 3, "بً", 1);
+            painter.text(4, 4, "ا");
+            painter.text(5, 0, "Hello مرحبا 123 world");
+            painter.text(6, 0, "> مرحبا");
+            painter.cursor(6, 7, CursorShape::Block);
+        });
+        let built = build(&state, &mut cache);
+        let rendered = gpu.get().render(&built, cache.atlases()).unwrap();
+        assert!(rendered.pixels.chunks_exact(4).any(|px| px[0] > 100));
+    }
+}

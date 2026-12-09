@@ -412,8 +412,42 @@ impl GlyphCache {
         self.fonts.lookup(style, character).map(|glyph| glyph.font)
     }
 
+    pub fn covers_char(&self, font: FontId, character: char) -> bool {
+        self.fonts.covers_char(font, character)
+    }
+
     pub fn shape(&mut self, font: FontId, text: &str) -> Rc<[ShapedGlyph]> {
         self.fonts.shape(font, text)
+    }
+
+    pub fn shape_rtl(&mut self, font: FontId, cells: &[&str]) -> Rc<[ShapedGlyph]> {
+        self.fonts.shape_rtl(font, cells)
+    }
+
+    pub fn raw_glyph_scaled(&mut self, font: FontId, glyph: GlyphId, scale_milli: u32) -> Lookup {
+        let key = RasterKey {
+            font,
+            glyph,
+            budget: 0,
+            spill: scale_milli,
+        };
+        if let Some(cached) = self.entries.get(&key) {
+            return match cached {
+                Some(rendered) => Lookup::Rendered(*rendered),
+                None => Lookup::Blank,
+            };
+        }
+        if self.exhausted {
+            return Lookup::Blank;
+        }
+        let scale = scale_milli as f32 / 1000.0;
+        match self.fonts.rasterize_raw_scaled(font, glyph, scale) {
+            Some(bitmap) => self.place(key, &bitmap),
+            None => {
+                self.remember(key, None);
+                Lookup::Blank
+            },
+        }
     }
 
     pub fn cluster_glyph(

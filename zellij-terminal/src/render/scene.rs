@@ -18,6 +18,7 @@ use crate::render::atlas::{AtlasEntry, GlyphCache};
 use crate::text::font::{CellMetrics, FaceStyle, FontId};
 use zellij_utils::input::terminal::OpacityMode;
 
+mod bidi;
 mod decorations;
 mod glyphs;
 mod images;
@@ -25,9 +26,14 @@ mod margins;
 mod runs;
 mod units;
 
+use bidi::RowBidi;
 use decorations::{push_cursor, push_decorations, push_hollow_cursor, push_hover_underline};
-use glyphs::{push_glyphs, spill_room};
-use runs::{next_run, push_run, run_key, ShapedRun};
+use glyphs::{push_glyph_char, spill_room, spill_room_visual};
+#[cfg(test)]
+use runs::push_run;
+use runs::{
+    next_rtl_run, next_run, push_rtl_run, push_run_mapped, rtl_slot, run_key, RtlSlot, ShapedRun,
+};
 use units::{mark_units, push_unit, unit_extent, UnitCols};
 
 pub use images::{image_area, images_of, resident_images};
@@ -113,15 +119,19 @@ struct Run {
 }
 
 impl Run {
-    fn refilled(&mut self, cells: &[RowCell], start: usize, end: usize, key: RunKey) {
+    fn refilled(
+        &mut self,
+        cells: &[RowCell],
+        bidi: &RowBidi,
+        start: usize,
+        end: usize,
+        key: RunKey,
+    ) {
         self.start = start;
         self.end = end;
         self.text.clear();
-        self.text.extend(
-            cells[start..=end]
-                .iter()
-                .map(|entry| entry.cell.character()),
-        );
+        self.text
+            .extend((start..=end).map(|visual| cells[bidi.logical_col(visual)].cell.character()));
         self.font = key.font;
     }
 }
@@ -608,7 +618,9 @@ impl<'a> RowContext<'a> {
 #[derive(Default)]
 pub struct RowScratch {
     row_paints: Vec<RowCell>,
+    bidi: RowBidi,
     run_keys: Vec<Option<RunKey>>,
+    rtl_slots: Vec<Option<RtlSlot>>,
     shaped: Vec<bool>,
     text: String,
     unit_text: String,
@@ -628,7 +640,9 @@ pub fn build_row(
 
     let RowScratch {
         row_paints,
+        bidi,
         run_keys,
+        rtl_slots,
         shaped,
         text,
         unit_text,
@@ -699,18 +713,24 @@ pub fn build_row(
         });
     }
     mark_units(row_paints);
+    bidi.compute(row_paints, state.geometry(), row);
 
     shaped.clear();
     shaped.resize(context.size.cols, false);
     if context.shaping {
         run_keys.clear();
-        for col in 0..context.size.cols {
+        for visual in 0..context.size.cols {
+            if bidi.is_rtl(visual) {
+                run_keys.push(None);
+                continue;
+            }
+            let logical = bidi.logical_col(visual);
             run_keys.push(run_key(
                 cache,
-                &row_paints[col],
+                &row_paints[logical],
                 state.geometry(),
                 row,
-                col,
+                logical,
                 context.cursor_breaks_runs,
             ));
         }
@@ -722,21 +742,43 @@ pub fn build_row(
         };
         let mut at = 0;
         while let Some((start, end, key)) = next_run(run_keys, at) {
-            run.refilled(row_paints, start, end, key);
+            run.refilled(row_paints, bidi, start, end, key);
             let glyphs = cache.shape(run.font, &run.text);
             let shaped_run = ShapedRun {
                 run: &run,
                 glyphs: &glyphs,
             };
-            push_run(
-                out, cache, shaped_run, row_paints, origin_y, metrics, shaped,
+            push_run_mapped(
+                out, cache, shaped_run, row_paints, bidi, origin_y, metrics, shaped,
             );
             at = end + 1;
         }
         *text = std::mem::take(&mut run.text);
     }
 
-    for col in 0..context.size.cols {
+    if bidi.has_rtl() {
+        rtl_slots.clear();
+        for visual in 0..context.size.cols {
+            rtl_slots.push(rtl_slot(
+                cache,
+                row_paints,
+                bidi,
+                state.geometry(),
+                row,
+                visual,
+            ));
+        }
+        let mut at = 0;
+        while let Some((start, end, key)) = next_rtl_run(cache, rtl_slots, at) {
+            push_rtl_run(
+                out, context, cache, row_paints, bidi, row, start, end, key, origin_y, shaped,
+            );
+            at = end + 1;
+        }
+    }
+
+    for (visual, &is_shaped) in shaped.iter().enumerate() {
+        let logical = bidi.logical_col(visual);
         let RowCell {
             cell,
             paint,
@@ -746,12 +788,12 @@ pub fn build_row(
             complex,
             unit_end,
             ..
-        } = row_paints[col];
+        } = row_paints[logical];
         if held {
             continue;
         }
 
-        let origin_x = (col as u32 * metrics.width) as i32;
+        let origin_x = (visual as u32 * metrics.width) as i32;
         let fills = if context.transparent_background {
             explicit_background
         } else {
@@ -769,22 +811,29 @@ pub fn build_row(
             });
         }
 
-        if paint.draw_glyph && !shaped[col] {
+        if paint.draw_glyph && !is_shaped {
             if complex {
-                if unit_end > col {
+                if unit_end > logical {
                     let unit = UnitCols {
                         row,
-                        start: col,
+                        start: logical,
                         end: unit_end,
+                        visual_start: visual,
                     };
                     push_unit(out, context, cache, row_paints, unit_text, unit, origin_y);
                 }
             } else {
-                let spill = spill_room(row_paints, state.geometry(), row, col);
-                push_glyphs(
+                let spill = if bidi.has_rtl() {
+                    spill_room_visual(row_paints, bidi, state.geometry(), row, visual)
+                } else {
+                    spill_room(row_paints, state.geometry(), row, visual)
+                };
+                let character = bidi.display_char(visual, cell.character());
+                push_glyph_char(
                     out,
                     cache,
-                    &row_paints[col],
+                    &row_paints[logical],
+                    character,
                     (origin_x, origin_y),
                     metrics,
                     spill,
@@ -794,7 +843,12 @@ pub fn build_row(
 
         push_decorations(out, context, cell, &paint, (origin_x, origin_y), inkless);
 
-        if !composing && !inkless && context.hovered_link.is_some_and(|run| run.covers(row, col)) {
+        if !composing
+            && !inkless
+            && context
+                .hovered_link
+                .is_some_and(|run| run.covers(row, logical))
+        {
             push_hover_underline(
                 out,
                 &paint,
@@ -816,7 +870,8 @@ pub fn build_row(
     let end = (span.start..span.end)
         .find(|col| row_paints[*col].held)
         .unwrap_or(span.end);
-    let origin_x = (span.start as u32 * metrics.width) as i32;
+    let visual_start = bidi.visual_col(span.start);
+    let origin_x = (visual_start as u32 * metrics.width) as i32;
     let columns = (end - span.start) as u32;
     if context.cursor_hollow {
         push_hollow_cursor(

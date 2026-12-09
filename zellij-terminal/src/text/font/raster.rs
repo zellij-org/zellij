@@ -1,4 +1,5 @@
 use crate::text::font::CellMetrics;
+use crate::text::font::FontId;
 use crate::text::font::FontStack;
 use crate::text::font::Glyph;
 use crate::text::font::GlyphBitmap;
@@ -207,6 +208,22 @@ pub(super) fn downscale(
 }
 
 impl FontStack {
+    pub fn rasterize_raw_scaled(
+        &mut self,
+        font: FontId,
+        glyph: GlyphId,
+        scale: f32,
+    ) -> Option<GlyphBitmap> {
+        let face = *self.faces.get(font.0)?;
+        let coords = self.coords[font.0].clone();
+        let sources = if self.is_primary(font) {
+            PRIMARY_SOURCES
+        } else {
+            FALLBACK_SOURCES
+        };
+        self.render(face, &coords, glyph, self.size * scale, sources)
+    }
+
     pub fn rasterize_with_room(
         &mut self,
         glyph: Glyph,
