@@ -3,8 +3,7 @@ use unicode_bidi::{bidi_class, BidiClass, BidiInfo};
 use zellij_utils::structured_render::GeometryRecord;
 
 use crate::emulation::screen_buffer::Occupancy;
-use crate::render::scene::runs::region_of;
-use crate::render::scene::RowCell;
+use crate::render::scene::{RowCell, WHOLE_GRID};
 
 #[derive(Default)]
 pub(super) struct RowBidi {
@@ -177,7 +176,18 @@ fn pane_region(
     if cells[col].held {
         return None;
     }
-    region_of(geometry, row, col)
+    if geometry.panes.is_empty() {
+        return Some(WHOLE_GRID);
+    }
+    let x = u16::try_from(col).ok()?;
+    let y = u16::try_from(row).ok()?;
+    let index = geometry
+        .panes
+        .iter()
+        .rposition(|pane| pane.contains(x, y))?;
+    geometry.panes[index]
+        .content_contains(x, y)
+        .then_some(index)
 }
 
 fn segment_has_rtl(cells: &[RowCell]) -> bool {
@@ -354,6 +364,43 @@ mod tests {
             assert_eq!(bidi.visual_col(border), border);
             assert!(!bidi.is_rtl(border));
         }
+    }
+
+    #[test]
+    fn floating_pane_frames_stay_above_reordered_tiled_content() {
+        let geometry = GeometryRecord {
+            panes: vec![
+                PaneRect {
+                    x: 0,
+                    y: 0,
+                    cols: 14,
+                    rows: 3,
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    flags: 0,
+                },
+                PaneRect {
+                    x: 4,
+                    y: 0,
+                    cols: 6,
+                    rows: 3,
+                    top: 1,
+                    bottom: 1,
+                    left: 1,
+                    right: 1,
+                    flags: PANE_FRAMED | zellij_utils::structured_render::PANE_FLOATING,
+                },
+            ],
+        };
+        let cells = row_from("سلام│test│ abc");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&cells, &geometry, 1);
+
+        assert_eq!(visual_string(&cells, &bidi), "مالس│test│ abc");
+        assert_eq!(bidi.visual_col(4), 4);
+        assert_eq!(bidi.visual_col(9), 9);
     }
 
     #[test]
