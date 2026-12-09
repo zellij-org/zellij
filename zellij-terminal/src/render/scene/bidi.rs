@@ -703,6 +703,41 @@ mod tests {
     }
 
     #[test]
+    fn concealing_one_half_of_lam_alef_leaves_only_the_other_letter_visible() {
+        use crate::render::atlas::{GlyphCache, Lookup};
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack};
+        use zellij_utils::structured_render::ATTR_HIDDEN;
+
+        let stack = FontStack::with_arabic_test_face(&FontOptions::default()).unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let background = Paints::default().background;
+        for (concealed_col, visible) in [(0, 'ا'), (1, 'ل')] {
+            let state = Painter::state(1, 4, |painter| {
+                for (col, letter) in ["ل", "ا"].into_iter().enumerate() {
+                    painter.styled(0, col, letter, |cell| {
+                        if col == concealed_col {
+                            cell.attrs |= ATTR_HIDDEN;
+                        }
+                    });
+                }
+            });
+            let Lookup::Rendered(isolated) = cache.glyph(FaceStyle::Regular, visible, 1) else {
+                panic!("expected an isolated {visible} glyph");
+            };
+            let scene = build(&state, &mut cache);
+            let visible_entries: Vec<_> = scene
+                .glyphs
+                .iter()
+                .filter(|quad| quad.color != background)
+                .map(|quad| quad.entry)
+                .collect();
+            assert_eq!(visible_entries, vec![isolated.entry]);
+        }
+    }
+
+    #[test]
     fn scene_handles_single_arabic_letter_and_missing_font_safely() {
         use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;

@@ -279,6 +279,7 @@ pub(super) fn rtl_slot(
         || entry.composing
         || entry.held
         || entry.continuation
+        || entry.paint.hidden
     {
         return None;
     }
