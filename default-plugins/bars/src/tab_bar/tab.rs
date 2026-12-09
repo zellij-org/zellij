@@ -135,8 +135,12 @@ pub fn tab_style(
     capabilities: PluginCapabilities,
     dimmed: bool,
     max_width: usize,
+    render_tab_index: bool,
 ) -> LinePart {
     let separator = tab_separator(capabilities);
+    if render_tab_index {
+        tabname = format!("[{}] {}", tab.position + 1, tabname);
+    }
 
     if tab.is_fullscreen_active {
         tabname.push_str(" (FULLSCREEN)");
