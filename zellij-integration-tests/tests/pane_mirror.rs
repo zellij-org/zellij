@@ -1808,16 +1808,13 @@ fn a_live_view_of_a_plugin_pane_is_refused() {
 }
 
 #[test]
-fn a_live_view_of_another_host_is_unsupported() {
+fn a_plugin_without_permission_to_use_remote_logins_cannot_show_a_pane_of_another_host() {
     let mut viewer = start_viewer();
     let mut args = target_args("anywhere", 1);
-    args.push(("host", "laptop".to_owned()));
+    args.push(("host", "https://laptop:8082".to_owned()));
     send_to_the_fixture(&viewer.zellij, "live_view_set", &args);
-    status_shows(
-        &viewer.zellij,
-        "the unsupported host placeholder",
-        "Unsupported host: laptop",
-    );
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    status_shows(&viewer.zellij, "the live view is still empty", "LV none");
     viewer.zellij.quit();
 }
 

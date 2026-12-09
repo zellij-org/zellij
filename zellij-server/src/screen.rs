@@ -37,8 +37,10 @@ use std::str;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::diagnostics::{self, DiagnosticsReplyTo};
 use crate::route::NotificationEnd;
 use crate::SharedKeybinds;
+use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection};
 
 mod attention;
 mod event_subscribers;
@@ -955,6 +957,7 @@ pub enum ScreenInstruction {
         completion_tx: Option<NotificationEnd>,
     },
     ListClientsToPlugin(PluginId, ClientId),
+    RequestDiagnostics(DiagnosticsRequest, DiagnosticsReplyTo),
     TogglePanePinned(ClientId, Option<NotificationEnd>),
     SetFloatingPanePinned(PaneId, bool),
     StackPanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
@@ -1022,6 +1025,14 @@ pub enum ScreenInstruction {
         response_channel: crossbeam::channel::Sender<zellij_utils::attention::SessionAttention>,
     },
     GlobalAttentionUpdate(zellij_utils::attention::GlobalAttention),
+    RemoteAttentionUpdate(
+        Vec<(
+            zellij_utils::remote::RemoteHost,
+            String,
+            zellij_utils::attention::SessionAttention,
+        )>,
+        Vec<String>,
+    ),
     ClientSessionHistory {
         client_id: ClientId,
         history: zellij_utils::session_history::SessionHistory,
@@ -1567,6 +1578,7 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::BreakPanesToTabWithIndex
             },
             ScreenInstruction::ListClientsToPlugin(..) => ScreenContext::ListClientsToPlugin,
+            ScreenInstruction::RequestDiagnostics(..) => ScreenContext::RequestDiagnostics,
             ScreenInstruction::TogglePanePinned(..) => ScreenContext::TogglePanePinned,
             ScreenInstruction::SetFloatingPanePinned(..) => ScreenContext::SetFloatingPanePinned,
             ScreenInstruction::StackPanes(..) => ScreenContext::StackPanes,
@@ -1636,6 +1648,7 @@ impl From<&ScreenInstruction> for ScreenContext {
             ScreenInstruction::GetSessionPreview { .. } => ScreenContext::GetSessionPreview,
             ScreenInstruction::GetSessionAttention { .. } => ScreenContext::GetSessionAttention,
             ScreenInstruction::GlobalAttentionUpdate(..) => ScreenContext::GlobalAttentionUpdate,
+            ScreenInstruction::RemoteAttentionUpdate(..) => ScreenContext::RemoteAttentionUpdate,
             ScreenInstruction::ClientSessionHistory { .. }
             | ScreenInstruction::UpdateClientSessionHistory { .. } => {
                 ScreenContext::ClientSessionHistory
@@ -2229,6 +2242,12 @@ pub(crate) struct Screen {
     pub attention: crate::attention::AttentionTracker,
     last_session_attention: Option<zellij_utils::attention::SessionAttention>,
     pub(crate) global_attention: Option<zellij_utils::attention::GlobalAttention>,
+    pub(crate) remote_attention: Vec<(
+        zellij_utils::remote::RemoteHost,
+        String,
+        zellij_utils::attention::SessionAttention,
+    )>,
+    pub(crate) remote_problems: Vec<String>,
     pub(crate) client_session_histories: HashMap<ClientId, attention::ClientSessionHistory>,
     last_session_history_infos:
         HashMap<ClientId, zellij_utils::session_history::SessionHistoryInfo>,
@@ -2537,7 +2556,7 @@ impl Screen {
             pane_render_subscribers: HashMap::new(),
             event_subscribers: Default::default(),
             pane_mirrors: Default::default(),
-            mirror_connector: Arc::new(zellij_utils::pane_mirror::LocalSocketConnector),
+            mirror_connector: Arc::new(zellij_utils::remote_mirror::RoutingConnector),
             live_views: Default::default(),
             background_plugin_subscriptions: HashMap::new(),
             last_reported_plugin_tab_indices: HashMap::new(),
@@ -2607,6 +2626,8 @@ impl Screen {
             attention: crate::attention::AttentionTracker::default(),
             last_session_attention: None,
             global_attention: None,
+            remote_attention: vec![],
+            remote_problems: vec![],
             client_session_histories: HashMap::new(),
             last_session_history_infos: HashMap::new(),
             remote_actions: crate::session_link::RemoteActions::default(),
@@ -3797,6 +3818,7 @@ impl Screen {
         if state.in_flight != Some(seq) {
             return Ok(());
         }
+        state.last_ack_rtt = state.in_flight_since.map(|since| since.elapsed());
         state.disarm();
         if state.overlay.is_dirty() {
             let next_seq = state.allocate_seq();
@@ -5940,6 +5962,12 @@ impl Screen {
                 }
             }
 
+            if let Some(deadline) = output.synchronized_render_deadline {
+                let _ = self
+                    .bus
+                    .senders
+                    .send_to_background_jobs(BackgroundJob::RenderToClientsAt(deadline));
+            }
             let pane_render_report = output.drain_pane_render_report();
 
             // Subscriber delivery — gated behind is_empty() for zero overhead
@@ -6172,6 +6200,13 @@ impl Screen {
                     tab.render(&mut watcher_output, Some(followed_client_id))
                         .context(err_context)
                         .non_fatal();
+                }
+
+                if let Some(deadline) = watcher_output.synchronized_render_deadline {
+                    let _ = self
+                        .bus
+                        .senders
+                        .send_to_background_jobs(BackgroundJob::RenderToClientsAt(deadline));
                 }
 
                 // Send the rendered output to all watcher clients
@@ -7006,6 +7041,7 @@ impl Screen {
                         mode,
                     ));
         }
+        self.report_client_count_to_remote_service();
         Ok(())
     }
 
@@ -7090,6 +7126,7 @@ impl Screen {
             self.tab_history.remove(&client_id);
         }
         self.connected_clients.borrow_mut().remove(&client_id);
+        self.report_client_count_to_remote_service();
         self.release_kitty_host_state(client_id);
         self.kitty_local_media.borrow_mut().remove(&client_id);
         let removed_kitty_capability = self
@@ -7170,6 +7207,48 @@ impl Screen {
             .send_to_plugin(PluginInstruction::Update(updates))
             .context("failed to update plugin visibility")
             .non_fatal();
+    }
+
+    /// What the screen knows about every client, including connections that
+    /// only have an output buffer (CLI ones), for the Clients diagnostics
+    /// section.
+    pub(crate) fn client_observations(&self) -> BTreeMap<ClientId, diagnostics::ClientObservation> {
+        let mut clients: BTreeMap<ClientId, diagnostics::ClientObservation> = BTreeMap::new();
+        let backlogs = self
+            .bus
+            .os_input
+            .as_ref()
+            .map(|os_input| os_input.client_output_backlogs())
+            .unwrap_or_default();
+        for (client_id, backlog) in backlogs {
+            clients.entry(client_id).or_default().output_backlog = Some(backlog);
+        }
+        for (client_id, is_web_client) in self.connected_clients.borrow().iter() {
+            clients.entry(*client_id).or_default().attached_as_web = Some(*is_web_client);
+        }
+        for client_id in self.watcher_clients.keys() {
+            let watcher = clients.entry(*client_id).or_default();
+            watcher.is_watcher = true;
+            // Every watcher mirrors the same client.
+            watcher.watching = self.followed_client_id;
+        }
+        for (client_id, host_terminal_env) in &self.client_host_terminal_env {
+            if let Some(client) = clients.get_mut(client_id) {
+                client.in_desktop_window = host_terminal_env
+                    .contains_key(zellij_utils::input::cli_assets::DESKTOP_TERMINAL_ENV_KEY);
+            }
+        }
+        for (client_id, state) in self.structured_render_clients.borrow().iter() {
+            if let Some(client) = clients.get_mut(client_id) {
+                client.structured_frames = state.enabled;
+                client.last_frame_ack = state.last_ack_rtt;
+                client.frame_awaiting_ack = state
+                    .in_flight
+                    .and(state.in_flight_since)
+                    .map(|since| since.elapsed());
+            }
+        }
+        clients
     }
 
     pub fn add_watcher_client(&mut self, client_id: ClientId) -> Result<()> {
@@ -7576,6 +7655,7 @@ impl Screen {
                 .collect(),
             creation_time,
             attention_muted: self.attention.session_is_muted(),
+            web_sharing_disabled: self.web_sharing.sharing_is_disabled(),
         };
         self.bus
             .senders
@@ -9095,26 +9175,42 @@ impl Screen {
         self.render(None)?;
         Ok(())
     }
+    pub fn break_multiple_panes_to_tab_with_id(
+        &mut self,
+        pane_ids: Vec<PaneId>,
+        tab_id: usize,
+        should_change_focus_to_target_tab: bool,
+        client_id: ClientId,
+    ) -> Result<Option<usize>> {
+        match self.get_tab_position_by_id(tab_id) {
+            Some(tab_position) => self.break_multiple_panes_to_tab_with_index(
+                pane_ids,
+                tab_position,
+                should_change_focus_to_target_tab,
+                client_id,
+            ),
+            None => {
+                log::error!("Tab with ID {} not found", tab_id);
+                Ok(None)
+            },
+        }
+    }
+
     pub fn break_multiple_panes_to_tab_with_index(
         &mut self,
         pane_ids: Vec<PaneId>,
         tab_index: usize,
         should_change_focus_to_new_tab: bool,
         client_id: ClientId,
-    ) -> Result<()> {
-        let all_tabs = self.get_tabs_mut();
-        let has_tab_with_index = all_tabs
-            .values()
-            .find(|t| t.position == tab_index)
-            .is_some();
-        if !has_tab_with_index {
+    ) -> Result<Option<usize>> {
+        let Some(target_tab_id) = self.get_tab_id_at_position(tab_index) else {
             log::error!("Cannot find tab with index: {tab_index}");
-            return Ok(());
-        }
+            return Ok(None);
+        };
         let mut extracted_panes = vec![];
         for pane_id in pane_ids {
-            for tab in all_tabs.values_mut() {
-                if tab.position == tab_index {
+            for tab in self.tabs.values_mut() {
+                if tab.id == target_tab_id {
                     continue;
                 }
                 // here we pass None instead of the client_id we have because we do not need to
@@ -9132,9 +9228,9 @@ impl Screen {
         }
         if extracted_panes.is_empty() {
             // nothing to do here...
-            return Ok(());
+            return Ok(Some(target_tab_id));
         }
-        if let Some(new_active_tab) = self.get_indexed_tab_mut(tab_index) {
+        if let Some(new_active_tab) = self.get_tab_by_id_mut(target_tab_id) {
             let tab_size = new_active_tab.size;
             for (_source_tab_id, pane_location, mut pane) in extracted_panes {
                 let pane_id = pane.pid();
@@ -9172,9 +9268,11 @@ impl Screen {
         } else {
             log::error!("Could not find tab with index: {:?}", tab_index);
             self.return_panes_to_their_tabs(extracted_panes);
+            self.log_and_report_session_state()?;
+            return Ok(None);
         }
         self.log_and_report_session_state()?;
-        Ok(())
+        Ok(Some(target_tab_id))
     }
     fn handle_break_pane_result(
         &mut self,
@@ -9854,7 +9952,7 @@ impl Screen {
             },
         }
     }
-    pub fn toggle_pane_pinned(&mut self, client_id: ClientId) {
+    pub fn toggle_pane_pinned(&mut self, client_id: ClientId) -> Result<()> {
         active_tab_and_connected_client_id!(
             self,
             client_id,
@@ -9862,8 +9960,13 @@ impl Screen {
                 tab.toggle_pane_pinned(client_id);
             }
         );
+        self.render(None)
     }
-    pub fn set_floating_pane_pinned(&mut self, pane_id: PaneId, should_be_pinned: bool) {
+    pub fn set_floating_pane_pinned(
+        &mut self,
+        pane_id: PaneId,
+        should_be_pinned: bool,
+    ) -> Result<()> {
         let mut found = false;
         for tab in self.tabs.values_mut() {
             if tab.has_pane_with_pid(&pane_id) {
@@ -9878,6 +9981,19 @@ impl Screen {
                 pane_id
             );
         }
+        self.render(None)
+    }
+    pub fn toggle_pane_pinned_by_pane_id(&mut self, pane_id: PaneId) -> Result<bool> {
+        let mut found = false;
+        for tab in self.tabs.values_mut() {
+            if tab.has_pane_with_pid(&pane_id) {
+                tab.toggle_pane_pinned_by_pane_id(pane_id);
+                found = true;
+                break;
+            }
+        }
+        self.render(None)?;
+        Ok(found)
     }
     pub fn stack_panes(&mut self, mut pane_ids_to_stack: Vec<PaneId>) -> Option<PaneId> {
         // if successful, returns the pane id of the last pane in the stack
@@ -12213,6 +12329,47 @@ pub(crate) fn screen_thread_main(
                         client_id,
                     ))
                     .with_context(err_context)
+                    .non_fatal();
+            },
+            ScreenInstruction::RequestDiagnostics(request, reply_to) => {
+                let mut report = DiagnosticsReport {
+                    sections: request.resolved_sections(),
+                    unsupported_sections: request.unsupported_sections(),
+                    // The plugin thread fills in the errors, and keeps to it.
+                    error_records_per_plugin: request.error_records_per_plugin,
+                    ..Default::default()
+                };
+                // One walk over every pane's scrollback serves both sections.
+                let wants_panes = request.includes(DiagnosticsSection::Panes);
+                let wants_memory = request.includes(DiagnosticsSection::Memory);
+                let panes = if wants_panes || wants_memory {
+                    diagnostics::collect_panes(screen.get_tabs().values())
+                } else {
+                    vec![]
+                };
+                if wants_memory {
+                    report.memory = Some(diagnostics::collect_memory(
+                        &panes,
+                        &screen.kitty_image_store.borrow(),
+                    ));
+                }
+                if wants_panes {
+                    report.panes = panes;
+                }
+                if request.includes(DiagnosticsSection::Queues) {
+                    report.queues = diagnostics::collect_queues(&screen.bus);
+                }
+                if request.includes(DiagnosticsSection::Clients) {
+                    report.clients = diagnostics::collect_clients(
+                        screen.client_observations(),
+                        crate::os_input_output::CLIENT_BUFFER_LIMIT,
+                    );
+                }
+                screen
+                    .bus
+                    .senders
+                    .send_to_plugin(PluginInstruction::DeliverDiagnostics(report, reply_to))
+                    .with_context(|| "failed to forward a diagnostics report")
                     .non_fatal();
             },
             ScreenInstruction::EditScrollback(client_id, ansi, completion_tx) => {
@@ -14649,22 +14806,15 @@ pub(crate) fn screen_thread_main(
                 client_id,
                 mut completion_tx,
             } => {
-                // Verify tab exists
-                if screen.get_tab_by_id(tab_id).is_none() {
-                    log::error!("Tab with ID {} not found", tab_id);
-                    // Don't set affected_tab_id, it will remain None to signal failure
-                } else {
-                    // break_multiple_panes_to_tab_with_index uses tab ID
-                    screen.break_multiple_panes_to_tab_with_index(
-                        pane_ids,
-                        tab_id,
-                        should_change_focus_to_target_tab,
-                        client_id,
-                    )?;
-                    // Set affected tab ID (tab_id is the ID here)
+                if let Some(target_tab_id) = screen.break_multiple_panes_to_tab_with_id(
+                    pane_ids,
+                    tab_id,
+                    should_change_focus_to_target_tab,
+                    client_id,
+                )? {
                     completion_tx
                         .as_mut()
-                        .map(|c| c.set_affected_tab_id(tab_id));
+                        .map(|c| c.set_affected_tab_id(target_tab_id));
                     let pane_group = screen.get_client_pane_group(&client_id);
                     if !pane_group.is_empty() {
                         let _ = screen.bus.senders.send_to_background_jobs(
@@ -14807,6 +14957,7 @@ pub(crate) fn screen_thread_main(
                         .collect(),
                     creation_time,
                     attention_muted: screen.attention.session_is_muted(),
+                    web_sharing_disabled: screen.web_sharing.sharing_is_disabled(),
                 };
 
                 let session_layout_metadata = if screen.session_serialization {
@@ -15324,17 +15475,16 @@ pub(crate) fn screen_thread_main(
                 client_id,
                 mut completion_tx,
             } => {
-                // tab_index is the target tab ID
-                screen.break_multiple_panes_to_tab_with_index(
+                if let Some(target_tab_id) = screen.break_multiple_panes_to_tab_with_index(
                     pane_ids,
                     tab_index,
                     should_change_focus_to_new_tab,
                     client_id,
-                )?;
-                // Set affected tab ID (tab_index is the ID here)
-                completion_tx
-                    .as_mut()
-                    .map(|c| c.set_affected_tab_id(tab_index));
+                )? {
+                    completion_tx
+                        .as_mut()
+                        .map(|c| c.set_affected_tab_id(target_tab_id));
+                }
                 let pane_group = screen.get_client_pane_group(&client_id);
                 if !pane_group.is_empty() {
                     let _ = screen.bus.senders.send_to_background_jobs(
@@ -15351,10 +15501,10 @@ pub(crate) fn screen_thread_main(
                 _completion_tx, // the action ends here, dropping this will release anything
                                 // waiting for it
             ) => {
-                screen.toggle_pane_pinned(client_id);
+                screen.toggle_pane_pinned(client_id)?;
             },
             ScreenInstruction::SetFloatingPanePinned(pane_id, should_be_pinned) => {
-                screen.set_floating_pane_pinned(pane_id, should_be_pinned);
+                screen.set_floating_pane_pinned(pane_id, should_be_pinned)?;
             },
             ScreenInstruction::StackPanes(
                 pane_ids_to_stack,
@@ -15666,6 +15816,10 @@ pub(crate) fn screen_thread_main(
             },
             ScreenInstruction::GlobalAttentionUpdate(global) => {
                 screen.set_global_attention(global);
+            },
+            ScreenInstruction::RemoteAttentionUpdate(remote, problems) => {
+                screen.remote_problems = problems;
+                screen.set_remote_attention(remote);
             },
             ScreenInstruction::ClientSessionHistory {
                 client_id,
@@ -16460,16 +16614,7 @@ pub(crate) fn screen_thread_main(
                 }
             },
             ScreenInstruction::TogglePanePinnedWithPaneId(pane_id, mut _completion_tx) => {
-                let all_tabs = screen.get_tabs_mut();
-                let mut found = false;
-                for tab in all_tabs.values_mut() {
-                    if tab.has_pane_with_pid(&pane_id) {
-                        tab.toggle_pane_pinned_by_pane_id(pane_id);
-                        found = true;
-                        break;
-                    }
-                }
-                if !found {
+                if !screen.toggle_pane_pinned_by_pane_id(pane_id)? {
                     log::error!("Pane with id {:?} not found", pane_id);
                     if let Some(ref mut c) = _completion_tx {
                         c.set_exit_status(1);

@@ -301,6 +301,10 @@ impl SessionTree {
         Some((tab_index, pane_index, pane.id))
     }
 
+    pub fn set_children(&mut self, session: &str, tabs: Vec<TreeTab>) -> bool {
+        self.store_children(session, tabs)
+    }
+
     fn store_children(&mut self, session: &str, tabs: Vec<TreeTab>) -> bool {
         if self.children.get(session) == Some(&tabs) {
             return false;

@@ -21,6 +21,7 @@ pub const PANE_MAX_WIDTH: usize = 20;
 pub const MIN_PANE_WIDTH: usize = 6;
 pub const MIN_TEXT_WIDTH: usize = 12;
 pub const TAB_SWITCH_HINT: &str = "<TAB> switch";
+pub const INBOX_DETAILS_ROOM: usize = 36;
 pub const EMPTY_INBOX_TEXT: &str = "Nothing in the inbox";
 pub const LIST_MIN_COLS: usize = 20;
 pub const LIST_MAX_COLS: usize = 32;
@@ -56,6 +57,7 @@ pub enum BrowserTab {
 pub struct ItemKey {
     pub session: String,
     pub pane_id: PaneId,
+    pub host: Option<String>,
 }
 
 impl ItemKey {
@@ -63,6 +65,7 @@ impl ItemKey {
         ItemKey {
             session: item.session.clone(),
             pane_id: item.item.pane_id,
+            host: item.host_url().map(|url| url.to_owned()),
         }
     }
 }
@@ -83,6 +86,7 @@ pub enum BrowserTarget {
     Action(ItemAction),
     ShowQuiet,
     LiveView,
+    Remote,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -245,6 +249,7 @@ pub fn closed_reason_text(reason: MirrorClosedReason) -> &'static str {
         MirrorClosedReason::ConnectionLost => "preview not available",
         MirrorClosedReason::ProtocolError => "protocol error",
         MirrorClosedReason::ContainsViewer => "it runs this session",
+        MirrorClosedReason::NotShared => "not open to this login on its machine",
     }
 }
 
@@ -762,7 +767,7 @@ impl Inbox {
     pub fn find(&self, key: &ItemKey) -> Option<&GlobalAttentionItem> {
         self.items()
             .iter()
-            .find(|item| item.is_same_pane(&key.session, &key.pane_id))
+            .find(|item| item.is_same_pane_on(key.host.as_deref(), &key.session, &key.pane_id))
     }
 
     fn items(&self) -> &[GlobalAttentionItem] {
@@ -813,13 +818,19 @@ impl Inbox {
     fn server_item(&self, key: &ItemKey) -> Option<&GlobalAttentionItem> {
         self.server_items()
             .iter()
-            .find(|item| item.is_same_pane(&key.session, &key.pane_id))
+            .find(|item| item.is_same_pane_on(key.host.as_deref(), &key.session, &key.pane_id))
     }
 
-    fn session_runs(&self, session: &str) -> bool {
+    fn session_runs(&self, known: &GlobalAttentionItem) -> bool {
         self.global
             .as_ref()
-            .map(|global| global.has_session(session))
+            .map(|global| match known.host_url() {
+                None => global.has_session(&known.session),
+                Some(url) => global
+                    .sessions
+                    .iter()
+                    .any(|s| s.host_url() == Some(url) && s.name == known.session),
+            })
             .unwrap_or(true)
     }
 
@@ -836,7 +847,7 @@ impl Inbox {
         let listed = std::mem::take(&mut self.listed);
         self.listed = listed
             .into_iter()
-            .filter(|known| self.session_runs(&known.session))
+            .filter(|known| self.session_runs(known))
             .filter_map(|known| {
                 let server = self.server_item(&ItemKey::of(&known));
                 if server.map(is_recalled).unwrap_or(false) {
@@ -998,6 +1009,19 @@ impl Inbox {
 
     pub fn dismiss_all(&mut self) {
         mark_all_seen(None);
+        let mut hosts: Vec<String> = self
+            .items()
+            .iter()
+            .filter_map(|item| item.host_url().map(|url| url.to_owned()))
+            .collect();
+        hosts.sort();
+        hosts.dedup();
+        for url in hosts {
+            remote_connections(remote::RemoteCommand::Attention {
+                url,
+                action: remote::RemoteAttentionAction::MarkAllSeen { session: None },
+            });
+        }
         let previous_position = self.selected_position(&self.ordered());
         let keys: Vec<ItemKey> = self.items().iter().map(ItemKey::of).collect();
         for key in keys {
@@ -1034,7 +1058,7 @@ impl Inbox {
         for index in self.flat_ordered() {
             let item = &self.items()[index];
             let section = if self.group_by_session {
-                Group::Session(item.session.clone(), item.is_current)
+                Group::Session(item.session_label(), item.is_current)
             } else {
                 Group::Status(Section::of(item))
             };
@@ -1175,6 +1199,9 @@ impl Inbox {
 
     pub fn toggle_selected_watch(&self) {
         if let Some(item) = self.selected_target() {
+            if remote_pane_action(item, remote::RemotePaneAction::ToggleWatch) {
+                return;
+            }
             toggle_session_pane_watch(&item.session, item.item.pane_id);
         }
     }
@@ -1302,7 +1329,14 @@ impl Inbox {
     pub fn go_to_selected(&self) -> bool {
         match self.selected_target() {
             Some(item) => {
-                focus_session_pane(&item.session, item.item.pane_id);
+                match item.host_url() {
+                    Some(url) => remote_connections(remote::RemoteCommand::Switch {
+                        url: url.to_owned(),
+                        session: item.session.clone(),
+                        pane_id: Some(item.item.pane_id),
+                    }),
+                    None => focus_session_pane(&item.session, item.item.pane_id),
+                }
                 true
             },
             None => false,
@@ -1311,6 +1345,9 @@ impl Inbox {
 
     pub fn mark_selected_seen(&self) {
         if let Some(item) = self.selected_target() {
+            if remote_pane_action(item, remote::RemotePaneAction::MarkSeen) {
+                return;
+            }
             mark_session_pane_seen(&item.session, item.item.pane_id);
         }
     }
@@ -1321,15 +1358,25 @@ impl Inbox {
         };
         let attention = &item.item.attention;
         let (session, pane_id) = (item.session.as_str(), item.item.pane_id);
-        if attention.is_muted() {
-            toggle_session_pane_mute(session, pane_id);
-            if attention.ignore_output {
+        let toggle_mute = || {
+            if !remote_pane_action(item, remote::RemotePaneAction::ToggleMute) {
+                toggle_session_pane_mute(session, pane_id);
+            }
+        };
+        let toggle_ignore = || {
+            if !remote_pane_action(item, remote::RemotePaneAction::ToggleIgnoreOutput) {
                 toggle_session_pane_ignore_output(session, pane_id);
             }
+        };
+        if attention.is_muted() {
+            toggle_mute();
+            if attention.ignore_output {
+                toggle_ignore();
+            }
         } else if !attention.ignore_output && attention.status == AttentionStatus::NewOutput {
-            toggle_session_pane_ignore_output(session, pane_id);
+            toggle_ignore();
         } else {
-            toggle_session_pane_mute(session, pane_id);
+            toggle_mute();
         }
     }
 
@@ -1362,7 +1409,14 @@ impl Inbox {
         )
     }
 
-    pub fn render_tabs(&mut self, sessions: usize, x: usize, y: usize, cols: usize) {
+    pub fn render_tabs_with(
+        &mut self,
+        sessions: usize,
+        remote: &[(String, bool)],
+        x: usize,
+        y: usize,
+        cols: usize,
+    ) {
         let (inbox, sessions) = self.tab_titles(sessions);
         let base = format!(" {} │ {}", inbox, sessions);
         let tab_hint = [TAB_SWITCH_HINT, "<TAB>", ""]
@@ -1393,7 +1447,40 @@ impl Inbox {
             text = text.color_range(3, hint_start..hint_start + "<TAB>".chars().count());
         }
         print_text_with_coordinates(text, x, y, Some(cols.max(1)), None);
-        self.tabs_row = Some((y, x + line.width(), x + cols));
+        let mut line_end = x + line.width();
+        self.browser_targets
+            .retain(|(_, _, t)| !matches!(t, BrowserTarget::Remote));
+        let keep_free = if self.tab == BrowserTab::Inbox
+            && (self.counted_count() > 0 || self.live_layout.is_some())
+        {
+            INBOX_DETAILS_ROOM
+        } else {
+            1
+        };
+        let start = line_end + 3;
+        let fitting = remote
+            .iter()
+            .find(|(label, _)| start + label.width() + 4 + keep_free < x + cols);
+        if let Some((label, warning)) = fitting {
+            let label_len = label.chars().count();
+            let mut label_text = Text::from(label.as_str());
+            label_text = if *warning {
+                label_text.error_color_range(0..label_len)
+            } else {
+                label_text
+            };
+            if let Some(key_at) = label.rfind("Ctrl e") {
+                let key_start = label[..key_at].chars().count();
+                label_text = label_text.color_range(3, key_start..key_start + "Ctrl e".len());
+            }
+            let mut button = Button::new(label_text).accent_brackets();
+            let width = button.natural_width();
+            button.render(start, y);
+            self.browser_targets
+                .push((y, start..start + width, BrowserTarget::Remote));
+            line_end = start + width;
+        }
+        self.tabs_row = Some((y, line_end, x + cols));
         self.browser_targets
             .retain(|(_, _, t)| !matches!(t, BrowserTarget::Tab(_)));
         let inbox_width = inbox.width();
@@ -1432,7 +1519,7 @@ impl Inbox {
                     .filter(|live| {
                         live.target
                             .as_ref()
-                            .map(|target| !self.is_own_session(&target.session))
+                            .map(|target| !self.is_own_target(target))
                             .unwrap_or(false)
                     })
                     .map(|live| live.resize_allowed)
@@ -1452,9 +1539,13 @@ impl Inbox {
         self.current_session.as_deref() == Some(session)
     }
 
+    fn is_own_target(&self, target: &PaneAddress) -> bool {
+        target.host.is_none() && self.is_own_session(&target.session)
+    }
+
     fn views_own_session(&self) -> bool {
         self.live_view_target()
-            .map(|key| self.is_own_session(&key.session))
+            .map(|key| key.host.is_none() && self.is_own_session(&key.session))
             .unwrap_or(false)
     }
 
@@ -1504,7 +1595,11 @@ impl Inbox {
     pub fn live_view_request(&self, layout: &LiveLayout) -> LiveView {
         let (x, y, cols, rows) = layout.view_rect();
         let target = match self.live_view_target() {
-            Some(key) => PaneAddress::local(key.session, key.pane_id),
+            Some(key) => PaneAddress {
+                host: key.host.map(HostId),
+                session: key.session,
+                pane_id: key.pane_id,
+            },
             None => PaneAddress::local("", PaneId::Terminal(0)),
         };
         LiveView {
@@ -1660,6 +1755,13 @@ impl Inbox {
         let Some(key) = self.live_view_target() else {
             return false;
         };
+        if let Some(MirrorState::Closed(reason)) = self.live.as_ref().map(|live| live.state) {
+            self.live_notice = Some(format!(
+                "Typing is not possible: {}",
+                closed_reason_text(reason)
+            ));
+            return true;
+        }
         self.live_notice = None;
         self.capture_target = Some(key);
         self.capture_tab = Some(self.tab);
@@ -1679,7 +1781,7 @@ impl Inbox {
             }
             return;
         }
-        let own = self.is_own_session(&target.session);
+        let own = self.is_own_target(target);
         let reported = Some(status.resize_allowed);
         let previous = self
             .live
@@ -1687,7 +1789,7 @@ impl Inbox {
             .filter(|live| {
                 live.target
                     .as_ref()
-                    .map(|previous| self.is_own_session(&previous.session) == own)
+                    .map(|previous| self.is_own_target(previous) == own)
                     .unwrap_or(false)
             })
             .map(|live| live.resize_allowed);
@@ -1715,12 +1817,16 @@ impl Inbox {
             let key = ItemKey {
                 session: target.session.clone(),
                 pane_id: target.pane_id,
+                host: target.host.as_ref().map(|host| host.0.clone()),
             };
             self.drop_key(&key);
             let session_ended =
                 status.state == MirrorState::Closed(MirrorClosedReason::SessionEnding);
             changed |= self.forget_listed_where(|known| {
-                ItemKey::of(known) == key || (session_ended && known.session == key.session)
+                ItemKey::of(known) == key
+                    || (session_ended
+                        && known.session == key.session
+                        && known.host_url() == key.host.as_deref())
             });
         }
         if status.input_captured {
@@ -1920,7 +2026,7 @@ impl Inbox {
         simplified_ui: bool,
     ) {
         self.browser_targets
-            .retain(|(_, _, t)| matches!(t, BrowserTarget::Tab(_)));
+            .retain(|(_, _, t)| matches!(t, BrowserTarget::Tab(_) | BrowserTarget::Remote));
         self.live_layout = None;
         if let Some(layout) = self.plan_live_layout(x, y, cols, rows) {
             if !self.wide_list {
@@ -2830,10 +2936,23 @@ impl Section {
 }
 
 fn session_name(item: &GlobalAttentionItem) -> String {
-    if item.is_current {
-        CURRENT_SESSION_LABEL.to_owned()
-    } else {
-        sanitize_display_text(&item.session)
+    item.session_label()
+}
+
+fn remote_pane_action(item: &GlobalAttentionItem, action: remote::RemotePaneAction) -> bool {
+    match item.host_url() {
+        Some(url) => {
+            remote_connections(remote::RemoteCommand::Attention {
+                url: url.to_owned(),
+                action: remote::RemoteAttentionAction::Pane {
+                    session: item.session.clone(),
+                    pane_id: item.item.pane_id,
+                    action,
+                },
+            });
+            true
+        },
+        None => false,
     }
 }
 
@@ -3066,6 +3185,7 @@ mod tests {
                     ..Default::default()
                 },
             },
+            host: None,
         }
     }
 
@@ -3136,6 +3256,7 @@ mod tests {
         inbox.select_item(ItemKey {
             session: "build".to_owned(),
             pane_id: PaneId::Terminal(4),
+            host: None,
         });
         assert!(inbox.show_quiet, "selecting a quiet item shows it");
         let mut calm = Inbox::default();
@@ -3166,6 +3287,7 @@ mod tests {
         inbox.select_item(ItemKey {
             session: "zed".to_owned(),
             pane_id: PaneId::Terminal(5),
+            host: None,
         });
         assert!(
             !inbox.show_quiet,
@@ -3329,6 +3451,7 @@ mod tests {
         inbox.select_item(ItemKey {
             session: "api".to_owned(),
             pane_id: PaneId::Terminal(1),
+            host: None,
         });
         inbox.update_global(global(vec![
             item("here", 2, AttentionStatus::Failed, 90),
@@ -3338,7 +3461,8 @@ mod tests {
             inbox.selected_item().map(ItemKey::of),
             Some(ItemKey {
                 session: "here".to_owned(),
-                pane_id: PaneId::Terminal(2)
+                pane_id: PaneId::Terminal(2),
+                host: None,
             })
         );
     }
@@ -3571,6 +3695,7 @@ mod tests {
         ItemKey {
             session: session.to_owned(),
             pane_id: PaneId::Terminal(id),
+            host: None,
         }
     }
 
@@ -3801,6 +3926,30 @@ mod tests {
             Some(key("other", 5))
         );
         assert_eq!(inbox.live_view_target(), Some(key("other", 5)));
+    }
+
+    #[test]
+    fn typing_into_a_view_that_was_refused_says_why_and_does_not_start() {
+        let mut inbox = Inbox::default();
+        inbox.update_global(global(vec![item("api", 1, AttentionStatus::NeedsYou, 10)]));
+        inbox.tab = BrowserTab::Inbox;
+        inbox.live_layout = LiveLayout::around_box(0, 0, 80, 20);
+        inbox.live = Some(LiveViewStatus {
+            target: None,
+            state: MirrorState::Closed(MirrorClosedReason::NotShared),
+            input_captured: false,
+            input_released_by: None,
+            resize_allowed: false,
+            pinned: false,
+            source_size: None,
+            release_key: String::new(),
+        });
+        assert!(inbox.start_typing());
+        assert!(inbox.capture_target.is_none());
+        assert_eq!(
+            inbox.live_notice.as_deref(),
+            Some("Typing is not possible: not open to this login on its machine")
+        );
     }
 
     #[test]
@@ -4400,6 +4549,7 @@ mod tests {
                     name: (*name).to_owned(),
                     is_current: false,
                     attention: Default::default(),
+                    host: None,
                 });
             }
         }

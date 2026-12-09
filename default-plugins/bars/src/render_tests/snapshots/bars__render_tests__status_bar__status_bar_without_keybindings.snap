@@ -1,0 +1,52 @@
+---
+source: default-plugins/bars/src/render_tests/status_bar.rs
+expression: report.finish()
+---
+== one line, Normal
+ 0 │                                                                                                                                                                │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: bg=text_unselected.bg
+
+== classic, Normal
+ 0 │                                                                                                                                                                │
+   │................................................................................................................................................................│
+ 1 │ Tip: UNBOUND => open new pane. UNBOUND => navigate between panes. UNBOUND => increase/decrease pane size.                                                      │
+   │......aaaaaaa...................aaaaaaa............................aaaaaaa......................................................................................│
+
+a: bold
+
+== one line, Pane
+ 0 │                                                                                                                                                              │
+   │abcddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+
+a: fg=ribbon_selected.base bg=text_unselected.e0 bold
+b: fg=text_unselected.e0 bg=text_unselected.e0 bold
+c: fg=text_unselected.e0 bg=ribbon_selected.base bold
+d: bg=text_unselected.bg
+
+== classic, Pane
+ 0 │                                                                                                                                                                │
+   │................................................................................................................................................................│
+ 1 │                                                                                                                                                                │
+   │................................................................................................................................................................│
+
+== one line, Locked
+ 0 │                                                                                                                                                                │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: bg=text_unselected.bg
+
+== classic, Locked
+ 0 │ <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                               │
+   │aaaaaaaaabcaaaaaaaabcaaaaaaaaaaabcaaaaaaaaabcaaaaaaaaaaabcaaaaaaaaaaaabcaaaaaaaaabdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                         │
+   │eeeeeeeeeeeeeeeeeeeeeeee........................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+b: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: bg=text_unselected.bg
+e: fg=text_unselected.base bold

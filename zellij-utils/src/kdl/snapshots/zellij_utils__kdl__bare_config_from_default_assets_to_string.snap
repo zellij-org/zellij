@@ -10,6 +10,7 @@ plugins {
     }
     configuration location="zellij:configuration"
     context-menu location="zellij:context-menu"
+    devtools location="zellij:devtools"
     filepicker location="zellij:strider" {
         cwd "/"
     }

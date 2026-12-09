@@ -1,6 +1,7 @@
 use crate::config::options::Options;
 use crate::input::clipboard::{Clipboard, ClipboardHandle};
 use crate::launch::configured;
+use crate::launch::configured_client;
 use crate::launch::connect;
 use crate::launch::installed_font_families;
 use crate::launch::load;
@@ -15,6 +16,7 @@ use crate::launch::remembered;
 use crate::launch::switch;
 use crate::launch::window_request;
 use crate::launch::without_session_options;
+use crate::launch::ConfiguredSession;
 use crate::launch::Loaded;
 use crate::launch::Plan;
 use crate::launch::Reach;
@@ -28,7 +30,7 @@ use anyhow::{anyhow, bail, Result};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use zellij_client::session_resolution::{self};
+use zellij_client::session_resolution::{self, AttachTarget};
 use zellij_client::ClientInfo;
 use zellij_utils::app_control::{AppReply, AppRequest, OpenWindowRequest};
 use zellij_utils::cli::{AttachArgs, CliArgs, TerminalArgs};
@@ -36,10 +38,15 @@ use zellij_utils::data::ConnectToSession;
 use zellij_utils::input::actions::initial_panes_from_cli;
 use zellij_utils::input::config::Config;
 use zellij_utils::input::options::Options as SessionOptions;
-use zellij_utils::input::options::PaneFrameStyle;
 use zellij_utils::sessions::generate_unique_session_name;
+use zellij_utils::setup::Setup;
 
-pub(crate) fn launch_app(args: TerminalArgs, opts: CliArgs, loaded: Option<Loaded>) -> Result<()> {
+pub(crate) fn launch_app(
+    args: TerminalArgs,
+    opts: CliArgs,
+    loaded: Option<Loaded>,
+    configured: Option<ConfiguredSession>,
+) -> Result<()> {
     let token = app::launch_token();
     let (handed, first) = match panel_view(&args) {
         Some(view) => (
@@ -52,9 +59,12 @@ pub(crate) fn launch_app(args: TerminalArgs, opts: CliArgs, loaded: Option<Loade
         None => {
             let mut request = window_request(&args);
             request.env = session::spawn::launcher_env();
+            if let Some(configured) = &configured {
+                configured.apply(&mut request);
+            }
             (
                 AppRequest::OpenWindow(request.clone()),
-                app::Intent::Open { request, token },
+                first_window_intent(request, token),
             )
         },
     };
@@ -81,6 +91,20 @@ pub(crate) fn launch_app(args: TerminalArgs, opts: CliArgs, loaded: Option<Loade
         Ok(app::control::instance::Claim::Handed(AppReply::Refused(text))) => bail!("{}", text),
         Ok(app::control::instance::Claim::Handed(_)) => Ok(()),
         Ok(app::control::instance::Claim::Primary(instance)) => {
+            if let Some(text) = configured.as_ref().and_then(ConfiguredSession::conflict) {
+                drop(instance);
+                let name = configured
+                    .map(|configured| configured.name)
+                    .unwrap_or_default();
+                if app::control::standalone::raise_in(
+                    &app::control::standalone::windows_dir(),
+                    &name,
+                    None,
+                ) {
+                    return Ok(());
+                }
+                return refuse(Refusal::new(text), &args, None);
+            }
             let (args, opts) = without_session_options(&args, &opts);
             let (config_options, settings) = match loaded.map_or_else(|| load(&args, &opts), Ok) {
                 Ok(loaded) => loaded,
@@ -107,6 +131,17 @@ pub(crate) fn launch_app(args: TerminalArgs, opts: CliArgs, loaded: Option<Loade
             };
             open_alone(args, opts, config_options, settings)
         },
+    }
+}
+
+pub(crate) fn first_window_intent(
+    request: OpenWindowRequest,
+    token: Option<String>,
+) -> app::Intent {
+    if request.configured_attach.is_some() {
+        app::window_intent(request, token)
+    } else {
+        app::Intent::Open { request, token }
     }
 }
 
@@ -241,6 +276,7 @@ pub(crate) fn run_app(
         dialer: Arc::new(Dialer {
             opts,
             config_options,
+            rereads_config: true,
             capabilities,
         }),
         config_path,
@@ -271,21 +307,42 @@ pub(crate) fn describe(poster: &window::AppPoster) -> AppReply {
 pub(crate) struct Dialer {
     pub(crate) opts: CliArgs,
     pub(crate) config_options: SessionOptions,
+    pub(crate) rereads_config: bool,
     pub(crate) capabilities: Capabilities,
 }
 
 impl Dialer {
+    pub(crate) fn current_options(&self) -> SessionOptions {
+        if !self.rereads_config {
+            return self.config_options.clone();
+        }
+        match Setup::from_cli_args(&self.opts) {
+            Ok((_, _, options, _, _)) => options,
+            Err(e) => {
+                report!(
+                    "the config file could not be read again, so new sessions use the one from when the app started: {}",
+                    e
+                );
+                self.config_options.clone()
+            },
+        }
+    }
+
     pub(crate) fn connect(
         &self,
         request: &OpenWindowRequest,
         geometry: Geometry,
     ) -> Result<session::connection::Connection> {
+        let options = self.options_for(request);
         let (reach, local_config) = match request.remote_url() {
             Some(_) => (
                 Reach::Remote(Box::new(remote_attach(request))),
                 remote::watched_config(&self.opts),
             ),
-            None => (Reach::Local(self.client_info(request)?), Default::default()),
+            None => (
+                Reach::Local(self.client_info_with(request, &options)?),
+                Default::default(),
+            ),
         };
         let target = Target {
             reach,
@@ -294,7 +351,7 @@ impl Dialer {
         connect(
             &target,
             &self.opts,
-            &self.options_for(request),
+            &options,
             geometry,
             (None, request.pane_id),
             local_config,
@@ -304,21 +361,27 @@ impl Dialer {
     }
 
     pub(crate) fn options_for(&self, request: &OpenWindowRequest) -> SessionOptions {
+        let config_options = self.current_options();
         match &request.options {
-            Some(options) => {
-                let mut merged = self.config_options.merge_from_cli(options.clone());
-                // `pane_frames false` in the config would hide the requested style, also on
-                // the server, which merges the config file again.
-                if let (Some(style), None) = (options.pane_frame_style, options.pane_frames) {
-                    merged.pane_frames = Some(style != PaneFrameStyle::None);
-                }
-                merged
-            },
-            None => self.config_options.clone(),
+            Some(options) => config_options.merge(options.clone()),
+            None => config_options,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn client_info(&self, request: &OpenWindowRequest) -> Result<ClientInfo> {
+        self.client_info_with(request, &self.options_for(request))
+    }
+
+    fn client_info_with(
+        &self,
+        request: &OpenWindowRequest,
+        options: &SessionOptions,
+    ) -> Result<ClientInfo> {
+        if let (Some(attach), Some(name)) = (request.configured_attach, request.session.as_ref()) {
+            return configured_client(name, attach, options, request.cwd.clone())
+                .map_err(|text| anyhow!("{}", text));
+        }
         let caller_cwd = request
             .cwd
             .clone()
@@ -345,19 +408,15 @@ impl Dialer {
                 )
             },
             Some(name) => {
-                let attach = AttachArgs {
+                let target = AttachTarget {
                     session_name: Some(name.clone()),
                     create: request.create,
                     force_run_commands: request.force_run_commands,
-                    ..AttachArgs::default()
+                    ..AttachTarget::default()
                 };
-                let mut resolved = session_resolution::resolve_attach(
-                    &attach,
-                    self.options_for(request),
-                    false,
-                    None,
-                )
-                .map_err(|failure| anyhow!("{}", failure.text()))?;
+                let mut resolved =
+                    session_resolution::resolve_attach(target, options.clone(), None)
+                        .map_err(|failure| anyhow!("{}", failure.text()))?;
                 if let Some(initial_panes) = initial_panes {
                     resolved.client.set_initial_panes(initial_panes);
                 }
@@ -388,7 +447,7 @@ fn remote_attach(request: &OpenWindowRequest) -> AttachArgs {
 
 impl Dialer {
     pub(crate) fn panel_options(&self) -> SessionOptions {
-        let mut options = self.config_options.clone();
+        let mut options = self.current_options();
         options.default_mode = Some(zellij_utils::data::InputMode::Locked);
         options.show_startup_tips = Some(false);
         options.show_release_notes = Some(false);
@@ -505,7 +564,7 @@ impl window::WindowMaker for Launcher {
             switch(
                 to,
                 &dialer.opts,
-                &dialer.config_options,
+                &dialer.current_options(),
                 geometry,
                 dialer.capabilities,
             )
@@ -555,5 +614,20 @@ impl window::WindowMaker for Launcher {
     fn panel_connector(&self) -> window::PanelConnector {
         let dialer = self.dialer.clone();
         Arc::new(move |geometry, view| dialer.connect_panel(geometry, view))
+    }
+
+    fn plain_request(&self) -> window::PlainRequest {
+        let dialer = self.dialer.clone();
+        Arc::new(move || dialer.plain_request())
+    }
+}
+
+impl Dialer {
+    pub(crate) fn plain_request(&self) -> OpenWindowRequest {
+        let mut request = OpenWindowRequest::default();
+        if let Some(configured) = ConfiguredSession::from_options(&self.current_options()) {
+            configured.apply(&mut request);
+        }
+        request
     }
 }

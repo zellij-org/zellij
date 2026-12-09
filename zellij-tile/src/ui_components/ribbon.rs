@@ -79,3 +79,12 @@ where
     result.push_str(&serialize_ribbon_line(ribbons));
     result
 }
+
+pub fn serialize_mode_separator(label: Option<&Text>) -> String {
+    let payload = label.map(|label| label.serialize()).unwrap_or_default();
+    format!("\u{1b}Pzmode_separator;{}\u{1b}\\", payload)
+}
+
+pub fn print_mode_separator(label: Option<&Text>) {
+    print!("{}", serialize_mode_separator(label));
+}

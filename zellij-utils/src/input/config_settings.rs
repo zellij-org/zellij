@@ -150,6 +150,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         stacked_pane_list,
         stacked_pane_list_orientation,
         show_startup_tips,
+        redact_diagnostics,
         show_release_notes,
         show_setup_screen,
         advanced_mouse_actions,
@@ -282,6 +283,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             display_text(stacked_pane_list_orientation),
         ),
         (SettingKey::ShowStartupTips, display_text(show_startup_tips)),
+        (
+            SettingKey::RedactDiagnostics,
+            display_text(redact_diagnostics),
+        ),
         (
             SettingKey::ShowReleaseNotes,
             display_text(show_release_notes),
@@ -983,6 +988,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
             options.stacked_pane_list_orientation = from.stacked_pane_list_orientation
         },
         SettingKey::ShowStartupTips => options.show_startup_tips = from.show_startup_tips,
+        SettingKey::RedactDiagnostics => options.redact_diagnostics = from.redact_diagnostics,
         SettingKey::ShowReleaseNotes => options.show_release_notes = from.show_release_notes,
         SettingKey::ShowSetupScreen => options.show_setup_screen = from.show_setup_screen,
         SettingKey::AdvancedMouseActions => {

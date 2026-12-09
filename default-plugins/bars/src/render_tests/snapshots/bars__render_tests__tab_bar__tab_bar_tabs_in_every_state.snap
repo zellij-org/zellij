@@ -1,0 +1,213 @@
+---
+source: default-plugins/bars/src/render_tests/tab_bar.rs
+expression: report.finish()
+---
+== Rgb, simplified_ui: false, active tab 0
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=ribbon_unselected.e3 bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+k: fg=text_unselected.base bg=player_1
+l: fg=text_unselected.base bg=player_2
+m: fg=text_unselected.base bg=player_3
+n: bg=text_unselected.bg
+
+== Rgb, simplified_ui: false, active tab 3
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+j: fg=text_unselected.base bg=player_1
+k: fg=text_unselected.base bg=player_2
+l: fg=text_unselected.base bg=player_3
+m: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, active tab 0
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e3 bg=ribbon_unselected.e1 bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
+i: fg=text_unselected.base bg=player_1
+j: fg=text_unselected.base bg=player_2
+k: fg=text_unselected.base bg=player_3
+l: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, active tab 3
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, active tab 0
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=ribbon_unselected.e3 bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+k: fg=text_unselected.base bg=player_1
+l: fg=text_unselected.base bg=player_2
+m: fg=text_unselected.base bg=player_3
+n: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, active tab 3
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+j: fg=text_unselected.base bg=player_1
+k: fg=text_unselected.base bg=player_2
+l: fg=text_unselected.base bg=player_3
+m: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, active tab 0
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e3 bg=ribbon_unselected.e1 bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+h: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
+i: fg=text_unselected.base bg=player_1
+j: fg=text_unselected.base bg=player_2
+k: fg=text_unselected.base bg=player_3
+l: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, active tab 3
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, active tab 0
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdefffffffffffffffffffgefffffffffffffgehhhhhhhhhgeffffffffgeffffffiigeffffffiigeffffffffgeffffffffgeffffffjjgeffffffffklmfgeffffffffiigefffgnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=ribbon_unselected.e3 bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+j: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+k: fg=text_unselected.base bg=player_1
+l: fg=text_unselected.base bg=player_2
+m: fg=text_unselected.base bg=player_3
+n: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, active tab 3
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  mute ⊘  users [   ] 日本語 ✓  +                                 │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccdbcccccccccccccccccccdbcccccccccccccdefffffffffgbccccccccdbcccccchhdbcccccchhdbccccccccdbccccccccdbcccccciidbccccccccjklcdbcccccccchhdbcccdmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim
+j: fg=text_unselected.base bg=player_1
+k: fg=text_unselected.base bg=player_2
+l: fg=text_unselected.base bg=player_3
+m: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, active tab 0
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccdddddddddddddeeeeeeeeeddddddddccccccffddddddggccccccccddddddddcccccchhddddddddijkdccccccccffdddllllllllllllllllllllllllllllllllllllllllllllllllllllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_hover.e3 bg=ribbon_hover.bg bold
+f: fg=ribbon_hover.base bg=ribbon_hover.bg
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+h: fg=ribbon_hover.base bg=ribbon_hover.bg dim
+i: fg=text_unselected.base bg=player_1
+j: fg=text_unselected.base bg=player_2
+k: fg=text_unselected.base bg=player_3
+l: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, active tab 3
+ 0 │ Zellij (my-session)  plain  full (FULLSCREEN)  sync (SYNC)  flash !  rung !  work >  done v  fail x  need !  mute -  users [   ] 日本語 v  +                                                           │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbcccccccccccccccccccbbbbbbbbbbbbbdddddddddbbbbbbbbcccccceebbbbbbffccccccccbbbbbbbbccccccggbbbbbbbbhijbcccccccceebbbkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+d: fg=ribbon_selected.e3 bg=ribbon_selected.bg bold
+e: fg=ribbon_hover.base bg=ribbon_hover.bg
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+g: fg=ribbon_hover.base bg=ribbon_hover.bg dim
+h: fg=text_unselected.base bg=player_1
+i: fg=text_unselected.base bg=player_2
+j: fg=text_unselected.base bg=player_3
+k: bg=text_unselected.bg

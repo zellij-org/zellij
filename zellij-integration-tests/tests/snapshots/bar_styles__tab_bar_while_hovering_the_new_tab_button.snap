@@ -1,0 +1,13 @@
+---
+source: zellij-integration-tests/tests/bar_styles.rs
+expression: "hovered.styled_rows(&[0])"
+---
+ 0 │ Zellij (bars)  Tab #1  +                                                                                                                                   │
+   │aaaaaaaaaaaaaaabbbbbbbbbcddddeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+c: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+d: fg=rgb(11,11,11) bg=rgb(220,220,220) bold
+e: fg=rgb(220,220,220) bg=rgb(11,11,11) bold
+f: bg=rgb(11,11,11)

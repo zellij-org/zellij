@@ -4,6 +4,5 @@ expression: normalized(&grid_snapshot)
 ---
  Zellij (test)  Tab #1  + 
 $ █
-────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 Rows: 10, Cols: 120, Received events: []
  Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT  BASE 

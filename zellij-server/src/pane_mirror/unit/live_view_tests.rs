@@ -2,7 +2,7 @@ use super::*;
 use crate::pane_mirror::view::MirrorEventRoute;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
-use zellij_utils::data::{BareKey, PaneId};
+use zellij_utils::data::{BareKey, MirrorClosedReason, PaneId};
 use zellij_utils::pane_mirror::{
     MirrorAttach, MirrorCell, MirrorConnector, MirrorEventSink, MirrorFrameEncoder, MirrorScreen,
     MirrorTransport, MirrorTransportEvent, SourceMessage, ViewerMessage,
@@ -176,6 +176,19 @@ fn capture_starts_only_for_a_focused_view_with_a_target_that_may_type() {
     let report = fixture.slot().report_if_changed().unwrap();
     assert!(report.input_captured);
     assert_eq!(report.input_released_by, None);
+}
+
+#[test]
+fn a_view_its_session_refused_cannot_capture() {
+    let mut fixture = fixture();
+    fixture.event(MirrorTransportEvent::Message(SourceMessage::closed(
+        MirrorClosedReason::NotShared,
+    )));
+    assert_eq!(
+        fixture.live_views.start_capture(KEY, true),
+        Err(CaptureRefusal::Closed)
+    );
+    assert!(!fixture.live_views.is_captured(PLUGIN, CLIENT));
 }
 
 #[test]

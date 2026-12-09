@@ -1,9 +1,8 @@
 #![cfg(unix)]
 
-use zellij_client::session_resolution::{self, ResolutionFailure, Stream};
+use zellij_client::session_resolution::{self, AttachTarget, ResolutionFailure, Stream};
 use zellij_client::ClientInfo;
 use zellij_integration_tests::{keys, LayoutInfo, TestRunner, TestSession, PROMPT, TERMINAL_SIZE};
-use zellij_utils::cli::AttachArgs;
 use zellij_utils::consts::session_layout_cache_file_name;
 use zellij_utils::input::options::Options;
 
@@ -24,16 +23,16 @@ layout {
 }
 "#;
 
-fn named(session_name: Option<&str>) -> AttachArgs {
-    AttachArgs {
+fn named(session_name: Option<&str>) -> AttachTarget {
+    AttachTarget {
         session_name: session_name.map(|name| name.to_owned()),
-        ..AttachArgs::default()
+        ..AttachTarget::default()
     }
 }
 
-fn resolved(args: &AttachArgs) -> Result<ClientInfo, ResolutionFailure> {
+fn resolved(target: AttachTarget) -> Result<ClientInfo, ResolutionFailure> {
     zellij_integration_tests::test_env::init();
-    session_resolution::resolve_attach(args, Options::default(), false, None)
+    session_resolution::resolve_attach(target, Options::default(), None)
         .map(|resolved| resolved.client)
 }
 
@@ -52,7 +51,7 @@ fn a_live_session_named_in_full_resolves_to_an_attach() {
     let mut zellij = start_named_session();
     let session_name = zellij.session_name().to_owned();
 
-    match resolved(&named(Some(&session_name))) {
+    match resolved(named(Some(&session_name))) {
         Ok(ClientInfo::Attach(name, _)) => assert_eq!(name, session_name),
         other => panic!("a live session resolved to {:?}", other.map(described)),
     }
@@ -66,7 +65,7 @@ fn a_live_session_named_by_a_unique_prefix_resolves_to_an_attach_on_its_full_nam
     let session_name = zellij.session_name().to_owned();
     let prefix = &session_name[..session_name.len() - 1];
 
-    match resolved(&named(Some(prefix))) {
+    match resolved(named(Some(prefix))) {
         Ok(ClientInfo::Attach(name, _)) => assert_eq!(name, session_name),
         other => panic!("a unique prefix resolved to {:?}", other.map(described)),
     }
@@ -96,7 +95,7 @@ fn a_dead_session_with_a_serialized_layout_resolves_to_a_resurrection_that_opens
     let session_id = zellij.session_id();
     zellij.quit();
 
-    match resolved(&named(Some(&session_name))) {
+    match resolved(named(Some(&session_name))) {
         Ok(ClientInfo::Resurrect(name, layout_path, force_run_commands, cwd)) => {
             assert_eq!(name, session_name);
             assert_eq!(layout_path, session_layout_cache_file_name(&session_id));
@@ -120,7 +119,7 @@ fn a_dead_session_with_a_serialized_layout_resolves_to_a_resurrection_that_opens
 fn an_unknown_name_is_refused_on_stderr_and_created_only_when_asked() {
     let unknown = "attach-parity-no-such-session";
 
-    let failure = resolved(&named(Some(unknown))).expect_err("an unknown name to be refused");
+    let failure = resolved(named(Some(unknown))).expect_err("an unknown name to be refused");
     assert_eq!(
         failure.message,
         format!("No session with the name '{}' found!", unknown)
@@ -130,7 +129,7 @@ fn an_unknown_name_is_refused_on_stderr_and_created_only_when_asked() {
 
     let mut creating = named(Some(unknown));
     creating.create = true;
-    match resolved(&creating) {
+    match resolved(creating) {
         Ok(ClientInfo::New(name, layout, _, _)) => {
             assert_eq!(name, unknown);
             assert!(layout.is_none());
@@ -141,13 +140,13 @@ fn an_unknown_name_is_refused_on_stderr_and_created_only_when_asked() {
 
 #[test]
 fn no_name_at_all_takes_the_only_live_session_and_refuses_when_there_is_none() {
-    let failure = resolved(&named(None)).expect_err("no session to attach to");
+    let failure = resolved(named(None)).expect_err("no session to attach to");
     assert_eq!(failure.message, "No active zellij sessions found.");
     assert_eq!(failure.stream, Stream::Err);
 
     let mut zellij = start_named_session();
     let session_name = zellij.session_name().to_owned();
-    match resolved(&named(None)) {
+    match resolved(named(None)) {
         Ok(ClientInfo::Attach(name, _)) => assert_eq!(name, session_name),
         other => panic!("a lone live session resolved to {:?}", other.map(described)),
     }

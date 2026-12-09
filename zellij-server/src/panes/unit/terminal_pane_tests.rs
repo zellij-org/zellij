@@ -1571,3 +1571,20 @@ fn user_variables_coexist_with_iterm_host_and_directory_reports() {
         Some("Qg==")
     );
 }
+
+#[test]
+pub fn program_output_drops_the_cursor_column_a_resize_pulled_back() {
+    let mut pane = mirror_source_pane(31, 6);
+    pane.handle_pty_bytes(b"first\r\n> prompt text here okay \x1b[J".to_vec());
+    let mut geom = pane.position_and_size();
+    geom.cols.set_inner(23);
+    pane.set_geom(geom);
+    assert_eq!(pane.grid.cursor_coordinates(), Some((22, 1, true)));
+
+    // the program moves the cursor away and back to the cell the resize pulled it to, so
+    // that cell is now where the program wants it
+    pane.handle_pty_bytes(b"\x1b[1;1H\x1b[2;23H".to_vec());
+    geom.cols.set_inner(31);
+    pane.set_geom(geom);
+    assert_eq!(pane.grid.cursor_coordinates(), Some((22, 1, true)));
+}

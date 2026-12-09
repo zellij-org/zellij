@@ -1,0 +1,16 @@
+---
+source: zellij-integration-tests/tests/bar_styles.rs
+expression: first_and_last_rows(&grid_snapshot)
+---
+ 0 │ Zellij (bars)  Tab #1  +                                                                                                                                       │
+   │aaaaaaaaaaaaaaabbbbbbbbcccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+ 1 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                Alt +  <n> New Pane  <f> Floating  │
+   │aaaaaaaaeefeeeeeeeeefeeeeeeeeefeeeeeeeefeeeeeeeeeeefeeeeeeeeefeeeeeeeeeeefeeeeeeeeeeeefeeeeeeeaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaggggggeefeeeeeeeeeeeeefeeeeeeeeeeed│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+c: fg=rgb(11,11,11) bg=rgb(220,220,220) bold
+d: bg=rgb(11,11,11)
+e: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+f: fg=rgb(79,26,34) bg=rgb(152,152,152) bold
+g: fg=rgb(255,145,70) bg=rgb(11,11,11) bold
