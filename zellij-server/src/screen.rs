@@ -9780,6 +9780,19 @@ impl Screen {
             .map(|tab| tab.active_pane_is_scrolled(client_id))
             .unwrap_or(false)
     }
+    // Known limitation, with scroll_mode_sync on: a return to the live bottom
+    // that takes more than one row quantum, as from deep scrollback, finishes
+    // in deferred steps after this check, so the client can stay in Scroll
+    // mode at the live prompt until it leaves Scroll mode. Mode sync has
+    // related gaps, such as pane-targeted input, other clients on the same
+    // pane and ScrollToNextPrompt. Syncing on each deferred step, or counting a pane
+    // heading to the bottom as unscrolled, both race with output catch-up,
+    // wheel scrolling and focus changes while a mode change is queued. A
+    // proper fix decides the mode against the focus and scroll intent that
+    // are current when the change is applied, and uses each client's
+    // configured default mode, which the server keeps, for all of these
+    // decisions, not ModeInfo's base_mode, which SwitchModeForAllClients
+    // overwrites.
     fn sync_scroll_mode_if_scroll_changed(
         &mut self,
         client_id: ClientId,
