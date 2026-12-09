@@ -377,15 +377,10 @@ mod tests {
     use super::*;
     use crate::text::font::{FaceStyle, FontOptions, DEFAULT_FONT_SIZE};
 
-    fn arabic_stack_and_font() -> Option<(FontStack, FontId)> {
-        let mut stack = FontStack::build(&FontOptions {
-            size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
-            ..FontOptions::default()
-        })
-        .ok()?;
-        let font = stack.lookup(FaceStyle::Regular, 'م')?.font;
-        Some((stack, font))
+    fn arabic_stack_and_font() -> (FontStack, FontId) {
+        let mut stack = FontStack::with_arabic_test_face(&FontOptions::default()).unwrap();
+        let font = stack.lookup(FaceStyle::Regular, 'م').unwrap().font;
+        (stack, font)
     }
 
     #[test]
@@ -398,9 +393,7 @@ mod tests {
 
     #[test]
     fn shape_rtl_joins_arabic_letters_in_visual_order() {
-        let Some((mut stack, font)) = arabic_stack_and_font() else {
-            return;
-        };
+        let (mut stack, font) = arabic_stack_and_font();
         let isolated_meem = stack.lookup(FaceStyle::Regular, 'م').unwrap().glyph;
         let glyphs = stack.shape_rtl(font, &["م", "ر", "ح", "ب", "ا"]);
         assert_eq!(glyphs.len(), 5);
@@ -415,9 +408,7 @@ mod tests {
 
     #[test]
     fn shape_rtl_forms_lam_alef_ligature_spanning_two_cells() {
-        let Some((mut stack, font)) = arabic_stack_and_font() else {
-            return;
-        };
+        let (mut stack, font) = arabic_stack_and_font();
         let glyphs = stack.shape_rtl(font, &["س", "ل", "ا", "م"]);
         // 'س' + 'لا' (ligature over cells 1..3) + 'م' = 3 glyphs instead of 4
         assert_eq!(glyphs.len(), 3, "expected lam-alef ligature: {:?}", glyphs);
@@ -430,9 +421,7 @@ mod tests {
 
     #[test]
     fn shape_rtl_preserves_arabic_diacritics_attached_to_cells() {
-        let Some((mut stack, font)) = arabic_stack_and_font() else {
-            return;
-        };
+        let (mut stack, font) = arabic_stack_and_font();
         let plain = stack.shape_rtl(font, &["م", "ر", "ح", "ب", "ا"]);
         let vocalized = stack.shape_rtl(font, &["مَ", "رْ", "حَ", "بً", "ا"]);
         // 5 base letters + 4 harakat marks = 9 glyphs
@@ -462,9 +451,7 @@ mod tests {
 
     #[test]
     fn shape_rtl_respects_zwnj_to_break_joining() {
-        let Some((mut stack, font)) = arabic_stack_and_font() else {
-            return;
-        };
+        let (mut stack, font) = arabic_stack_and_font();
         let joined = stack.shape_rtl(font, &["ب", "ب"]);
         let separated = stack.shape_rtl(font, &["ب\u{200c}", "ب"]);
         assert_eq!(joined.len(), 2);

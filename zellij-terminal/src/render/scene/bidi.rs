@@ -467,9 +467,8 @@ mod tests {
         use crate::testing::painter::Painter;
         use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
 
-        let stack = FontStack::build(&FontOptions {
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ..FontOptions::default()
         })
         .unwrap();
@@ -553,9 +552,8 @@ mod tests {
                 },
             ],
         };
-        let stack = FontStack::build(&FontOptions {
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ..FontOptions::default()
         })
         .unwrap();
@@ -588,17 +586,13 @@ mod tests {
         use crate::testing::painter::Painter;
         use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
 
-        let stack = FontStack::build(&FontOptions {
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ligatures: false,
             ..FontOptions::default()
         })
         .unwrap();
         let mut cache = GlyphCache::new(stack);
-        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
-            return;
-        }
         let metrics = cache.metrics();
         let cell_w = metrics.width as i32;
         let cell_h = metrics.height as i32;
@@ -652,19 +646,15 @@ mod tests {
         use crate::render::scene::test_helpers::build_at;
         use crate::render::scene::{BlinkPhase, CursorOptions};
         use crate::testing::painter::Painter;
-        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
         use zellij_utils::structured_render::WireColor;
 
-        let stack = FontStack::build(&FontOptions {
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ..FontOptions::default()
         })
         .unwrap();
         let mut cache = GlyphCache::new(stack);
-        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
-            return;
-        }
         let paints = Paints::default();
         let red = WireColor::Indexed(1).pack();
         let green = WireColor::Indexed(2).pack();
@@ -724,11 +714,11 @@ mod tests {
         let state = Painter::state(1, 6, |painter| painter.text(0, 0, "مرحبا"));
         let scene = build(&state, &mut embedded);
         assert!(!scene.rects.is_empty());
+        assert!(scene.glyphs.is_empty());
 
-        // Single Arabic letter with system font -> draws cleanly without panicking
-        let stack = FontStack::build(&crate::text::font::FontOptions {
+        // A single letter can be drawn through the Arabic fallback.
+        let stack = FontStack::with_arabic_test_face(&crate::text::font::FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ..Default::default()
         })
         .unwrap();
@@ -773,18 +763,14 @@ mod tests {
         use crate::render::scene::test_helpers::build_at;
         use crate::render::scene::{BlinkPhase, CursorOptions};
         use crate::testing::painter::Painter;
-        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
 
-        let stack = FontStack::build(&FontOptions {
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ..FontOptions::default()
         })
         .unwrap();
         let mut cache = GlyphCache::new(stack);
-        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
-            return;
-        }
         let cell_w = cache.metrics().width as i32;
         let cell_h = cache.metrics().height;
 
@@ -860,18 +846,14 @@ mod tests {
         use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;
         use crate::testing::painter::Painter;
-        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
 
-        let stack = FontStack::build(&FontOptions {
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
             size: DEFAULT_FONT_SIZE,
-            system_fonts: true,
             ..FontOptions::default()
         })
         .unwrap();
         let mut cache = GlyphCache::new(stack);
-        if cache.face_of(FaceStyle::Regular, 'م').is_none() {
-            return;
-        }
         let cell_w = cache.metrics().width as i32;
 
         // Multi-space padding ("مرحبا     سلام"): visual order has "سلام" at cols 0..4,
@@ -908,72 +890,33 @@ mod tests {
     }
 
     #[test]
-    fn headless_renders_arabic_lines_visually() {
-        use crate::emulation::screen_buffer::CursorShape;
+    fn headless_draws_ink_for_the_arabic_ligature() {
         use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;
         use crate::testing::headless::Headless;
         use crate::testing::painter::Painter;
         use crate::text::font::{FontOptions, FontStack};
-        use zellij_utils::structured_render::{WireColor, ATTR_BOLD};
 
         let Some(mut gpu) = Headless::exclusive() else {
             return;
         };
-        let stack = FontStack::build(&FontOptions {
-            size: 20.0,
-            system_fonts: true,
-            ..FontOptions::default()
-        })
-        .unwrap();
+        let stack = FontStack::with_arabic_test_face(&FontOptions::default()).unwrap();
         let mut cache = GlyphCache::new(stack);
-        let pill_bg = WireColor::Indexed(8).pack();
-        let state = Painter::state(7, 120, |painter| {
-            painter.text(0, 0, "أهلاً يا محمد! ");
-            painter.wide(0, 15, '👋');
-            let p1 = "دي تجربة سريعة عشان تتأكد إن كل الحالات شغالة تمام في ";
-            let p1_len = p1.chars().count();
-            painter.text(1, 0, p1);
-            painter.styled(1, p1_len, "zellij terminal", |c| c.bg = pill_bg);
-            painter.text(1, p1_len + 15, ":");
-            let b1_head = "• جملة عربي عادية + لام ألف:";
-            let b1_len = b1_head.chars().count();
-            painter.styled(2, 0, b1_head, |c| c.attrs |= ATTR_BOLD);
-            painter.text(
-                2,
-                b1_len,
-                " مرحباً بك في العالم، السلام عليكم ولا توجد أي مشكلة بإذن الله!",
-            );
-            let b3_head = "• عربي مع إنجليزي وأرقام وأقواس:";
-            let mut col = 0;
-            painter.styled(3, col, b3_head, |c| c.attrs |= ATTR_BOLD);
-            col += b3_head.chars().count();
-            let seg1 = " تم تشغيل ";
-            painter.text(3, col, seg1);
-            col += seg1.chars().count();
-            painter.styled(3, col, "zellij terminal", |c| c.bg = pill_bg);
-            col += 15;
-            let seg2 = " بنجاح مع دعم ";
-            painter.text(3, col, seg2);
-            col += seg2.chars().count();
-            painter.styled(3, col, "BiDi", |c| c.bg = pill_bg);
-            col += 4;
-            painter.text(3, col, " و ");
-            col += 3;
-            painter.styled(3, col, "swash", |c| c.bg = pill_bg);
-            col += 5;
-            painter.text(3, col, " (اختبار 123 من داخل الترمينال).");
-            painter.cluster(4, 0, "مَ", 1);
-            painter.cluster(4, 1, "رْ", 1);
-            painter.cluster(4, 2, "حَ", 1);
-            painter.cluster(4, 3, "بً", 1);
-            painter.text(4, 4, "ا");
-            painter.text(5, 0, "Hello مرحبا 123 world");
-            painter.text(6, 0, "> مرحبا");
-            painter.cursor(6, 7, CursorShape::Block);
+        let state = Painter::state(1, 4, |painter| painter.text(0, 0, "لا"));
+        let scene = build(&state, &mut cache);
+        let [ligature] = scene.glyphs.as_slice() else {
+            panic!("expected one lam-alef glyph, found {}", scene.glyphs.len());
+        };
+        assert!(scene.rects.is_empty(), "Arabic must render without tofu");
+
+        let rendered = gpu.get().render(&scene, cache.atlases()).unwrap();
+        let width = rendered.width as usize;
+        let left = ligature.x as usize;
+        let top = ligature.y as usize;
+        let has_ligature_ink = (top..top + ligature.entry.height as usize).any(|y| {
+            (left..left + ligature.entry.width as usize)
+                .any(|x| rendered.pixels[(y * width + x) * 4] > 100)
         });
-        let built = build(&state, &mut cache);
-        let rendered = gpu.get().render(&built, cache.atlases()).unwrap();
-        assert!(rendered.pixels.chunks_exact(4).any(|px| px[0] > 100));
+        assert!(has_ligature_ink, "expected ink in the Arabic glyph bounds");
     }
 }
