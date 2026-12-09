@@ -23,7 +23,7 @@ impl RowBidi {
     pub(super) fn compute(&mut self, cells: &[RowCell], geometry: &GeometryRecord, row: usize) {
         self.clear();
         let cols = cells.len();
-        if cols == 0 {
+        if !segment_has_rtl(cells) {
             return;
         }
 
@@ -269,6 +269,8 @@ mod tests {
     fn ascii_row_takes_fast_path_with_identity_mapping() {
         let cells = row_from("hello world");
         let mut bidi = RowBidi::default();
+        bidi.compute(&row_from("سلام"), &GeometryRecord::default(), 0);
+        assert!(bidi.has_rtl());
         bidi.compute(&cells, &GeometryRecord::default(), 0);
         assert!(!bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "hello world");
