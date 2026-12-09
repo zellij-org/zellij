@@ -1,6 +1,8 @@
+use crate::web_client::types::ConnectionTable;
 use axum_server::Handle;
 use interprocess::local_socket::traits::tokio::Listener;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zellij_utils::consts::{ipc_bind_async, WEBSERVER_SOCKET_PATH};
 use zellij_utils::prost::Message;
@@ -65,6 +67,7 @@ pub async fn listen_to_web_server_instructions(
     id: &str,
     web_server_ip: IpAddr,
     web_server_port: u16,
+    connection_table: Arc<Mutex<ConnectionTable>>,
 ) {
     loop {
         let receiver = create_webserver_receiver(id).await;
@@ -80,7 +83,36 @@ pub async fn listen_to_web_server_instructions(
                             version: zellij_utils::consts::VERSION.to_string(),
                             ip: web_server_ip.to_string(),
                             port: web_server_port,
+                            fingerprint: super::SERVER_FINGERPRINT.get().cloned(),
+                            https: super::SERVER_IS_HTTPS
+                                .load(std::sync::atomic::Ordering::Relaxed),
                         });
+                        let _ = send_webserver_response(&mut receiver, response).await;
+                    },
+                    InstructionForWebServer::ListConnections => {
+                        let connections = connection_table.lock().unwrap().incoming_connections();
+                        let response = WebServerResponse::Connections(connections);
+                        let _ = send_webserver_response(&mut receiver, response).await;
+                    },
+                    InstructionForWebServer::DisconnectConnection(client_id) => {
+                        let closed = connection_table.lock().unwrap().kick_client(&client_id);
+                        let response = WebServerResponse::Ack {
+                            closed: closed as u32,
+                        };
+                        let _ = send_webserver_response(&mut receiver, response).await;
+                    },
+                    InstructionForWebServer::DisconnectToken(token_name) => {
+                        let closed = {
+                            let mut table = connection_table.lock().unwrap();
+                            let clients = table.clients_of_token(&token_name);
+                            clients
+                                .iter()
+                                .filter(|client_id| table.kick_client(client_id))
+                                .count()
+                        };
+                        let response = WebServerResponse::Ack {
+                            closed: closed as u32,
+                        };
                         let _ = send_webserver_response(&mut receiver, response).await;
                     },
                 },

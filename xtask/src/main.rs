@@ -96,12 +96,12 @@ fn workspace_members() -> &'static Vec<WorkspaceMember> {
                 extra_artifacts: &[],
             },
             WorkspaceMember {
-                crate_name: "zellij-utils",
-                build: false,
+                crate_name: "default-plugins/devtools",
+                build: true,
                 extra_artifacts: &[],
             },
             WorkspaceMember {
-                crate_name: "zellij-tile-utils",
+                crate_name: "zellij-utils",
                 build: false,
                 extra_artifacts: &[],
             },

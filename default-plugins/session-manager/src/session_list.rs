@@ -364,7 +364,7 @@ impl SessionList {
         self.session_ui_infos
             .iter()
             .filter_map(|s| {
-                if !s.is_current_session {
+                if !s.is_current_session && !s.name.contains('/') {
                     Some(s.name.clone())
                 } else {
                     None

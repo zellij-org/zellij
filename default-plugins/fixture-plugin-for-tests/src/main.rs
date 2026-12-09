@@ -356,6 +356,17 @@ impl ZellijPlugin for State {
         if attention_fixture || live_view_fixture {
             permissions.push(PermissionType::ReadPaneContents);
         }
+        let diagnostics_fixture = configuration
+            .get("diagnostics_fixture")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        if diagnostics_fixture {
+            permissions.push(PermissionType::ReadDiagnostics);
+        }
+        let trace_fixture = configuration
+            .get("trace_fixture")
+            .map(|v| v == "true")
+            .unwrap_or(false);
         request_permission(&permissions);
         let should_subscribe_initial_keybinds = configuration
             .get("subscribe_initial_keybinds")
@@ -420,6 +431,12 @@ impl ZellijPlugin for State {
         }
         if should_subscribe_settings_entries {
             subscribe(&[EventType::PluginSettingsEntries]);
+        }
+        if diagnostics_fixture {
+            subscribe(&[EventType::Diagnostics]);
+        }
+        if trace_fixture {
+            subscribe(&[EventType::PluginApiTrace]);
         }
         watch_filesystem();
     }
@@ -981,6 +998,19 @@ impl ZellijPlugin for State {
                         "Pane info: {:?}",
                         get_pane_info(self.target_pane())
                     ));
+                },
+                BareKey::Char('u') if key.has_only_modifiers(&[KeyModifier::Super]) => {
+                    request_diagnostics(&[]);
+                },
+                BareKey::Char('v') if key.has_only_modifiers(&[KeyModifier::Super]) => {
+                    // This fixture never asks for StartWebServer, so the
+                    // diagnostics tests expect this to be denied and logged.
+                    start_web_server();
+                },
+                BareKey::Char('w') if key.has_only_modifiers(&[KeyModifier::Super]) => {
+                    // There's no such program, and the host swallows the
+                    // failure: the diagnostics tests expect it logged.
+                    exec_cmd(&["zellij-fixture-no-such-program"]);
                 },
                 BareKey::Char('t') if key.has_only_modifiers(&[KeyModifier::Super]) => {
                     let session = self.target_session();

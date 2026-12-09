@@ -15,6 +15,12 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
 const MAX_CSI_PARAMS: usize = 32;
 const MAX_FORWARDED: usize = 2;
 const MAX_OSC_LEN: usize = 8192;
+// A copy is base64 inside an OSC 52, so it needs far more room than a title
+// or a notification: 4 MiB of text fits a million characters of any script,
+// and the 64 bytes on top leave room for the `52;` and the selection.
+const MAX_CLIPBOARD_BYTES: usize = 4 * 1024 * 1024;
+const MAX_CLIPBOARD_OSC_LEN: usize = 64 + MAX_CLIPBOARD_BYTES.div_ceil(3) * 4;
+const CLIPBOARD_PREFIX: &[u8] = b"52;";
 const MAX_IMAGE_BYTES: usize = 104_857_600;
 const SHM_DIR: &str = "/dev/shm";
 
@@ -97,7 +103,7 @@ fn title_body(osc: &[u8]) -> Option<&[u8]> {
 }
 
 fn clipboard_body(osc: &[u8]) -> Option<String> {
-    let rest = osc.strip_prefix(b"52;")?;
+    let rest = osc.strip_prefix(CLIPBOARD_PREFIX)?;
     let separator = rest.iter().position(|byte| *byte == b';')?;
     let encoded = &rest[separator + 1..];
     if encoded == b"?" {
@@ -188,6 +194,7 @@ pub struct ApcFilter {
     state: FilterState,
     params: Vec<u8>,
     osc: Vec<u8>,
+    osc_overflowed: bool,
 }
 
 impl ApcFilter {
@@ -196,6 +203,7 @@ impl ApcFilter {
             state: FilterState::Ground,
             params: Vec::new(),
             osc: Vec::new(),
+            osc_overflowed: false,
         }
     }
 
@@ -219,6 +227,7 @@ impl ApcFilter {
                 b']' => {
                     self.state = FilterState::OscForward;
                     self.osc.clear();
+                    self.osc_overflowed = false;
                     Step::forward(&[0x1b, b']'])
                 },
                 other => {
@@ -258,13 +267,30 @@ impl ApcFilter {
     }
 
     fn record_osc(&mut self, byte: u8) {
-        if self.osc.len() < MAX_OSC_LEN {
+        if self.osc.len() < self.osc_limit() {
             self.osc.push(byte);
+        } else {
+            self.osc_overflowed = true;
+        }
+    }
+
+    fn osc_limit(&self) -> usize {
+        match self.osc.starts_with(CLIPBOARD_PREFIX) {
+            true => MAX_CLIPBOARD_OSC_LEN,
+            false => MAX_OSC_LEN,
         }
     }
 
     fn finish_osc(&mut self, terminator: &[u8]) -> Step {
         let body = std::mem::take(&mut self.osc);
+        let overflowed = std::mem::take(&mut self.osc_overflowed);
+        if overflowed && body.starts_with(CLIPBOARD_PREFIX) {
+            report!(
+                "refusing a copy of more than {} bytes; the clipboard is unchanged",
+                MAX_CLIPBOARD_BYTES
+            );
+            return Step::boundary(terminator);
+        }
         match osc_signal(&body) {
             Some(signal) => Step::signal(terminator, signal),
             None => Step::boundary(terminator),
@@ -480,6 +506,79 @@ mod tests {
             .prefix("zellij-terminal-media-test")
             .tempdir_in(std::env::temp_dir())
             .unwrap()
+    }
+
+    fn osc_52(text: &str) -> Vec<u8> {
+        format!("\x1b]52;c;{}\x1b\\", BASE64.encode(text)).into_bytes()
+    }
+
+    fn signals(stream: &[u8]) -> Vec<OscSignal> {
+        let mut filter = ApcFilter::new();
+        stream
+            .iter()
+            .filter_map(|byte| match filter.advance(*byte).kind {
+                Kind::Signal(signal) => Some(signal),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn copies(stream: &[u8]) -> Vec<String> {
+        signals(stream)
+            .into_iter()
+            .filter_map(|signal| match signal {
+                OscSignal::Clipboard(text) => Some(text),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn assert_copied_whole(text: &str) {
+        let copies = copies(&osc_52(text));
+        assert!(
+            copies == [text],
+            "a {} byte copy arrived as {:?} bytes",
+            text.len(),
+            copies.iter().map(String::len).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_copy_too_long_for_a_title_reaches_the_clipboard_whole() {
+        assert_copied_whole(&"x".repeat(6141));
+        assert_copied_whole(&format!("{} {}", "x".repeat(6140), "y".repeat(100)));
+        assert_copied_whole(&"\u{e9}".repeat(5000));
+    }
+
+    #[test]
+    fn a_copy_at_the_clipboard_limit_reaches_the_clipboard_whole() {
+        assert_copied_whole(&"x".repeat(MAX_CLIPBOARD_BYTES));
+    }
+
+    #[test]
+    fn a_copy_over_the_clipboard_limit_is_refused_rather_than_cut_short() {
+        // Spaces, so the cut-off base64 would still decode into a shorter copy.
+        let mut stream = osc_52(&" ".repeat(MAX_CLIPBOARD_BYTES + 1024));
+        stream.extend(osc_52("next"));
+        let copies = copies(&stream);
+        assert!(
+            copies == ["next"],
+            "expected only the next copy, got copies of {:?} bytes",
+            copies.iter().map(String::len).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn other_sequences_keep_the_title_sized_limit() {
+        let stream = format!("\x1b]2;{}\x07", "t".repeat(MAX_OSC_LEN * 2));
+        let titles: Vec<_> = signals(stream.as_bytes())
+            .into_iter()
+            .filter_map(|signal| match signal {
+                OscSignal::Title(Some(title)) => Some(title.len()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(titles, [MAX_OSC_LEN - 2]);
     }
 
     #[test]

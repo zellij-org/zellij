@@ -2,8 +2,9 @@ use crate::launch::starting_folder;
 use crate::session::connection::{Capabilities, Geometry, Opening};
 use crate::{remote, session};
 use anyhow::{anyhow, Result};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
-use zellij_client::session_resolution::{self, ResolutionFailure};
+use zellij_client::session_resolution::{self, AttachTarget, ResolutionFailure};
 use zellij_client::{first_message, ClientInfo};
 use zellij_utils::cli::{AttachArgs, CliArgs, TerminalArgs};
 use zellij_utils::data::ConnectToSession;
@@ -76,9 +77,8 @@ pub(crate) fn resolve(
         ClientInfo::New(name, None, chosen_folder, initial_panes)
     } else {
         let mut resolved = session_resolution::resolve_attach(
-            attach,
+            AttachTarget::from(attach),
             config_options.clone(),
-            false,
             chosen_folder.clone(),
         )?;
         if let Some(initial_panes) = initial_panes {
@@ -103,24 +103,31 @@ pub(crate) fn connect(
     focus: (Option<usize>, Option<(u32, bool)>),
     local_config: remote::LocalConfig,
     switch_context: Option<zellij_utils::session_history::SwitchContext>,
+    launch_env: Option<&BTreeMap<String, String>>,
 ) -> Result<session::connection::Connection> {
     let info = match &target.reach {
         Reach::Local(info) => info,
-        Reach::Remote(attach) => return remote::connect(attach, geometry, local_config),
+        Reach::Remote(attach) => {
+            #[cfg(feature = "web_server_capability")]
+            let came_from = zellij_client::remote_attach::came_from_label(switch_context.as_ref());
+            #[cfg(not(feature = "web_server_capability"))]
+            let came_from: Option<String> = None;
+            return remote::connect(attach, geometry, local_config, focus.1, came_from);
+        },
     };
     let handshake = first_message(
         info,
         opts,
         config_options,
         geometry.size(),
-        session::spawn::advertised_host_terminal_env(),
+        session::spawn::attaching_host_terminal_env(),
         focus.0,
         focus.1,
         switch_context,
     );
     let session_name = info.get_session_name().to_owned();
     let socket_path = if handshake.starts_server {
-        start_server(&session_name)?
+        start_server(&session_name, launch_env)?
     } else {
         session::connection::socket_path(&session_name)?
     };
@@ -139,18 +146,31 @@ pub(crate) fn switch_target(
     config_options: &SessionOptions,
     capabilities: Capabilities,
 ) -> Result<(Target, SessionOptions)> {
+    if let Some(session_url) = to.remote_session_url() {
+        let attach = AttachArgs {
+            session_name: Some(session_url),
+            ..AttachArgs::default()
+        };
+        return Ok((
+            Target {
+                reach: Reach::Remote(Box::new(attach)),
+                opening: Opening::Participant(capabilities),
+            },
+            config_options.clone(),
+        ));
+    }
     let name = match to.name.clone() {
         Some(name) => name,
         None => generate_unique_session_name()
             .ok_or_else(|| anyhow!("Failed to generate a unique session name, giving up"))?,
     };
-    let args = AttachArgs {
+    let target = AttachTarget {
         session_name: Some(name),
         create: true,
-        ..AttachArgs::default()
+        ..AttachTarget::default()
     };
     let mut resolved =
-        session_resolution::resolve_attach(&args, config_options.clone(), false, to.cwd.clone())
+        session_resolution::resolve_attach(target, config_options.clone(), to.cwd.clone())
             .map_err(|failure| anyhow!("{}", failure.text()))?;
     if let Some(layout) = &to.layout {
         resolved.client.set_layout_info(layout.clone());
@@ -183,11 +203,15 @@ pub(crate) fn switch(
         (to.tab_position, to.pane_id),
         Default::default(),
         to.switch_context.clone(),
+        None,
     )
 }
 
 // Returns the new session's socket path, which is named by a freshly registered session id.
-pub(crate) fn start_server(session_name: &str) -> Result<PathBuf> {
+pub(crate) fn start_server(
+    session_name: &str,
+    launch_env: Option<&BTreeMap<String, String>>,
+) -> Result<PathBuf> {
     let cwd = session::spawn::resolve_cwd(None)?;
     let program = session::spawn::resolve_program()?;
     session::spawn::prepare_socket_dir()?;
@@ -196,11 +220,10 @@ pub(crate) fn start_server(session_name: &str) -> Result<PathBuf> {
         zellij_utils::consts::prepare_private_dir(parent)
             .map_err(|e| anyhow!("failed to create {:?}: {}", parent, e))?;
     }
-    session::spawn::spawn(&session::spawn::server_command(
-        program,
-        &socket_path,
-        session_name,
-        &cwd,
-    ))?;
+    let mut launch = session::spawn::server_command(program, &socket_path, session_name, &cwd);
+    if let Some(launch_env) = launch_env {
+        session::spawn::inherit_launcher_env(&mut launch, launch_env);
+    }
+    session::spawn::spawn(&launch)?;
     Ok(socket_path)
 }

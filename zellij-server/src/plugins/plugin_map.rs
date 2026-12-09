@@ -1,3 +1,7 @@
+use crate::plugins::api_trace::Reader as TraceReader;
+use crate::plugins::linear_memory::{
+    LinearMemoryGauge, LinearMemoryGauges, PluginLinearMemory, StoreRole, TrackedStoreLimits,
+};
 use crate::plugins::plugin_worker::MessageToWorker;
 use crate::plugins::PluginId;
 use std::io::Write;
@@ -9,7 +13,7 @@ use std::{
         Arc, Mutex,
     },
 };
-use wasmi::{Instance, Store, StoreLimits};
+use wasmi::{Instance, Store};
 use wasmi_wasi::WasiCtx;
 
 use crate::{thread_bus::ThreadSenders, ClientId, SharedKeybinds};
@@ -53,6 +57,7 @@ pub struct PluginMap {
     plugin_metadata: HashMap<PluginId, PluginMetadata>,
     shared_assets: HashMap<PluginId, PluginAssets>,
     shared_blocking_calls: HashMap<PluginId, Arc<AtomicBool>>,
+    linear_memory: LinearMemoryGauges,
 }
 
 impl PluginMap {
@@ -320,6 +325,37 @@ impl PluginMap {
                 initial_cwd: metadata.plugin_config.initial_cwd.clone(),
             })
     }
+    /// Every store of `plugin_id`'s instances and workers registers here
+    /// once, when it is created.
+    pub fn register_linear_memory(
+        &mut self,
+        plugin_id: PluginId,
+        role: StoreRole,
+        gauge: LinearMemoryGauge,
+    ) {
+        self.linear_memory.register(plugin_id, role, gauge);
+    }
+    /// Linear memory of every plugin with a live store. For a shared plugin,
+    /// keyed by its instance id.
+    pub fn linear_memory_by_plugin(&mut self) -> BTreeMap<PluginId, PluginLinearMemory> {
+        self.linear_memory.by_plugin()
+    }
+    /// Whether this plugin instance is loaded and subscribes to
+    /// `event_type`: a shared plugin's instance (no client), or a plugin's
+    /// instance for one client. Takes no plugin's lock, only its
+    /// subscriptions'.
+    pub fn subscribes_to(&self, instance: TraceReader, event_type: EventType) -> bool {
+        let assets = match instance {
+            (plugin_id, None) => self.shared_assets.get(&plugin_id),
+            (plugin_id, Some(client_id)) => self.plugin_assets.get(&(plugin_id, client_id)),
+        };
+        assets.is_some_and(|(_, subscriptions, _)| {
+            subscriptions
+                .lock()
+                .map(|subscriptions| subscriptions.contains(&event_type))
+                .unwrap_or(false)
+        })
+    }
     pub fn list_plugins(&self) -> BTreeMap<PluginId, RunPlugin> {
         let mut plugin_ids_to_cmds: BTreeMap<u32, RunPlugin> = BTreeMap::new();
         for plugin_id in self.plugin_metadata.keys() {
@@ -361,8 +397,20 @@ pub struct PluginEnv {
     pub keybinds: SharedKeybinds,
     pub intercepting_key_presses: bool,
     pub pending_popup_size: Option<(usize, usize)>,
-    pub store_limits: StoreLimits,
+    pub store_limits: TrackedStoreLimits,
     pub shared: Option<SharedEnv>,
+    /// A worker's environment: it shares its plugin's id and client, but
+    /// receives no events.
+    pub is_worker: bool,
+    /// The errors this instance's commands run into, on their way to the
+    /// plugin thread.
+    pub error_reports: crate::plugins::error_log::ErrorReports,
+    /// The session's plugin API trace, shared by every plugin.
+    pub api_trace: super::api_trace::ApiTrace,
+    /// The plugin's panic hook reported a panic during the call running:
+    /// the trap it causes is that panic, recorded once already. Each store
+    /// has its own, so a panic tells only its own trap.
+    pub panic_reported: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Debug, Clone)]
@@ -482,6 +530,28 @@ impl PluginEnv {
 
     pub fn set_permissions(&mut self, permissions: HashSet<PermissionType>) {
         self.permissions.lock().unwrap().replace(permissions);
+    }
+
+    /// This instance as a reader of the API trace: a shared plugin's one
+    /// instance reads for every client.
+    pub fn trace_reader(&self) -> TraceReader {
+        let client_id = self.shared.is_none().then_some(self.client_id);
+        (self.plugin_id, client_id)
+    }
+
+    /// Whether the plugin may read diagnostics and the API trace: it was
+    /// granted ReadDiagnostics, or it is built in.
+    pub fn may_read_diagnostics(&self) -> bool {
+        self.plugin.is_builtin()
+            || self
+                .permissions
+                .lock()
+                .map(|permissions| {
+                    permissions.as_ref().is_some_and(|permissions| {
+                        permissions.contains(&PermissionType::ReadDiagnostics)
+                    })
+                })
+                .unwrap_or(false)
     }
 }
 

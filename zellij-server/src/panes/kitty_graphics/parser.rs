@@ -692,7 +692,10 @@ fn decode_png(data: &[u8], echo: &EchoFields) -> Result<DecodedImage, KittyError
     if width as u64 * height as u64 * 4 > MAX_DECODED_BYTES as u64 {
         return Err(echo.error(KittyErrorCode::Einval, "image too large"));
     }
-    let mut buf = vec![0; reader.output_buffer_size()];
+    let size = reader
+        .output_buffer_size()
+        .ok_or_else(|| echo.error(KittyErrorCode::Einval, "image too large"))?;
+    let mut buf = vec![0; size];
     let out = reader
         .next_frame(&mut buf)
         .map_err(|_| echo.error(KittyErrorCode::Einval, "invalid png data"))?;
