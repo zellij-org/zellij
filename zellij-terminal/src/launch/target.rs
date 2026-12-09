@@ -1,4 +1,5 @@
 use crate::launch::starting_folder;
+use crate::launch::{configured_client, configured_target};
 use crate::session::connection::{Capabilities, Geometry, Opening};
 use crate::{remote, session};
 use anyhow::{anyhow, Result};
@@ -68,7 +69,15 @@ pub(crate) fn resolve(
         attach.close_on_exit,
         attach.start_suspended,
     );
-    let info = if attach.session_name.is_none() && attach.index.is_none() {
+    let info = if let Some(configured) = configured_target(args, config_options)? {
+        configured_client(
+            &configured.name,
+            configured.attach,
+            config_options,
+            chosen_folder,
+        )
+        .map_err(Refusal::new)?
+    } else if attach.session_name.is_none() && attach.index.is_none() {
         let Some(name) = generate_unique_session_name() else {
             return Err(Refusal::new(
                 "Failed to generate a unique session name, giving up",

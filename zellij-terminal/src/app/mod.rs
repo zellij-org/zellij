@@ -80,31 +80,23 @@ pub enum Intent {
     DetachWindows,
 }
 
+pub fn window_intent(request: OpenWindowRequest, token: Option<String>) -> Intent {
+    let routed = match request.session.as_ref() {
+        Some(_) if request.configured_attach.is_some() => true,
+        Some(_) => !request.create && request.command.is_empty() && request.remote_url().is_none(),
+        None => false,
+    };
+    if routed {
+        Intent::RouteRequest { request, token }
+    } else {
+        Intent::Open { request, token }
+    }
+}
+
 pub fn request_intents(request: AppRequest) -> (AppReply, Vec<Intent>) {
     match request {
         AppRequest::Ping | AppRequest::Describe => (AppReply::Done, vec![]),
-        AppRequest::OpenWindow(request) => match request.session.as_ref() {
-            Some(_)
-                if !request.create
-                    && request.command.is_empty()
-                    && request.remote_url().is_none() =>
-            {
-                (
-                    AppReply::Done,
-                    vec![Intent::RouteRequest {
-                        request,
-                        token: None,
-                    }],
-                )
-            },
-            _ => (
-                AppReply::Done,
-                vec![Intent::Open {
-                    request,
-                    token: None,
-                }],
-            ),
-        },
+        AppRequest::OpenWindow(request) => (AppReply::Done, vec![window_intent(request, None)]),
         AppRequest::ToggleTrayIcon => (AppReply::Done, vec![]),
         AppRequest::QuitApp => (AppReply::Done, vec![Intent::QuitApp]),
         AppRequest::TogglePanel { view, token } => {
@@ -451,7 +443,7 @@ impl Background {
                 at: None,
                 token: None,
             }],
-            MenuAction::NewWindow => vec![Intent::Open {
+            MenuAction::NewWindow | MenuAction::Reopen => vec![Intent::Open {
                 request: OpenWindowRequest::default(),
                 token: None,
             }],

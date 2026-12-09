@@ -49,7 +49,8 @@ mod terminal_app;
 #[cfg(freedesktop)]
 mod wayland_activation;
 pub(crate) use desktop::{
-    Connector, Desktop, DesktopMode, Hosting, PanelConnector, PreparedWindow, WindowMaker,
+    Connector, Desktop, DesktopMode, Hosting, PanelConnector, PlainRequest, PreparedWindow,
+    WindowMaker,
 };
 
 use attributes::{

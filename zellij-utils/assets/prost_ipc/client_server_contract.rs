@@ -4128,6 +4128,8 @@ pub struct AppOpenWindowRequest {
     pub insecure: bool,
     #[prost(map="string, string", tag="19")]
     pub env: ::std::collections::HashMap<::prost::alloc::string::String, ::prost::alloc::string::String>,
+    #[prost(bool, optional, tag = "20")]
+    pub configured_attach: ::core::option::Option<bool>,
 }
 #[allow(clippy::derive_partial_eq_without_eq)]
 #[derive(Clone, PartialEq, ::prost::Message)]
