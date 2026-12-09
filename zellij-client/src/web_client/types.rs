@@ -382,6 +382,3 @@ pub struct LoginResponse {
     pub success: bool,
     pub message: String,
 }
-
-pub const BRACKETED_PASTE_START: [u8; 6] = [27, 91, 50, 48, 48, 126]; // \u{1b}[200~
-pub const BRACKETED_PASTE_END: [u8; 6] = [27, 91, 50, 48, 49, 126]; // \u{1b}[201~

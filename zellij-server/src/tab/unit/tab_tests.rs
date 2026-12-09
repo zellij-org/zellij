@@ -18468,6 +18468,158 @@ fn pty_write_bytes(instruction: &PtyWriteInstruction) -> Option<(u32, &[u8])> {
 }
 
 #[test]
+fn paste_cannot_rerun_or_close_a_held_pane() {
+    // A held pane's command has exited; Enter, Space, Esc and Ctrl-C decide
+    // what happens next. A paste is data and must not make that decision.
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.hold_pane(PaneId::Terminal(1), Some(0), false, RunCommand::default());
+    let budget = Arc::new(PtyIngressBudget::new());
+    let rx = install_budgeted_pty_writer(&mut tab, Arc::clone(&budget));
+
+    // Esc and Ctrl-C are already dropped as control bytes; a paste of only
+    // them is still refused rather than delivered as nothing.
+    for body in [&b" "[..], b"\r", b"\n", b"\x1b", b"\x03"] {
+        let (completion, mut receiver) = completion_and_receiver();
+        let result = tab.paste_to_pane_id(body.to_vec(), PaneId::Terminal(1), Some(completion));
+        assert!(
+            tab.get_pane_with_id(PaneId::Terminal(1)).unwrap().is_held(),
+            "pasting {body:?} must leave the pane held"
+        );
+        assert!(result.is_err(), "nothing received {body:?}");
+        let reported = receiver.try_recv().expect("the caller is notified");
+        assert_eq!(
+            reported.exit_status,
+            Some(1),
+            "the caller learns the paste failed"
+        );
+    }
+    assert!(drain_pty_writer(&rx)
+        .iter()
+        .filter_map(pty_write_bytes)
+        .next()
+        .is_none());
+}
+
+#[test]
+fn a_synchronized_paste_skips_a_held_pane() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    tab.hold_pane(PaneId::Terminal(2), Some(0), false, RunCommand::default());
+    tab.synchronize_is_active = true;
+    let budget = Arc::new(PtyIngressBudget::new());
+    let rx = install_budgeted_pty_writer(&mut tab, Arc::clone(&budget));
+
+    // The live pane receives the paste, so the paste succeeds.
+    tab.paste_to_terminals_on_current_tab(b" ".to_vec(), 1, None)
+        .unwrap();
+
+    assert!(tab.get_pane_with_id(PaneId::Terminal(2)).unwrap().is_held());
+    let admitted: Vec<_> = drain_pty_writer(&rx)
+        .iter()
+        .filter_map(pty_write_bytes)
+        .map(|(terminal_id, bytes)| (terminal_id, bytes.to_vec()))
+        .collect();
+    assert_eq!(admitted, vec![(1, b" ".to_vec())]);
+}
+
+#[test]
+fn a_paste_cannot_choose_in_the_nested_session_overlay() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.set_guest_modal_on_pane(PaneId::Terminal(1), &[1]);
+    let budget = Arc::new(PtyIngressBudget::new());
+    let rx = install_budgeted_pty_writer(&mut tab, Arc::clone(&budget));
+
+    // "1" and Enter are overlay choices when typed.
+    for body in [&b"1"[..], b"\r"] {
+        let (completion, mut receiver) = completion_and_receiver();
+        let result = tab.paste_to_active_terminal(body.to_vec(), 1, Some(completion));
+        assert!(result.is_err(), "pasting {body:?} must be refused");
+        let reported = receiver.try_recv().expect("the caller is notified");
+        assert_eq!(reported.exit_status, Some(1));
+        assert!(tab
+            .get_pane_with_id(PaneId::Terminal(1))
+            .unwrap()
+            .guest_modal_selection(1)
+            .is_some());
+    }
+    assert!(drain_pty_writer(&rx)
+        .iter()
+        .filter_map(pty_write_bytes)
+        .next()
+        .is_none());
+}
+
+#[test]
+fn a_synchronized_paste_with_no_recipient_reports_failure() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.hold_pane(PaneId::Terminal(1), Some(0), false, RunCommand::default());
+    tab.synchronize_is_active = true;
+
+    let (completion, mut receiver) = completion_and_receiver();
+    assert!(tab
+        .paste_to_terminals_on_current_tab(b"text".to_vec(), 1, Some(completion))
+        .is_err());
+    let reported = receiver.try_recv().expect("the caller is notified");
+    assert_eq!(reported.exit_status, Some(1), "not reported as abandoned");
+}
+
+#[test]
+fn bracketed_paste_carries_no_control_bytes() {
+    // The tty raises SIGINT for a pasted ^C before readline sees the end
+    // marker, so the markers alone do not keep the rest of the paste as data.
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.handle_pty_bytes(1, b"\x1b[?2004h".to_vec()).unwrap();
+    let budget = Arc::new(PtyIngressBudget::new());
+    let rx = install_budgeted_pty_writer(&mut tab, Arc::clone(&budget));
+
+    tab.paste_to_pane_id(
+        b"echo one\x03\recho two\x1a\x1c\r".to_vec(),
+        PaneId::Terminal(1),
+        None,
+    )
+    .unwrap();
+    let admitted: Vec<_> = drain_pty_writer(&rx)
+        .iter()
+        .filter_map(pty_write_bytes)
+        .map(|(terminal_id, bytes)| (terminal_id, bytes.to_vec()))
+        .collect();
+    assert_eq!(
+        admitted,
+        vec![(1, b"\x1b[200~echo one\recho two\r\x1b[201~".to_vec())]
+    );
+}
+
+#[test]
 fn rejected_bracketed_paste_does_not_submit_a_begin_marker_alone() {
     let size = Size {
         cols: 121,
@@ -22734,6 +22886,28 @@ fn paste_markers_inside_pasted_text_are_removed() {
         without_paste_markers("plain text \u{1b}[31m".as_bytes().to_vec()),
         "plain text \u{1b}[31m".as_bytes().to_vec()
     );
+}
+
+#[test]
+fn a_paste_of_many_markers_is_cleaned_in_one_pass() {
+    use super::without_paste_markers;
+    // 256 KiB of markers around a little text took seconds when every
+    // removal rescanned the paste from the start.
+    let mut paste = Vec::new();
+    for i in 0..(256 * 1024 / 12) {
+        paste.extend_from_slice(b"\x1b[200~\x1b[201~");
+        if i % 1000 == 0 {
+            paste.push(b'x');
+        }
+    }
+    let started = std::time::Instant::now();
+    let cleaned = without_paste_markers(paste);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(cleaned, vec![b'x'; 22]);
 }
 
 fn set_bar_hidden(tab: &mut Tab, bar: PaneId, hidden: bool) {

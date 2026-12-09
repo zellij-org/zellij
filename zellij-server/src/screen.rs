@@ -1043,7 +1043,15 @@ pub enum ScreenInstruction {
     ResizePaneWithId(ResizeStrategy, PaneId),
     EditScrollbackForPaneWithId(PaneId, Option<NotificationEnd>),
     WriteToPaneId(Vec<u8>, PaneId, Option<ClientId>, Option<NotificationEnd>),
-    Paste(Vec<u8>, Option<PaneId>, ClientId, Option<NotificationEnd>),
+    /// The bool is true for a paste from the CLI, which goes to a pane, never
+    /// to the field a client is editing.
+    Paste(
+        Vec<u8>,
+        Option<PaneId>,
+        ClientId,
+        bool,
+        Option<NotificationEnd>,
+    ),
     ResetPaneInputModes(Option<PaneId>, ClientId, Option<NotificationEnd>),
     SetPaneColor(
         PaneId,
@@ -8875,6 +8883,53 @@ impl Screen {
             self.rename_tab_targets.insert(client_id, tab_id);
             self.log_and_report_session_state().non_fatal();
         }
+    }
+    /// Routes an untargeted paste by the client's current mode, which only
+    /// the server knows. While the client edits a field it goes to that field
+    /// as text, without control characters or line breaks: a lone BS, DEL or
+    /// NUL would act as an edit, and a search term with a control character
+    /// is discarded. Otherwise, and always from the CLI, it is handed back for
+    /// the pane, which scrolls to the bottom. Returns the paste when it is for
+    /// the pane.
+    fn route_untargeted_paste(
+        &mut self,
+        bytes: Vec<u8>,
+        client_id: ClientId,
+        from_cli: bool,
+    ) -> Result<Option<Vec<u8>>> {
+        let mode = self.get_client_input_mode(client_id);
+        let editing_a_field = matches!(
+            mode,
+            Some(
+                InputMode::RenameTab
+                    | InputMode::RenameSession
+                    | InputMode::RenamePane
+                    | InputMode::EnterSearch
+            )
+        );
+        if from_cli || !editing_a_field {
+            return Ok(Some(bytes));
+        }
+        let text =
+            clean_string_from_control_and_linebreak(&String::from_utf8_lossy(&bytes)).into_bytes();
+        if text.is_empty() {
+            return Ok(None);
+        }
+        match mode {
+            Some(InputMode::RenameTab) => self.update_active_tab_name(text, client_id)?,
+            Some(InputMode::RenameSession) => self.update_session_name_draft(text, client_id)?,
+            Some(InputMode::RenamePane) if self.rename_pane_targets.contains_key(&client_id) => {
+                self.update_rename_target_pane_name(text, client_id);
+            },
+            Some(InputMode::RenamePane) => self
+                .get_active_tab_mut(client_id)?
+                .update_active_pane_name(text, client_id)?,
+            _ => self
+                .get_active_tab_mut(client_id)?
+                .update_search_term(text, client_id)?,
+        }
+        self.log_and_report_session_state()?;
+        Ok(None)
     }
     fn update_rename_target_pane_name(&mut self, buf: Vec<u8>, client_id: ClientId) -> bool {
         let Some(pane_id) = self.rename_pane_targets.get(&client_id).copied() else {
@@ -17023,7 +17078,7 @@ pub(crate) fn screen_thread_main(
                 }
                 screen.render(None)?;
             },
-            ScreenInstruction::Paste(bytes, pane_id, client_id, _completion) => {
+            ScreenInstruction::Paste(bytes, pane_id, client_id, from_cli, _completion) => {
                 let mut _completion = crate::route::RecordedCompletion::new(_completion);
                 screen.record_client_input(client_id);
                 match pane_id {
@@ -17033,11 +17088,11 @@ pub(crate) fn screen_thread_main(
                         for tab in all_tabs.values_mut() {
                             if tab.has_pane_with_pid(&pane_id) {
                                 found = true;
-                                if tab.is_pane_requesting_permissions(pane_id) {
+                                if let Some(reason) = tab.paste_refusal(pane_id, Some(client_id)) {
                                     mark_action_as_failed(
                                         &mut _completion,
                                         &format!(
-                                            "Failed to paste into pane with id {pane_id:?}: the pane is requesting permissions"
+                                            "Failed to paste into pane with id {pane_id:?}: {reason}"
                                         ),
                                     );
                                     break;
@@ -17058,6 +17113,30 @@ pub(crate) fn screen_thread_main(
                         }
                     },
                     None => {
+                        let bytes = match screen.route_untargeted_paste(bytes, client_id, from_cli)
+                        {
+                            Ok(Some(bytes)) => bytes,
+                            Ok(None) => {
+                                drop(_completion);
+                                screen.render(None)?;
+                                continue;
+                            },
+                            Err(error) => {
+                                mark_action_as_failed(&mut _completion, &format!("{error:#}"));
+                                screen.render(None)?;
+                                continue;
+                            },
+                        };
+                        // A paste for the pane scrolls it to the bottom, as typing does.
+                        let was_scrolled = screen.active_pane_is_scrolled(client_id);
+                        active_tab_and_connected_client_id!(
+                            screen,
+                            client_id,
+                            |tab: &mut Tab, client_id: ClientId| tab
+                                .clear_active_terminal_scroll(client_id),
+                            ?
+                        );
+                        screen.sync_scroll_mode_if_scroll_changed(client_id, was_scrolled)?;
                         if screen.write_paste_to_live_view(client_id, bytes.clone()) {
                             drop(_completion);
                             screen.render(None)?;

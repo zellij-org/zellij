@@ -155,7 +155,7 @@ impl SettleCompletion for ScreenInstruction {
             | ScreenInstruction::RerunCommandPane(_, completion)
             | ScreenInstruction::EditScrollbackForPaneWithId(_, completion)
             | ScreenInstruction::WriteToPaneId(_, _, _, completion)
-            | ScreenInstruction::Paste(_, _, _, completion)
+            | ScreenInstruction::Paste(_, _, _, _, completion)
             | ScreenInstruction::SetPaneColor(_, _, _, completion)
             | ScreenInstruction::WriteKeyToPaneId(_, _, _, _, _, completion)
             | ScreenInstruction::TogglePanePinned(_, completion)

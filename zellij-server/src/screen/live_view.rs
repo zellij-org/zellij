@@ -493,11 +493,11 @@ impl Screen {
         outcome == LiveViewKeyOutcome::Sent
     }
 
+    /// A paste from a client editing a field never gets here (the screen
+    /// routes it to the field), so a paste here, even from the CLI, is for the
+    /// view: it must not fall back to the plugin's raw write path.
     pub(crate) fn write_paste_to_live_view(&mut self, client_id: ClientId, bytes: Vec<u8>) -> bool {
         self.release_live_view_if_unreachable(client_id);
-        if self.client_is_in_a_prompt(client_id) {
-            return false;
-        }
         self.live_views.borrow_mut().send_paste(client_id, bytes)
     }
 

@@ -253,43 +253,15 @@ impl InputHandler {
                     .send_to_server(ClientToServerMsg::HostTerminalFocusChanged { focused: false });
             },
             InputEvent::Paste(pasted_text) => {
-                if self.mode == InputMode::Normal || self.mode == InputMode::Locked {
-                    self.dispatch_action(
-                        Action::Paste {
-                            chars: pasted_text,
-                            pane_id: None,
-                        },
-                        None,
-                    );
-                } else if self.mode == InputMode::EnterSearch {
-                    self.dispatch_action(
-                        Action::SearchInput {
-                            input: pasted_text.as_bytes().to_vec(),
-                        },
-                        None,
-                    );
-                } else if self.mode == InputMode::RenameTab {
-                    self.dispatch_action(
-                        Action::TabNameInput {
-                            input: pasted_text.as_bytes().to_vec(),
-                        },
-                        None,
-                    );
-                } else if self.mode == InputMode::RenamePane {
-                    self.dispatch_action(
-                        Action::PaneNameInput {
-                            input: pasted_text.as_bytes().to_vec(),
-                        },
-                        None,
-                    );
-                } else if self.mode == InputMode::RenameSession {
-                    self.dispatch_action(
-                        Action::SessionNameInput {
-                            input: pasted_text.as_bytes().to_vec(),
-                        },
-                        None,
-                    );
-                }
+                // The server routes a paste by the client's current mode;
+                // this handler's mode is only the one it started in.
+                self.dispatch_action(
+                    Action::Paste {
+                        chars: pasted_text,
+                        pane_id: None,
+                    },
+                    None,
+                );
             },
             _ => {},
         }
@@ -642,20 +614,25 @@ mod tests {
     }
 
     #[test]
-    fn paste_event_still_updates_search_input() {
-        let sent = Arc::new(Mutex::new(Vec::new()));
-        let mut handler = input_handler(InputMode::EnterSearch, sent.clone());
+    fn a_paste_goes_to_the_server_whatever_mode_the_client_started_in() {
+        for mode in [InputMode::EnterSearch, InputMode::Pane, InputMode::Normal] {
+            let sent = Arc::new(Mutex::new(Vec::new()));
+            let mut handler = input_handler(mode, sent.clone());
 
-        handler.handle_input_event(InputEvent::Paste("scope".to_owned()), b"scope".to_vec());
+            handler.handle_input_event(InputEvent::Paste("scope".to_owned()), b"scope".to_vec());
 
-        let sent = sent.lock().unwrap();
-        assert!(matches!(
-            sent.as_slice(),
-            [ClientToServerMsg::Action {
-                action: Action::SearchInput { input },
-                ..
-            }] if input == b"scope"
-        ));
+            let sent = sent.lock().unwrap();
+            assert!(
+                matches!(
+                    sent.as_slice(),
+                    [ClientToServerMsg::Action {
+                        action: Action::Paste { chars, pane_id: None },
+                        ..
+                    }] if chars == "scope"
+                ),
+                "{mode:?}: {sent:?}"
+            );
+        }
     }
 
     #[test]

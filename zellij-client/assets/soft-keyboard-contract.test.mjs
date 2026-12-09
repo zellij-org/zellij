@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { shouldDedupeCommittedChar } from "./soft-keyboard.js";
+import { framedPaste, shouldDedupeCommittedChar } from "./soft-keyboard.js";
 
 test("intentional repeated characters are never time-window deduped", () => {
     for (const ch of ["s", "o", "&", "1", "a"]) {
@@ -65,4 +65,21 @@ test("a text keystroke resets the backspace duplicate window", () => {
         "\x7fx\x7f",
         "the second backspace is a separate edit, not the duplicate event"
     );
+});
+
+test("a paste is framed and keeps only tab and line breaks from the control range", () => {
+    let all = "";
+    for (let code = 0; code <= 0x7f; code++) {
+        all += String.fromCharCode(code);
+    }
+    let expected = "\t\r\r";
+    for (let code = 0x20; code <= 0x7e; code++) {
+        expected += String.fromCharCode(code);
+    }
+    assert.equal(framedPaste(all), "\x1b[200~" + expected + "\x1b[201~");
+    assert.equal(
+        framedPaste("a\x1b[201~b\x03 π\r\nc\n"),
+        "\x1b[200~a[201~b π\rc\r\x1b[201~"
+    );
+    assert.equal(framedPaste("\x03\x7f"), "");
 });

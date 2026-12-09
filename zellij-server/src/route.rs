@@ -650,17 +650,15 @@ fn route_action_with_origin(
                 .with_context(err_context)?;
         },
         Action::Paste { chars, pane_id } => {
-            if pane_id.is_none() {
-                senders
-                    .send_to_screen(ScreenInstruction::ClearScroll(client_id))
-                    .with_context(err_context)?;
-            }
+            // The screen scrolls the pane to the bottom once it knows the
+            // paste is not for a field the client is editing.
             let bytes = chars.into_bytes();
             senders
                 .send_to_screen(ScreenInstruction::Paste(
                     bytes,
                     pane_id.map(|p| p.into()),
                     client_id,
+                    is_cli_client,
                     Some(NotificationEnd::new(completion_tx)),
                 ))
                 .with_context(err_context)?;
@@ -4752,15 +4750,11 @@ mod tests {
 
     #[test]
     fn non_targeted_writes_still_clear_the_scroll_of_the_active_pane() {
-        for action in [
-            Action::WriteChars {
-                chars: "f".to_owned(),
-            },
-            Action::Paste {
-                chars: "f".to_owned(),
-                pane_id: None,
-            },
-        ] {
+        // An untargeted paste may be for a field instead, so the screen
+        // clears the scroll once it knows the paste goes to the pane.
+        for action in [Action::WriteChars {
+            chars: "f".to_owned(),
+        }] {
             let instructions = screen_instructions_for(action.clone());
             assert!(
                 instructions.iter().any(|i| i == "ClearScroll"),

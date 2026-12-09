@@ -1,8 +1,6 @@
 use crate::input_handler::from_termwiz;
 use crate::keyboard_parser::{KittyKeyboardParser, KittyParseOutcome};
 use crate::os_input_output::ClientOsApi;
-use crate::web_client::types::BRACKETED_PASTE_END;
-use crate::web_client::types::BRACKETED_PASTE_START;
 use crate::web_client::types::WEB_IPC_WRITE_BUDGET;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -131,39 +129,15 @@ fn dispatch_termwiz_event(
             );
         },
         InputEvent::Paste(pasted_text) => {
+            // One semantic paste, as the native client sends: the server
+            // strips control bytes and refuses held panes and permission
+            // prompts. Three raw writes would bypass all of that.
             deliver_session_msg(
                 os_input,
                 ClientToServerMsg::Action {
-                    action: Action::Write {
-                        key_with_modifier: None,
-                        bytes: BRACKETED_PASTE_START.to_vec(),
-                        is_kitty_keyboard_protocol: false,
-                    },
-                    terminal_id: None,
-                    client_id: None,
-                    is_cli_client: false,
-                },
-            );
-            deliver_session_msg(
-                os_input,
-                ClientToServerMsg::Action {
-                    action: Action::Write {
-                        key_with_modifier: None,
-                        bytes: pasted_text.as_bytes().to_vec(),
-                        is_kitty_keyboard_protocol: false,
-                    },
-                    terminal_id: None,
-                    client_id: None,
-                    is_cli_client: false,
-                },
-            );
-            deliver_session_msg(
-                os_input,
-                ClientToServerMsg::Action {
-                    action: Action::Write {
-                        key_with_modifier: None,
-                        bytes: BRACKETED_PASTE_END.to_vec(),
-                        is_kitty_keyboard_protocol: false,
+                    action: Action::Paste {
+                        chars: pasted_text,
+                        pane_id: None,
                     },
                     terminal_id: None,
                     client_id: None,
@@ -317,26 +291,49 @@ pub fn parse_stdin(
         maybe_more,
     );
 
+    // A message that holds a paste, or leaves one in progress, is not the
+    // bytes of any key in it: those would reach the pane unfiltered, ahead
+    // of the semantic paste. Its keys are encoded from their values.
+    let holds_paste = session.input_parser.is_pasting()
+        || events
+            .iter()
+            .any(|event| matches!(event, InputEvent::Paste(_)));
     let single_event = events.len() == 1;
     for (_i, input_event) in events.into_iter().enumerate() {
         match input_event {
             InputEvent::Key(key_event) => {
+                use zellij_utils::vendored::termwiz::input::{
+                    KeyCode, KeyCodeEncodeModes, KeyboardEncoding, Modifiers,
+                };
                 // For multi-event buffers (e.g. IME composition), avoid
                 // duplicating the full buffer for each unmodified Char event.
-                // Non-Char or modified keys still use the original buffer.
-                let raw_bytes = if single_event {
-                    buf.to_vec()
-                } else {
-                    use zellij_utils::vendored::termwiz::input::{KeyCode, Modifiers};
-                    match (&key_event.key, key_event.modifiers) {
-                        (KeyCode::Char(c), m) if m == Modifiers::NONE => {
-                            let mut char_buf = [0u8; 4];
-                            c.encode_utf8(&mut char_buf).as_bytes().to_vec()
-                        },
-                        _ => buf.to_vec(),
-                    }
+                // Non-Char or modified keys still use the original buffer,
+                // unless it holds a paste.
+                let raw_bytes = match (&key_event.key, key_event.modifiers) {
+                    _ if single_event && !holds_paste => buf.to_vec(),
+                    (KeyCode::Char(c), m) if m == Modifiers::NONE => {
+                        let mut char_buf = [0u8; 4];
+                        c.encode_utf8(&mut char_buf).as_bytes().to_vec()
+                    },
+                    _ if !holds_paste => buf.to_vec(),
+                    (key, modifiers) => key
+                        .encode(
+                            modifiers,
+                            KeyCodeEncodeModes {
+                                encoding: KeyboardEncoding::Xterm,
+                                application_cursor_keys: false,
+                                newline_mode: false,
+                                modify_other_keys: None,
+                            },
+                            true,
+                        )
+                        .map(String::into_bytes)
+                        .unwrap_or_default(),
                 };
-                let key = cast_termwiz_key(key_event.clone(), &raw_bytes, None);
+                // An encoded key is identified by its value alone, as on the
+                // idle path: its synthesized bytes could read as another key.
+                let key_bytes: &[u8] = if holds_paste { &[] } else { &raw_bytes };
+                let key = cast_termwiz_key(key_event.clone(), key_bytes, None);
                 deliver_session_msg(
                     &*os_input,
                     ClientToServerMsg::Key {
@@ -426,6 +423,71 @@ mod tests {
         }
         fn disable_mouse(&self) -> anyhow::Result<()> {
             Ok(())
+        }
+    }
+
+    #[test]
+    fn a_browser_paste_is_one_semantic_paste() {
+        assert_eq!(
+            keys_and_pastes(&[b"\x1b[200~echo one\x03\recho two\r\x1b[201~"]),
+            (vec![], vec!["echo one\x03\recho two\r".to_string()])
+        );
+    }
+
+    /// Feeds `messages` to one session in order, then goes idle, and returns
+    /// the raw bytes of each key sent and the text of each semantic paste.
+    fn keys_and_pastes(messages: &[&[u8]]) -> (Vec<Vec<u8>>, Vec<String>) {
+        let os_input = RecordingOsInput::default();
+        let mut mouse_old_event = MouseEvent::new();
+        let mut session = super::StdinSession::new(false);
+        for message in messages {
+            parse_stdin(
+                message,
+                Box::new(os_input.clone()),
+                &mut mouse_old_event,
+                &mut session,
+            );
+        }
+        session.finalize(&os_input, &mut mouse_old_event);
+        let mut keys = vec![];
+        let mut pastes = vec![];
+        for message in os_input.take_sent_messages() {
+            match message {
+                ClientToServerMsg::Key { raw_bytes, .. } => keys.push(raw_bytes),
+                ClientToServerMsg::Action {
+                    action: zellij_utils::input::actions::Action::Paste { chars, .. },
+                    ..
+                } => pastes.push(chars),
+                other => panic!("unexpected message {other:?}"),
+            }
+        }
+        (keys, pastes)
+    }
+
+    #[test]
+    fn a_key_never_takes_the_bytes_of_a_paste() {
+        // (messages, raw bytes of the one key)
+        let cases: &[(&[&[u8]], &[u8])] = &[
+            // A pending Escape, then a paste whole or split.
+            (&[b"\x1b", b"\x1b[200~a\x03bc\x1b[201~"], b"\x1b"),
+            (&[b"\x1b", b"\x1b[200~a\x03bc", b"\x1b[201~"], b"\x1b"),
+            (&[b"\x1b", b"\x1b[2", b"00~a\x03bc", b"\x1b[201~"], b"\x1b"),
+            // A typed key and the start of a paste in one message.
+            (&[b"x\x1b[200~a\x03bc", b"\x1b[201~"], b"x"),
+            (&[b"x\x1b[200~", b"a\x03bc\x1b[201~"], b"x"),
+            // A typed key right after a paste.
+            (&[b"\x1b[200~a\x03bc\x1b[201~y"], b"y"),
+            // A legacy Alt+[, pending until the paste starts.
+            (&[b"\x1b[", b"\x1b[200~a\x03bc", b"\x1b[201~"], b"\x1b["),
+            // A modifyOtherKeys Escape, held while termwiz checks for Alt.
+            (&[b"\x1b[27;1;27~\x1b", b"[200~a\x03bc\x1b[201~"], b"\x1b"),
+        ];
+        for (messages, key) in cases {
+            assert_eq!(
+                keys_and_pastes(messages),
+                (vec![key.to_vec()], vec!["a\x03bc".to_string()]),
+                "messages {messages:?}"
+            );
         }
     }
 

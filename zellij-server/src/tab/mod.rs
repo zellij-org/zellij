@@ -6155,12 +6155,8 @@ impl Tab {
         client_id: Option<ClientId>,
         mut completion: Option<NotificationEnd>,
     ) -> Result<()> {
-        // Paste is data, not a permission decision. Check before the marker
-        // protocol can reinterpret a one-byte body as a y/n keypress.
-        if self.is_pane_requesting_permissions(pane_id) {
-            let error = anyhow!(
-                "failed to paste into pane with id {pane_id:?}: the pane is requesting permissions"
-            );
+        if let Some(reason) = self.paste_refusal(pane_id, client_id) {
+            let error = anyhow!("failed to paste into pane with id {pane_id:?}: {reason}");
             fail_cli_write(&mut completion, &format!("{error:#}"));
             return Err(error);
         }
@@ -6176,7 +6172,31 @@ impl Tab {
             }
             return self.paste_in_marker_steps(bytes, pane_id, client_id, completion);
         }
-        self.paste_terminal_in_one_write(bytes, pane_id, completion)
+        self.paste_terminal_in_one_write(
+            zellij_utils::input::paste::without_control_bytes(bytes),
+            pane_id,
+            completion,
+        )
+    }
+
+    /// Paste is data, not a decision. A pane waiting for one is refused
+    /// before the marker protocol can read a one-byte body as a keypress: a
+    /// permission prompt, or the nested-session overlay this client sees on
+    /// the pane (without a client the paste never reaches the overlay).
+    pub(crate) fn paste_refusal(
+        &self,
+        pane_id: PaneId,
+        client_id: Option<ClientId>,
+    ) -> Option<&'static str> {
+        if self.is_pane_requesting_permissions(pane_id) {
+            return Some("the pane is requesting permissions");
+        }
+        let overlay_open = client_id.is_some_and(|client_id| {
+            self.get_pane_with_id(pane_id)
+                .and_then(|pane| pane.guest_modal_selection(client_id))
+                .is_some()
+        });
+        overlay_open.then_some("the pane is waiting for a nested-session choice")
     }
 
     /// Plugin paste protocol: begin arms the buffer, the body appends, and
@@ -6226,16 +6246,24 @@ impl Tab {
     ) -> Result<()> {
         let bracketed_paste_begin = vec![27, 91, 50, 48, 48, 126];
         let bracketed_paste_end = vec![27, 91, 50, 48, 49, 126];
-        if self.get_pane_with_id(pane_id).is_none() {
+        let Some(held) = self.get_pane_with_id(pane_id).map(|pane| pane.is_held()) else {
             let error = anyhow!("failed to find pane with id {pane_id:?}")
                 .context(format!("failed to write to pane with id {pane_id:?}"));
             fail_cli_write(&mut completion, &format!("{error:#}"));
             return Err(error);
+        };
+        // A held pane's command is not running (it exited, or waits for its
+        // first run), so nothing would receive the paste, and a body of
+        // Enter or Space would decide to run it.
+        if held {
+            let error = anyhow!(
+                "failed to paste into pane with id {pane_id:?}: its command is not running"
+            );
+            fail_cli_write(&mut completion, &format!("{error:#}"));
+            return Err(error);
         }
         // Adjusting the begin marker reports whether this pane keeps it.
-        // The result is not admitted. A held pane does not answer with the
-        // marker, so it keeps the three-step path and still writes nothing
-        // until the real key is applied.
+        // The result is not admitted.
         let keeps_bracketed_paste = {
             let pane = self
                 .get_pane_with_id_mut(pane_id)
@@ -6247,15 +6275,6 @@ impl Tab {
                 _ => false,
             }
         };
-        if !keeps_bracketed_paste {
-            let held = self
-                .get_pane_with_id(pane_id)
-                .map(|pane| pane.is_held())
-                .unwrap_or(false);
-            if held {
-                return self.paste_in_marker_steps(bytes, pane_id, None, completion);
-            }
-        }
         let payload = if keeps_bracketed_paste {
             let mut payload = Vec::with_capacity(
                 bracketed_paste_begin.len() + bytes.len() + bracketed_paste_end.len(),
@@ -6343,9 +6362,15 @@ impl Tab {
             .get_active_pane_id(client_id)
             .ok_or_else(|| anyhow!("no active pane for client {client_id}"))
             .with_context(err_context)?;
-        self.local_input.insert(active_pane_id);
-        self.typed_into.insert(active_pane_id);
-        self.paste_to_pane_id_for_client(bytes, active_pane_id, Some(client_id), completion)
+        let result =
+            self.paste_to_pane_id_for_client(bytes, active_pane_id, Some(client_id), completion);
+        // A refused paste is not input: it must not, for one, make a mirror
+        // give up its size pin.
+        if result.is_ok() {
+            self.local_input.insert(active_pane_id);
+            self.typed_into.insert(active_pane_id);
+        }
+        result
     }
 
     pub fn paste_to_terminals_on_current_tab(
@@ -6361,19 +6386,24 @@ impl Tab {
                 .filter(|member| self.pane_is_hidden_stack_list_member(member))
                 .copied(),
         );
+        // A held pane has no program to receive the paste; refusing it would
+        // fail a paste the other panes already received.
         pane_ids.retain(|pane_id| {
             !self
                 .get_pane_with_id(*pane_id)
-                .map(|pane| pane.exclude_from_sync())
+                .map(|pane| pane.exclude_from_sync() || pane.is_held())
                 .unwrap_or(false)
         });
-        if let Some(pane_id) = pane_ids
-            .iter()
-            .find(|pane_id| self.is_pane_requesting_permissions(**pane_id))
-        {
-            let error = anyhow!(
-                "failed to paste into pane with id {pane_id:?}: the pane is requesting permissions"
-            );
+        if pane_ids.is_empty() {
+            let error = anyhow!("failed to paste: no pane on this tab can receive it");
+            fail_cli_write(&mut completion, &format!("{error:#}"));
+            return Err(error);
+        }
+        if let Some((pane_id, reason)) = pane_ids.iter().find_map(|pane_id| {
+            self.paste_refusal(*pane_id, Some(client_id))
+                .map(|reason| (*pane_id, reason))
+        }) {
+            let error = anyhow!("failed to paste into pane with id {pane_id:?}: {reason}");
             fail_cli_write(&mut completion, &format!("{error:#}"));
             return Err(error);
         }
@@ -10873,22 +10903,19 @@ fn private_scrollback_dump_path() -> PathBuf {
     file
 }
 
-fn without_paste_markers(mut bytes: Vec<u8>) -> Vec<u8> {
-    const MARKERS: [&[u8]; 2] = [b"\x1b[200~", b"\x1b[201~"];
-    loop {
-        let found = MARKERS.iter().find_map(|marker| {
-            bytes
-                .windows(marker.len())
-                .position(|window| window == *marker)
-                .map(|start| (start, marker.len()))
-        });
-        match found {
-            Some((start, len)) => {
-                bytes.drain(start..start + len);
-            },
-            None => return bytes,
+/// Removing a marker can join its neighbours into another one, so check the
+/// end of the output after each byte. One pass keeps a paste of many markers
+/// linear; rescanning from the front after each removal was quadratic.
+fn without_paste_markers(bytes: Vec<u8>) -> Vec<u8> {
+    const MARKERS: [&[u8; 6]; 2] = [b"\x1b[200~", b"\x1b[201~"];
+    let mut out = Vec::with_capacity(bytes.len());
+    for byte in bytes {
+        out.push(byte);
+        if byte == b'~' && MARKERS.iter().any(|marker| out.ends_with(*marker)) {
+            out.truncate(out.len() - 6);
         }
     }
+    out
 }
 
 pub fn pane_rect_for_pane(

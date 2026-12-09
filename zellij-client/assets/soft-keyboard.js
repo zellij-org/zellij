@@ -5,6 +5,18 @@ export function shouldDedupeCommittedChar(ch, elapsedMs, dedupeMs) {
     return ch === "\x7f" && elapsedMs < dedupeMs;
 }
 
+// A paste is data. Frame it here instead of through term.paste: xterm.js
+// sends a paste unframed, as typed keys, until the first render enables
+// bracketed paste, and it does not escape an end marker inside the text.
+// Keep only tab, LF and CR from the control range, as the server does, and
+// send line breaks as CR, as xterm.js does. Returns "" for an empty paste.
+export function framedPaste(text) {
+    const body = text
+        .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+        .replace(/\r?\n/g, "\r");
+    return body ? "\x1b[200~" + body + "\x1b[201~" : "";
+}
+
 export function isCoarsePointerDevice() {
     if (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) {
         return true;
@@ -201,15 +213,20 @@ export function installSoftKeyboardCapture(term, sendFunction) {
         }
     });
 
-    // Paste through xterm.js, which honors bracketed paste mode and keeps the line breaks
-    // an <input> strips from its value.
+    // Read the clipboard here, which keeps the line breaks an <input> strips
+    // from its value.
     div.addEventListener("paste", (ev) => {
         const text = ev.clipboardData && ev.clipboardData.getData("text/plain");
         if (!text) {
             return;
         }
         ev.preventDefault();
-        term.paste(text);
+        // term.paste would have cleared the selection, as typing does.
+        term.clearSelection();
+        const framed = framedPaste(text);
+        if (framed) {
+            sendFunction(framed);
+        }
     });
 
     // The input event only sees keys that edit the text, so named keys such as F2, Home or

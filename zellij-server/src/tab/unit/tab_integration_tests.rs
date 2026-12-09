@@ -5336,6 +5336,36 @@ fn pane_bracketed_paste_ignored_when_not_in_bracketed_paste_mode() {
 }
 
 #[test]
+fn paste_into_a_pane_without_bracketed_paste_carries_no_control_bytes() {
+    // In line mode the tty acts on pasted control bytes as on typed ones:
+    // ^C kills cat, ^D ends its input, ^S freezes output
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id: ClientId = 1;
+
+    let mut pty_instruction_bus = MockPtyInstructionBus::new();
+    let mut tab = create_new_tab_with_mock_pty_writer(
+        size,
+        ModeInfo::default(),
+        pty_instruction_bus.pty_write_sender(),
+    );
+    pty_instruction_bus.start();
+
+    tab.paste_to_active_terminal(
+        b"a\x03b\x04c\x13d\x1b[31m\te\r\nf".to_vec(),
+        client_id,
+        None,
+    )
+    .unwrap();
+
+    pty_instruction_bus.exit();
+
+    assert_eq!(pty_instruction_bus.clone_output(), vec!["abcd[31m\te\r\nf"]);
+}
+
+#[test]
 fn pane_faux_scrolling_in_alternate_mode() {
     let size = Size {
         cols: 121,

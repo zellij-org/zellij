@@ -23803,3 +23803,70 @@ fn pending_tab_admission_rejects_a_full_queue() {
         ScreenInstruction::MoveTabLeft(client_id, None) if *client_id == 1
     )));
 }
+
+#[test]
+fn an_untargeted_paste_is_routed_by_the_current_mode() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    let name = |screen: &Screen| screen.get_active_tab(1).unwrap().name.clone();
+
+    screen
+        .change_mode(InputMode::RenameTab, None, 1)
+        .expect("TEST");
+    let before = name(&screen);
+    assert_eq!(
+        screen
+            .route_untargeted_paste(b"\x7f".to_vec(), 1, false)
+            .unwrap(),
+        None
+    );
+    assert_eq!(name(&screen), before, "a pasted lone DEL is not an edit");
+    assert_eq!(
+        screen
+            .route_untargeted_paste("a\u{8}\tb\r\n\u{85}".as_bytes().to_vec(), 1, false)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        name(&screen),
+        format!("{before}ab"),
+        "the field gets the text"
+    );
+    assert_eq!(
+        screen
+            .route_untargeted_paste(b"x".to_vec(), 1, true)
+            .unwrap(),
+        Some(b"x".to_vec()),
+        "a CLI paste goes to the pane, not to the field"
+    );
+    assert_eq!(name(&screen), format!("{before}ab"));
+
+    // Outside a field the paste is for the pane in any mode, as it was
+    // before routing moved to the server: wheel scrolling enters Scroll mode,
+    // and a configured base mode can be any mode.
+    for mode in [InputMode::Scroll, InputMode::Pane, InputMode::Session] {
+        screen.change_mode(mode, None, 1).expect("TEST");
+        assert_eq!(
+            screen
+                .route_untargeted_paste(b"x".to_vec(), 1, false)
+                .unwrap(),
+            Some(b"x".to_vec()),
+            "{mode:?}"
+        );
+    }
+
+    screen
+        .change_mode(InputMode::Normal, None, 1)
+        .expect("TEST");
+    assert_eq!(
+        screen
+            .route_untargeted_paste(b"x".to_vec(), 1, false)
+            .unwrap(),
+        Some(b"x".to_vec()),
+        "in Normal mode the paste is for the pane"
+    );
+}
