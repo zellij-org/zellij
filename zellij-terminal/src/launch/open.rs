@@ -1,4 +1,5 @@
 use crate::config;
+use crate::launch::configured_target;
 use crate::launch::launch_app;
 use crate::launch::open_alone;
 use crate::launch::refuse;
@@ -46,7 +47,7 @@ pub(crate) fn open(args: TerminalArgs, opts: CliArgs) -> Result<()> {
         crate::platform::static_build::ensure_windows()?;
     }
     if panel_view(&args).is_some() {
-        return launch_app(args, opts, None);
+        return launch_app(args, opts, None, None);
     }
     let (config_options, settings) = match load(&args, &opts) {
         Ok(loaded) => loaded,
@@ -57,12 +58,16 @@ pub(crate) fn open(args: TerminalArgs, opts: CliArgs) -> Result<()> {
             Ok(args) => args,
             Err(done) => return done,
         };
+        let configured = match configured_target(&args, &config_options) {
+            Ok(configured) => configured,
+            Err(refusal) => return refuse(refusal, &args, None),
+        };
         let loaded = args
             .attach
             .options
             .is_none()
             .then_some((config_options, settings));
-        return launch_app(args, opts, loaded);
+        return launch_app(args, opts, loaded, configured);
     }
     open_alone(args, opts, config_options, settings)
 }
@@ -161,5 +166,6 @@ pub(crate) fn window_request(args: &TerminalArgs) -> OpenWindowRequest {
         ca_cert: args.attach.ca_cert.clone(),
         insecure: args.attach.insecure,
         env: Default::default(),
+        configured_attach: None,
     }
 }
