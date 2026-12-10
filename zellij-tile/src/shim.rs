@@ -1145,6 +1145,10 @@ pub fn request_desktop_integration(request: &zellij_utils::desktop_integration::
     run_plugin_command(PluginCommand::DesktopIntegration(request.to_json()));
 }
 
+pub fn remote_connections(command: zellij_utils::remote::RemoteCommand) {
+    run_plugin_command(PluginCommand::RemoteConnections(command));
+}
+
 /// List this plugin in the settings screen. Selecting it sends an [`OPEN_PLUGIN_SETTINGS_MESSAGE`]
 /// pipe message, with the selecting client in [`OPEN_PLUGIN_SETTINGS_CLIENT_ID_ARG`].
 ///
@@ -1158,6 +1162,30 @@ pub fn register_settings_entry(title: &str) {
 /// * `ChangeApplicationState`
 pub fn unregister_settings_entry() {
     run_plugin_command(PluginCommand::UnregisterSettingsEntry);
+}
+
+/// Ask for a diagnostics report about this session. It arrives as an
+/// [`Event::Diagnostics`] sent only to this plugin, which must be subscribed
+/// to [`EventType::Diagnostics`]. Pass no sections to get all of them.
+///
+/// Sections the server doesn't know come back in the report's
+/// `unsupported_sections` instead of being filled in. Servers that predate
+/// this command don't answer at all, so gate it on [`get_zellij_version`].
+///
+/// # Permissions Required
+/// * `ReadDiagnostics`
+pub fn request_diagnostics(sections: &[zellij_utils::diagnostics::DiagnosticsSection]) {
+    request_diagnostics_with(zellij_utils::diagnostics::DiagnosticsRequest::new(sections));
+}
+
+/// [`request_diagnostics`], with the request's options: such as a cap on
+/// each plugin's error rows, for a reader that needs only the latest. A
+/// report with every plugin's whole log can be large.
+///
+/// # Permissions Required
+/// * `ReadDiagnostics`
+pub fn request_diagnostics_with(request: zellij_utils::diagnostics::DiagnosticsRequest) {
+    run_plugin_command(PluginCommand::RequestDiagnostics(request));
 }
 
 pub fn hide_self() {

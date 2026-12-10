@@ -55,24 +55,38 @@ fn init_db(conn: &Connection) -> Result<()> {
         )",
         [],
     )?;
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS remote_servers (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_url TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            fingerprint TEXT,
+            ca_cert TEXT,
+            insecure INTEGER NOT NULL DEFAULT 0,
+            polling INTEGER NOT NULL DEFAULT 1,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )",
+        [],
+    )?;
 
     Ok(())
 }
 
-/// Save session token for a server (upsert)
-pub fn save_session_token(server_url: &str, session_token: &str) -> Result<()> {
+pub(crate) fn open_connection() -> Result<Connection> {
     let db_path = get_db_path()?;
-
-    // Set file permissions to 0600 if creating new file
-    let is_new = !db_path.exists();
-
     let conn = Connection::open(&db_path)?;
     init_db(&conn)?;
+    set_permissions(&db_path, 0o600)?;
+    Ok(conn)
+}
 
-    if is_new {
-        set_permissions(&db_path, 0o600)?;
-    }
+pub(crate) fn database_exists() -> bool {
+    get_db_path().map(|path| path.exists()).unwrap_or(false)
+}
 
+/// Save session token for a server (upsert)
+pub fn save_session_token(server_url: &str, session_token: &str) -> Result<()> {
+    let conn = open_connection()?;
     conn.execute(
         "INSERT OR REPLACE INTO remote_sessions (server_url, session_token, last_used_at)
          VALUES (?1, ?2, CURRENT_TIMESTAMP)",
@@ -84,14 +98,11 @@ pub fn save_session_token(server_url: &str, session_token: &str) -> Result<()> {
 
 /// Get session token for a server, update last_used_at
 pub fn get_session_token(server_url: &str) -> Result<Option<String>> {
-    let db_path = get_db_path()?;
-
-    if !db_path.exists() {
+    if !database_exists() {
         return Ok(None);
     }
 
-    let conn = Connection::open(db_path)?;
-    init_db(&conn)?;
+    let conn = open_connection()?;
 
     let token = match conn.query_row(
         "SELECT session_token FROM remote_sessions WHERE server_url = ?1",
@@ -116,14 +127,11 @@ pub fn get_session_token(server_url: &str) -> Result<Option<String>> {
 
 /// Delete session token for a server
 pub fn delete_session_token(server_url: &str) -> Result<bool> {
-    let db_path = get_db_path()?;
-
-    if !db_path.exists() {
+    if !database_exists() {
         return Ok(false);
     }
 
-    let conn = Connection::open(db_path)?;
-    init_db(&conn)?;
+    let conn = open_connection()?;
 
     let rows_affected = conn.execute(
         "DELETE FROM remote_sessions WHERE server_url = ?1",

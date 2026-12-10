@@ -27,6 +27,7 @@ pub struct ServerLaunch {
     pub env: BTreeMap<String, String>,
     pub clear_env: bool,
     pub cwd: Option<PathBuf>,
+    pub without_terminal: bool,
 }
 
 impl ServerLaunch {
@@ -38,6 +39,7 @@ impl ServerLaunch {
             env: BTreeMap::new(),
             clear_env: false,
             cwd: None,
+            without_terminal: false,
         }
     }
 
@@ -60,6 +62,9 @@ impl ServerLaunch {
         cmd.args(self.args()).envs(&self.env);
         if let Some(cwd) = &self.cwd {
             cmd.current_dir(cwd);
+        }
+        if self.without_terminal {
+            cmd.stdin(Stdio::null());
         }
         #[cfg(windows)]
         {

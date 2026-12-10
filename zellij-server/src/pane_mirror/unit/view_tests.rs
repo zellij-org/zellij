@@ -168,22 +168,18 @@ fn events_from_an_old_target_are_ignored() {
 }
 
 #[test]
-fn a_remote_host_is_refused_without_connecting() {
+fn a_remote_host_connects_through_the_connector_like_a_local_session() {
     let (mut view, recorded) = view(false);
-    view.set_target(
-        Some(PaneAddress {
-            host: Some(HostId("laptop".to_owned())),
-            session: "api".to_owned(),
-            pane_id: PaneId::Terminal(1),
-        }),
-        size(30, 3),
-    );
-    assert_eq!(
-        view.state(),
-        MirrorState::Closed(MirrorClosedReason::UnsupportedHost)
-    );
-    assert!(recorded.lock().unwrap().connects.is_empty());
-    assert!(placeholder_text(&view).contains("Unsupported host: laptop"));
+    let target = PaneAddress {
+        host: Some(HostId("https://laptop:8082".to_owned())),
+        session: "api".to_owned(),
+        pane_id: PaneId::Terminal(1),
+    };
+    view.set_target(Some(target.clone()), size(30, 3));
+    assert_eq!(view.state(), MirrorState::Connecting);
+    let recorded = recorded.lock().unwrap();
+    assert_eq!(recorded.connects.len(), 1);
+    assert_eq!(recorded.connects[0].0, target);
 }
 
 #[test]

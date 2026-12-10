@@ -548,6 +548,7 @@ fn test_client_messages() {
                 stacked_pane_list: Some(true),
                 stacked_pane_list_orientation: Some(StackListOrientation::Horizontal),
                 show_startup_tips: Some(true),
+                redact_diagnostics: Some(false),
                 show_release_notes: Some(true),
                 show_setup_screen: Some(true),
                 advanced_mouse_actions: Some(true),
@@ -3854,6 +3855,7 @@ fn test_client_messages() {
         pane_id: Some((0, false)),
         anchor: Some(crate::data::PreviewAnchor::Bottom),
     });
+    test_client_roundtrip!(ClientToServerMsg::SetWebSharing { share: true });
     test_client_roundtrip!(ClientToServerMsg::RequestSessionAttention {
         include_command_text: true,
     });
@@ -3894,12 +3896,6 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::HostTerminalFocusChanged { focused: true });
     test_client_roundtrip!(ClientToServerMsg::HostTerminalFocusChanged { focused: false });
-    test_client_roundtrip!(ClientToServerMsg::WebServerStarted {
-        base_url: "http://localhost:8080".to_string(),
-    });
-    test_client_roundtrip!(ClientToServerMsg::FailedToStartWebServer {
-        error: "Port already in use".to_string(),
-    });
     test_client_roundtrip!(ClientToServerMsg::SubscribeToPaneRenders {
         pane_ids: vec![PaneId::Terminal(1), PaneId::Plugin(2)],
         scrollback: Some(100),
@@ -4320,7 +4316,6 @@ fn test_server_messages() {
     test_server_roundtrip!(ServerToClientMsg::UnblockInputThread);
     test_server_roundtrip!(ServerToClientMsg::Connected);
     test_server_roundtrip!(ServerToClientMsg::QueryTerminalSize);
-    test_server_roundtrip!(ServerToClientMsg::StartWebServer);
     test_server_roundtrip!(ServerToClientMsg::ConfigFileUpdated);
     test_server_roundtrip!(ServerToClientMsg::TerminalSettingsChanged {
         settings: Box::new(crate::input::terminal::TerminalSettings::default()),
@@ -4441,6 +4436,7 @@ fn test_server_messages() {
             layout: Some(LayoutInfo::BuiltIn("compact".to_owned())),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
         }
     });
     test_server_roundtrip!(ServerToClientMsg::SwitchSession {
@@ -4458,6 +4454,7 @@ fn test_server_messages() {
             )),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
         }
     });
     test_server_roundtrip!(ServerToClientMsg::SwitchSession {
@@ -4468,6 +4465,7 @@ fn test_server_messages() {
             layout: Some(LayoutInfo::Url("https://example.com/layout.kdl".to_owned())),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
         }
     });
     test_server_roundtrip!(ServerToClientMsg::SwitchSession {
@@ -4480,6 +4478,14 @@ fn test_server_messages() {
             )),
             cwd: Some(PathBuf::from("/path/to/cwd")),
             switch_context: None,
+            remote_url: None,
+        }
+    });
+    test_server_roundtrip!(ServerToClientMsg::SwitchSession {
+        connect_to_session: ConnectToSession {
+            name: Some("api".to_owned()),
+            remote_url: Some("https://box.lan:8082".to_owned()),
+            ..Default::default()
         }
     });
     test_server_roundtrip!(ServerToClientMsg::PaneRenderUpdate {
@@ -4944,6 +4950,25 @@ fn assert_action_wire_roundtrip(action: Action) {
         .try_into()
         .expect("Failed to convert decoded protobuf back to Rust");
     assert_eq!(original, roundtrip);
+}
+
+#[test]
+fn dump_diagnostics_wire_roundtrip() {
+    use crate::diagnostics::DiagnosticsSection;
+    assert_action_wire_roundtrip(Action::DumpDiagnostics {
+        sections: vec![],
+        output_json: false,
+    });
+    assert_action_wire_roundtrip(Action::DumpDiagnostics {
+        sections: vec![DiagnosticsSection::Clients, DiagnosticsSection::Panes],
+        output_json: true,
+    });
+    // A section a newer CLI knows keeps its number, so the server can say it
+    // doesn't support it.
+    assert_action_wire_roundtrip(Action::DumpDiagnostics {
+        sections: vec![DiagnosticsSection::Unknown(42)],
+        output_json: true,
+    });
 }
 
 #[test]

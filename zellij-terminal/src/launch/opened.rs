@@ -32,6 +32,7 @@ fn script_request(script: &Path, shell: Option<&str>) -> OpenWindowRequest {
 /// A full frame, even around a single pane, shows the exit code and the Enter/Esc hints.
 fn script_options() -> Options {
     Options {
+        pane_frames: Some(true),
         pane_frame_style: Some(PaneFrameStyle::Full),
         show_startup_tips: Some(false),
         show_release_notes: Some(false),
@@ -156,12 +157,16 @@ mod tests {
         let options = script_request(Path::new("/x/s.command"), None)
             .options
             .expect("options");
-        assert_eq!(options.pane_frame_style, Some(PaneFrameStyle::Full));
         assert_eq!(options.show_startup_tips, Some(false));
         assert_eq!(options.show_release_notes, Some(false));
+        let config_file = Options {
+            pane_frames: Some(false),
+            ..Default::default()
+        };
         assert_eq!(
-            options.pane_frames, None,
-            "the CLI merge flips a boolean set on both sides"
+            PaneFrameStyle::from_options(&config_file.merge(options)),
+            PaneFrameStyle::Full,
+            "pane_frames false in the config must not hide the frame"
         );
     }
 

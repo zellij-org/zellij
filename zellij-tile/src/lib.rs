@@ -171,7 +171,7 @@ macro_rules! register_plugin {
                 use std::convert::TryInto;
                 use zellij_tile::shim::plugin_api::action::ProtobufPluginConfiguration;
                 use zellij_tile::shim::prost::Message;
-                let protobuf_bytes: Vec<u8> = $crate::shim::object_from_stdin().unwrap();
+                let protobuf_bytes: Vec<u8> = $crate::shim::protobuf_bytes_from_stdin().unwrap();
                 let protobuf_configuration: ProtobufPluginConfiguration =
                     ProtobufPluginConfiguration::decode(protobuf_bytes.as_slice()).unwrap();
                 let plugin_configuration: BTreeMap<String, String> =
@@ -183,7 +183,9 @@ macro_rules! register_plugin {
         #[no_mangle]
         pub fn update() -> bool {
             STATE.with(|state| {
-                let protobuf_bytes: Vec<u8> = $crate::shim::object_from_stdin().unwrap();
+                // Read as it streams in, not as one string first: an event,
+                // such as a diagnostics report, can be large.
+                let protobuf_bytes: Vec<u8> = $crate::shim::protobuf_bytes_from_stdin().unwrap();
                 let Some((event, mouse_modifiers)) =
                     $crate::shim::plugin_api::event::plugin_event_from_protobuf_bytes(
                         &protobuf_bytes,
@@ -199,7 +201,7 @@ macro_rules! register_plugin {
         #[no_mangle]
         pub fn pipe() -> bool {
             STATE.with(|state| {
-                let protobuf_bytes: Vec<u8> = $crate::shim::object_from_stdin().unwrap();
+                let protobuf_bytes: Vec<u8> = $crate::shim::protobuf_bytes_from_stdin().unwrap();
                 let Some(pipe_message) =
                     $crate::shim::plugin_api::pipe_message::pipe_message_from_protobuf_bytes(
                         &protobuf_bytes,
@@ -262,7 +264,7 @@ macro_rules! register_worker {
             use zellij_tile::shim::plugin_api::message::ProtobufMessage;
             use zellij_tile::shim::prost::Message;
             let worker_display_name = std::stringify!($worker_name);
-            let protobuf_bytes: Vec<u8> = $crate::shim::object_from_stdin()
+            let protobuf_bytes: Vec<u8> = $crate::shim::protobuf_bytes_from_stdin()
                 .unwrap();
             let protobuf_message: ProtobufMessage = ProtobufMessage::decode(protobuf_bytes.as_slice())
                 .unwrap();

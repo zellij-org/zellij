@@ -6,7 +6,7 @@ pub mod websockets;
 #[cfg(test)]
 mod unit;
 
-pub use websockets::{ClientDeclaration, WebSocketConnections};
+pub use websockets::{came_from_label, ClientDeclaration, WebSocketConnections};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Prompting {
@@ -67,7 +67,7 @@ pub fn attach_to_remote_session(
             &server_url,
             ca_cert,
             insecure,
-            declaration,
+            declaration.clone(),
         )? {
             return Ok(connections);
         }
@@ -160,6 +160,7 @@ fn authenticate_with_retry(
         };
 
         let ca_cert_owned = ca_cert.map(|p| p.to_path_buf());
+        let declaration = declaration.clone();
         match runtime.block_on(async move {
             remote_attach(
                 remote_session_url,

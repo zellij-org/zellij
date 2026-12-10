@@ -234,6 +234,7 @@ impl Pane for TerminalPane {
     }
     fn handle_pty_bytes(&mut self, bytes: VteBytes) {
         self.set_should_render(true);
+        self.grid.forget_cursor_pulled_back_by_reflow();
         let bytes = if std::mem::take(&mut self.held_escape) {
             let mut joined = Vec::with_capacity(bytes.len() + 1);
             joined.push(0x1b);
@@ -360,6 +361,13 @@ impl Pane for TerminalPane {
     }
     fn is_mid_frame(&self) -> bool {
         self.grid.is_mid_frame()
+    }
+    fn synchronized_render_deadline(&self) -> Option<std::time::Instant> {
+        if self.should_render() && self.get_content_rows() > 0 && self.get_content_columns() > 0 {
+            self.grid.synchronized_render_deadline()
+        } else {
+            None
+        }
     }
     fn adjust_input_to_terminal(
         &mut self,
@@ -1221,6 +1229,12 @@ impl Pane for TerminalPane {
     }
     fn is_alternate_mode_active(&self) -> bool {
         self.grid.is_alternate_mode_active()
+    }
+    fn grid_diagnostics(&self) -> Option<zellij_utils::diagnostics::GridDiagnostics> {
+        Some(self.grid.diagnostics())
+    }
+    fn grid_count(&self) -> usize {
+        1
     }
     fn hold(&mut self, exit_status: Option<i32>, is_first_run: bool, run_command: RunCommand) {
         self.invoked_with = Some(Run::Command(run_command.clone()));
