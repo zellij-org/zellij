@@ -134,6 +134,7 @@ fn reminder_context(mode_info: &ModeInfo) -> desktop_integration::ReminderContex
     }
 }
 
+const SESSION_LIST_REFRESH_SECONDS: f64 = 1.0;
 const WELCOME_TEXT: &str = "Enter a session name to create it, attach to it if it's running or resurrect it if it's exited.";
 
 register_plugin!(State);
@@ -208,6 +209,9 @@ impl ZellijPlugin for State {
             self.panel.request_suggestions();
             self.panel.report_size();
         }
+        if self.is_multi_screen {
+            self.refresh_session_list();
+        }
     }
 
     fn pipe(&mut self, pipe_message: PipeMessage) -> bool {
@@ -247,6 +251,25 @@ impl ZellijPlugin for State {
 }
 
 impl State {
+    fn refresh_session_list(&mut self) -> bool {
+        timers::start(
+            timers::TimerOwner::SessionList,
+            SESSION_LIST_REFRESH_SECONDS,
+        );
+        if !self.is_visible {
+            return false;
+        }
+        match get_session_list() {
+            Ok(snapshot) => self.handle_event(Event::SessionUpdate(
+                snapshot.live_sessions,
+                snapshot.resurrectable_sessions,
+            )),
+            Err(e) => {
+                eprintln!("Failed to get session list: {}", e);
+                false
+            },
+        }
+    }
     fn settle_inbox_hold(&mut self) -> bool {
         if self.is_visible && self.browser_is_open() {
             return self.forget_closed_inbox_panes();
@@ -319,6 +342,7 @@ impl State {
                     self.inbox.spinner_armed = false;
                     return self.is_visible && self.inbox_is_shown();
                 },
+                Some(timers::TimerOwner::SessionList) => return self.refresh_session_list(),
                 None => return self.remote.handle_timer(),
             },
             Event::BeforeClose => {
@@ -5681,5 +5705,38 @@ mod multi_screen_tests {
         assert!(default_state.apply_configuration(&config(&[])));
         assert_eq!(default_state.active_screen, ActiveScreen::SingleScreen);
         assert_eq!(default_state.panel.size, Some(PanelSize::Manager));
+    }
+
+    #[test]
+    fn multi_screen_welcome_screen_resurrect_tab_handles_arrows_and_ctrl_d() {
+        let mut state = State::default();
+        state.apply_configuration(&config(&[
+            ("welcome_screen", "true"),
+            ("multi_screen", "true"),
+        ]));
+        let mut current = SessionInfo::new("welcome".to_owned());
+        current.is_current_session = true;
+        current.available_layouts = layouts();
+        let exited = vec![
+            ("old-1".to_owned(), std::time::Duration::from_secs(60)),
+            ("old-2".to_owned(), std::time::Duration::from_secs(120)),
+        ];
+        state.handle_event(Event::SessionUpdate(vec![current], exited));
+        assert!(state.resurrectable_sessions.has_session("old-1"));
+
+        state.active_screen = ActiveScreen::ResurrectSession;
+        let before = state.resurrectable_sessions.get_selected_session_name();
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Down)));
+        assert_ne!(
+            state.resurrectable_sessions.get_selected_session_name(),
+            before
+        );
+
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Char('d')).with_ctrl_modifier()));
+        assert!(
+            state
+                .resurrectable_sessions
+                .delete_all_dead_sessions_warning
+        );
     }
 }
