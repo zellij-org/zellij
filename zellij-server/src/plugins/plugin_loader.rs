@@ -14,7 +14,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use wasmi::{Engine, Instance, Linker, Module, Store, StoreLimits};
+use wasmi::{Engine, Extern, Instance, Linker, Module, Store, StoreLimits, TypedFunc};
 use wasmi_wasi::sync::WasiCtxBuilder;
 use wasmi_wasi::wasi_common::pipe::{ReadPipe, WritePipe};
 use wasmi_wasi::Dir;
@@ -202,12 +202,10 @@ impl<'a> PluginLoader<'a> {
     ) -> Result<Arc<Mutex<RunningPlugin>>> {
         let err_context = || format!("failed to load plugin from instance {instance:#?}");
         let main_user_instance = instance.clone();
-        let start_function = instance
-            .get_typed_func::<(), ()>(&mut store, "_start")
-            .with_context(err_context)?;
-        let load_function = instance
-            .get_typed_func::<(), ()>(&mut store, "load")
-            .with_context(err_context)?;
+        let start_function =
+            get_optional_void_func(instance, &store, "_start").with_context(err_context)?;
+        let load_function =
+            get_required_void_func(instance, &store, "load").with_context(err_context)?;
         let mut workers = HashMap::new();
         for function_name in instance
             .exports(&mut store)
@@ -216,12 +214,24 @@ impl<'a> PluginLoader<'a> {
             if function_name.ends_with("_worker") {
                 let (mut store, instance) =
                     self.create_plugin_instance_and_wasi_env_for_worker()?;
-                let start_function_for_worker = instance
-                    .get_typed_func::<(), ()>(&mut store, "_start")
-                    .with_context(err_context)?;
-                start_function_for_worker
-                    .call(&mut store, ())
-                    .with_context(err_context)?;
+                if let Some(start_function_for_worker) =
+                    get_optional_void_func(&instance, &store, "_start")
+                        .with_context(|| {
+                            format!(
+                        "failed to resolve exported function '_start' for worker '{function_name}'"
+                    )
+                        })
+                        .with_context(err_context)?
+                {
+                    start_function_for_worker
+                        .call(&mut store, ())
+                        .with_context(|| {
+                            format!(
+                                "failed to call exported function '_start' for worker '{function_name}'"
+                            )
+                        })
+                        .with_context(err_context)?;
+                }
 
                 self.plugin_map.register_linear_memory(
                     self.plugin_id,
@@ -267,9 +277,12 @@ impl<'a> PluginLoader<'a> {
             );
         }
 
-        start_function
-            .call(&mut plugin.lock().unwrap().store, ())
-            .with_context(err_context)?;
+        if let Some(start_function) = start_function {
+            start_function
+                .call(&mut plugin.lock().unwrap().store, ())
+                .with_context(|| "failed to call exported function '_start'")
+                .with_context(err_context)?;
+        }
 
         let protobuf_plugin_configuration: ProtobufPluginConfiguration = self
             .plugin_config
@@ -282,6 +295,7 @@ impl<'a> PluginLoader<'a> {
             .with_context(err_context)?;
         load_function
             .call(&mut plugin.lock().unwrap().store, ())
+            .with_context(|| "failed to call exported function 'load'")
             .with_context(err_context)?;
 
         Ok(plugin)
@@ -355,11 +369,7 @@ impl<'a> PluginLoader<'a> {
             .instantiate_and_start(&mut store, &module)
             .with_context(err_context)?;
 
-        if let Some(func) = instance.get_func(&mut store, "_initialize") {
-            if let Ok(typed_func) = func.typed::<(), ()>(&store) {
-                let _ = typed_func.call(&mut store, ());
-            }
-        }
+        initialize_reactor_instance(&instance, &mut store).with_context(err_context)?;
 
         self.plugin_cache
             .lock()
@@ -472,11 +482,7 @@ impl<'a> PluginLoader<'a> {
             .instantiate_and_start(&mut store, module)
             .with_context(err_context)?;
 
-        if let Some(func) = instance.get_func(&mut store, "_initialize") {
-            if let Ok(typed_func) = func.typed::<(), ()>(&store) {
-                let _ = typed_func.call(&mut store, ());
-            }
-        }
+        initialize_reactor_instance(&instance, &mut store).with_context(err_context)?;
 
         Ok((store, instance))
     }
@@ -539,6 +545,47 @@ impl<'a> PluginLoader<'a> {
     }
 }
 
+fn get_optional_void_func(
+    instance: &Instance,
+    store: &Store<PluginEnv>,
+    name: &str,
+) -> Result<Option<TypedFunc<(), ()>>> {
+    match instance.get_export(store, name) {
+        None => Ok(None),
+        Some(Extern::Func(func)) => func
+            .typed::<(), ()>(store)
+            .map(Some)
+            .with_context(|| format!("exported function '{name}' has unexpected signature")),
+        Some(_) => Err(anyhow!("export '{name}' is not a function")),
+    }
+}
+
+fn get_required_void_func(
+    instance: &Instance,
+    store: &Store<PluginEnv>,
+    name: &str,
+) -> Result<TypedFunc<(), ()>> {
+    get_optional_void_func(instance, store, name)?
+        .ok_or_else(|| anyhow!("missing required exported function '{name}'"))
+}
+
+fn initialize_reactor_instance(instance: &Instance, store: &mut Store<PluginEnv>) -> Result<()> {
+    let has_start = get_optional_void_func(instance, store, "_start")?.is_some();
+    let initialize_function = get_optional_void_func(instance, store, "_initialize")?;
+    if let Some(initialize_function) = initialize_function {
+        if has_start {
+            log::warn!(
+                "Plugin exports both '_start' and '_initialize'; skipping '_initialize' and using '_start'"
+            );
+            return Ok(());
+        }
+        initialize_function
+            .call(store, ())
+            .with_context(|| "failed to call exported function '_initialize'")?;
+    }
+    Ok(())
+}
+
 /// The most one wasm linear memory can grow to. A store, a plugin instance
 /// or worker, can have several (`memories`), each held to it; a plugin built
 /// with Rust has one.
@@ -553,4 +600,782 @@ fn create_optimized_store_limits() -> StoreLimits {
         .tables(16) // Small table element limit
         .trap_on_grow_failure(true) // Fail fast on resource exhaustion
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::plugin_worker::MessageToWorker;
+    use tempfile::TempDir;
+    use zellij_utils::input::layout::{PluginUserConfiguration, RunPluginLocation};
+
+    struct WasmModuleBuilder {
+        funcs: Vec<(u8, Vec<u8>, String)>,
+        globals: Vec<String>,
+    }
+
+    impl WasmModuleBuilder {
+        fn new() -> Self {
+            Self {
+                funcs: Vec::new(),
+                globals: Vec::new(),
+            }
+        }
+
+        fn push_sleb128(out: &mut Vec<u8>, mut value: i32) {
+            loop {
+                let byte = (value & 0x7f) as u8;
+                value >>= 7;
+                let done =
+                    (value == 0 && (byte & 0x40) == 0) || (value == -1 && (byte & 0x40) != 0);
+                if done {
+                    out.push(byte);
+                    break;
+                } else {
+                    out.push(byte | 0x80);
+                }
+            }
+        }
+
+        fn with_increment_func(mut self, name: &str, mem_offset: i32) -> Self {
+            // () -> (): mem[mem_offset] += 1
+            let mut body = vec![0x00]; // 0 local declarations
+            body.push(0x41); // i32.const mem_offset
+            Self::push_sleb128(&mut body, mem_offset);
+            body.push(0x41); // i32.const mem_offset
+            Self::push_sleb128(&mut body, mem_offset);
+            body.extend_from_slice(&[
+                0x28, 0x02, 0x00, // i32.load align=2 offset=0
+                0x41, 0x01, // i32.const 1
+                0x6a, // i32.add
+                0x36, 0x02, 0x00, // i32.store align=2 offset=0
+                0x0b, // end
+            ]);
+            self.funcs.push((0, body, name.to_string()));
+            self
+        }
+
+        fn with_noop_func(mut self, name: &str) -> Self {
+            self.funcs.push((0, vec![0x00, 0x0b], name.to_string()));
+            self
+        }
+
+        fn with_trap_func(mut self, name: &str) -> Self {
+            self.funcs
+                .push((0, vec![0x00, 0x00, 0x0b], name.to_string()));
+            self
+        }
+
+        fn with_i32_arg_func(mut self, name: &str) -> Self {
+            self.funcs.push((1, vec![0x00, 0x0b], name.to_string()));
+            self
+        }
+
+        fn with_i32_global(mut self, name: &str) -> Self {
+            self.globals.push(name.to_string());
+            self
+        }
+
+        fn build(self) -> Vec<u8> {
+            fn push_leb128(out: &mut Vec<u8>, mut value: usize) {
+                loop {
+                    let mut byte = (value & 0x7f) as u8;
+                    value >>= 7;
+                    if value != 0 {
+                        byte |= 0x80;
+                    }
+                    out.push(byte);
+                    if value == 0 {
+                        break;
+                    }
+                }
+            }
+
+            fn push_section(out: &mut Vec<u8>, id: u8, payload: &[u8]) {
+                out.push(id);
+                push_leb128(out, payload.len());
+                out.extend_from_slice(payload);
+            }
+
+            let mut bytes = b"\0asm\x01\0\0\0".to_vec();
+
+            // Type section: type 0 = () -> (), type 1 = (i32) -> ()
+            push_section(
+                &mut bytes,
+                1,
+                &[0x02, 0x60, 0x00, 0x00, 0x60, 0x01, 0x7f, 0x00],
+            );
+
+            // Function section
+            if !self.funcs.is_empty() {
+                let mut func_section = Vec::new();
+                push_leb128(&mut func_section, self.funcs.len());
+                for (type_idx, _, _) in &self.funcs {
+                    func_section.push(*type_idx);
+                }
+                push_section(&mut bytes, 3, &func_section);
+            }
+
+            // Memory section: 1 memory, min 1 page
+            push_section(&mut bytes, 5, &[0x01, 0x00, 0x01]);
+
+            // Global section: immutable i32 globals initialized to 0
+            if !self.globals.is_empty() {
+                let mut global_section = Vec::new();
+                push_leb128(&mut global_section, self.globals.len());
+                for _ in &self.globals {
+                    global_section.extend_from_slice(&[0x7f, 0x00, 0x41, 0x00, 0x0b]);
+                }
+                push_section(&mut bytes, 6, &global_section);
+            }
+
+            // Export section: "memory" + all functions + all globals
+            let mut export_section = Vec::new();
+            push_leb128(
+                &mut export_section,
+                1 + self.funcs.len() + self.globals.len(),
+            );
+            push_leb128(&mut export_section, "memory".len());
+            export_section.extend_from_slice(b"memory");
+            export_section.push(0x02); // memory
+            export_section.push(0x00); // memory index 0
+            for (idx, (_, _, name)) in self.funcs.iter().enumerate() {
+                push_leb128(&mut export_section, name.len());
+                export_section.extend_from_slice(name.as_bytes());
+                export_section.push(0x00); // func
+                push_leb128(&mut export_section, idx);
+            }
+            for (idx, name) in self.globals.iter().enumerate() {
+                push_leb128(&mut export_section, name.len());
+                export_section.extend_from_slice(name.as_bytes());
+                export_section.push(0x03); // global
+                push_leb128(&mut export_section, idx);
+            }
+            push_section(&mut bytes, 7, &export_section);
+
+            // Code section
+            if !self.funcs.is_empty() {
+                let mut code_section = Vec::new();
+                push_leb128(&mut code_section, self.funcs.len());
+                for (_, body, _) in &self.funcs {
+                    push_leb128(&mut code_section, body.len());
+                    code_section.extend_from_slice(body);
+                }
+                push_section(&mut bytes, 10, &code_section);
+            }
+
+            bytes
+        }
+    }
+
+    fn test_loading_context(temp_dir: &TempDir, wasm_bytes: &[u8]) -> LoadingContext {
+        let wasm_path = temp_dir.path().join("plugin.wasm");
+        fs::write(&wasm_path, wasm_bytes).expect("write test wasm");
+        let data_dir = temp_dir.path().join("data");
+        let cache_dir = temp_dir.path().join("cache");
+        LoadingContext {
+            plugin_id: 1,
+            client_id: 1,
+            plugin_cwd: temp_dir.path().to_path_buf(),
+            plugin_own_data_dir: data_dir,
+            plugin_own_cache_dir: cache_dir,
+            plugin_config: PluginConfig {
+                path: wasm_path.clone(),
+                _allow_exec_host_cmd: false,
+                location: RunPluginLocation::File(wasm_path),
+                initial_userspace_configuration: PluginUserConfiguration::default(),
+                initial_cwd: None,
+            },
+            tab_index: Some(0),
+            path_to_default_shell: PathBuf::new(),
+            session_env_vars: Default::default(),
+            default_shell: None,
+            layout_dir: None,
+            default_mode: InputMode::Normal,
+            keybinds: Default::default(),
+            plugin_dir: temp_dir.path().to_path_buf(),
+            size: Size { rows: 24, cols: 80 },
+            api_trace: Default::default(),
+        }
+    }
+
+    fn read_u32(instance: &Instance, store: &Store<PluginEnv>, offset: usize) -> u32 {
+        let memory = instance
+            .get_memory(store, "memory")
+            .expect("exported memory");
+        let mut buf = [0u8; 4];
+        memory
+            .read(store, offset, &mut buf)
+            .expect("read linear memory");
+        u32::from_le_bytes(buf)
+    }
+
+    fn read_plugin_u32(plugin: &Arc<Mutex<RunningPlugin>>, offset: usize) -> u32 {
+        let running = plugin.lock().unwrap();
+        read_u32(&running.instance, &running.store, offset)
+    }
+
+    fn stop_worker(worker_sender: &tokio::sync::mpsc::UnboundedSender<MessageToWorker>) {
+        let _ = worker_sender.send(MessageToWorker::Exit);
+        crate::global_async_runtime::get_tokio_runtime().block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), worker_sender.closed())
+                .await
+                .expect("worker task should exit cleanly");
+        });
+    }
+
+    #[test]
+    fn reactor_plugin_without_start_loads_and_runs_initialize_once() {
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("_initialize", 0)
+            .with_increment_func("load", 4)
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        loader
+            .start_plugin()
+            .expect("WASI reactor plugin without _start should load");
+
+        let plugin = plugin_map
+            .get_running_plugin(1, Some(1))
+            .expect("plugin registered");
+        assert_eq!(
+            read_plugin_u32(&plugin, 0),
+            1,
+            "_initialize should run once"
+        );
+        assert_eq!(read_plugin_u32(&plugin, 4), 1, "load should run once");
+    }
+
+    #[test]
+    fn reactor_plugin_clones_for_multiple_clients_via_cache() {
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("_initialize", 0)
+            .with_increment_func("load", 4)
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1, 2]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        loader
+            .start_plugin()
+            .expect("WASI reactor plugin should load for all connected clients");
+
+        for client_id in [1, 2] {
+            let plugin = plugin_map
+                .get_running_plugin(1, Some(client_id))
+                .expect("plugin registered for client");
+            assert_eq!(
+                read_plugin_u32(&plugin, 0),
+                1,
+                "_initialize should run once for client {client_id}"
+            );
+            assert_eq!(
+                read_plugin_u32(&plugin, 4),
+                1,
+                "load should run once for client {client_id}"
+            );
+        }
+    }
+
+    #[test]
+    fn shared_reactor_plugin_without_start_loads_and_runs_initialize_once() {
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("_initialize", 0)
+            .with_increment_func("load", 4)
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        let plugin = loader
+            .start_shared_plugin()
+            .expect("shared WASI reactor plugin without _start should load");
+
+        assert_eq!(
+            read_plugin_u32(&plugin, 0),
+            1,
+            "_initialize should run once"
+        );
+        assert_eq!(read_plugin_u32(&plugin, 4), 1, "load should run once");
+    }
+
+    #[test]
+    fn command_plugin_with_start_loads_and_runs_start_once() {
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("_start", 0)
+            .with_increment_func("load", 4)
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        loader
+            .start_plugin()
+            .expect("WASI command plugin with _start should load");
+
+        let plugin = plugin_map
+            .get_running_plugin(1, Some(1))
+            .expect("plugin registered");
+        assert_eq!(read_plugin_u32(&plugin, 0), 1, "_start should run once");
+        assert_eq!(read_plugin_u32(&plugin, 4), 1, "load should run once");
+    }
+
+    #[test]
+    fn plugin_without_start_or_initialize_loads_when_load_is_exported() {
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("load", 4)
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        loader
+            .start_plugin()
+            .expect("plugin with only load export should load");
+
+        let plugin = plugin_map
+            .get_running_plugin(1, Some(1))
+            .expect("plugin registered");
+        assert_eq!(read_plugin_u32(&plugin, 4), 1, "load should run once");
+    }
+
+    #[test]
+    fn reactor_plugin_with_worker_loads_without_start() {
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("_initialize", 0)
+            .with_increment_func("load", 4)
+            .with_noop_func("demo_worker")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        loader
+            .start_plugin()
+            .expect("reactor plugin with worker should load without _start");
+
+        // Verify worker instance creation also invokes _initialize once.
+        let (worker_store, worker_instance) = loader
+            .create_plugin_instance_and_wasi_env_for_worker()
+            .expect("worker instance should initialize");
+        assert_eq!(
+            read_u32(&worker_instance, &worker_store, 0),
+            1,
+            "worker _initialize should run once"
+        );
+
+        let removed = plugin_map.remove_plugins(1);
+        let (plugin, _subscriptions, workers) =
+            removed.get(&(1, 1)).expect("plugin and worker registered");
+        assert_eq!(read_plugin_u32(plugin, 0), 1, "_initialize should run once");
+        assert_eq!(read_plugin_u32(plugin, 4), 1, "load should run once");
+        let worker_sender = workers
+            .get("demo_worker")
+            .expect("demo_worker should be spawned");
+        stop_worker(worker_sender);
+    }
+
+    #[test]
+    fn plugin_with_both_start_and_initialize_runs_only_start_on_main_and_worker() {
+        // Case 1: increment counters in _start (offset 0), load (offset 4), _initialize (offset 8)
+        let wasm = WasmModuleBuilder::new()
+            .with_increment_func("_start", 0)
+            .with_increment_func("_initialize", 8)
+            .with_increment_func("load", 4)
+            .with_noop_func("demo_worker")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        loader
+            .start_plugin()
+            .expect("plugin exporting both _start and _initialize should load without double init");
+
+        // Verify worker instantiation skips _initialize when _start is exported
+        let (mut worker_store, worker_instance) = loader
+            .create_plugin_instance_and_wasi_env_for_worker()
+            .expect("worker instance should be created");
+        assert_eq!(
+            read_u32(&worker_instance, &worker_store, 8),
+            0,
+            "worker _initialize must be skipped when _start is present"
+        );
+        let worker_start = get_optional_void_func(&worker_instance, &worker_store, "_start")
+            .expect("worker _start resolves")
+            .expect("worker _start exists");
+        worker_start
+            .call(&mut worker_store, ())
+            .expect("worker _start runs");
+        assert_eq!(
+            read_u32(&worker_instance, &worker_store, 0),
+            1,
+            "worker _start should run once"
+        );
+        assert_eq!(
+            read_u32(&worker_instance, &worker_store, 8),
+            0,
+            "worker _initialize must remain uninvoked"
+        );
+
+        let removed = plugin_map.remove_plugins(1);
+        let (plugin, _subscriptions, workers) =
+            removed.get(&(1, 1)).expect("plugin and worker registered");
+        assert_eq!(read_plugin_u32(plugin, 0), 1, "_start should run once");
+        assert_eq!(read_plugin_u32(plugin, 4), 1, "load should run once");
+        assert_eq!(
+            read_plugin_u32(plugin, 8),
+            0,
+            "_initialize must be skipped when _start is present"
+        );
+        let worker_sender = workers
+            .get("demo_worker")
+            .expect("demo_worker should be spawned");
+        stop_worker(worker_sender);
+
+        // Case 2: trapping _initialize alongside valid _start proves neither main nor spawned
+        // worker invokes _initialize during load_plugin_instance.
+        let trap_init_wasm = WasmModuleBuilder::new()
+            .with_increment_func("_start", 0)
+            .with_trap_func("_initialize")
+            .with_increment_func("load", 4)
+            .with_noop_func("demo_worker")
+            .build();
+        let temp_dir2 = TempDir::new().unwrap();
+        let mut plugin_map2 = PluginMap::default();
+        let plugin_cache2: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients2 = Arc::new(Mutex::new(vec![1]));
+        let mut loader2 = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir2, &trap_init_wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache2,
+            &mut plugin_map2,
+            connected_clients2,
+        );
+
+        loader2
+            .start_plugin()
+            .expect("trapping _initialize must not run on main or worker when _start is present");
+        let removed2 = plugin_map2.remove_plugins(1);
+        let (plugin2, _subscriptions2, workers2) =
+            removed2.get(&(1, 1)).expect("plugin and worker registered");
+        assert_eq!(read_plugin_u32(plugin2, 0), 1, "_start should run once");
+        assert_eq!(read_plugin_u32(plugin2, 4), 1, "load should run once");
+        let worker_sender2 = workers2
+            .get("demo_worker")
+            .expect("demo_worker should be spawned");
+        stop_worker(worker_sender2);
+    }
+
+    #[test]
+    fn trapping_start_export_fails_main_plugin_load() {
+        let wasm = WasmModuleBuilder::new()
+            .with_trap_func("_start")
+            .with_noop_func("load")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        let err = loader
+            .start_plugin()
+            .expect_err("plugin with trapping _start must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("_start"),
+            "error should name '_start', got: {msg}"
+        );
+    }
+
+    #[test]
+    fn trapping_start_export_fails_worker_plugin_load() {
+        let wasm = WasmModuleBuilder::new()
+            .with_trap_func("_start")
+            .with_noop_func("load")
+            .with_noop_func("demo_worker")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        let err = loader
+            .start_plugin()
+            .expect_err("worker with trapping _start must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("_start") && msg.contains("worker 'demo_worker'"),
+            "error should name '_start' and worker 'demo_worker', got: {msg}"
+        );
+    }
+
+    #[test]
+    fn missing_load_export_returns_error_naming_load() {
+        let wasm = WasmModuleBuilder::new()
+            .with_noop_func("_initialize")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        let err = loader
+            .start_plugin()
+            .expect_err("plugin without load export must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("load"),
+            "error should name missing 'load' export, got: {msg}"
+        );
+    }
+
+    #[test]
+    fn trapping_initialize_export_fails_plugin_load() {
+        let wasm = WasmModuleBuilder::new()
+            .with_trap_func("_initialize")
+            .with_noop_func("load")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        let err = loader
+            .start_plugin()
+            .expect_err("plugin with trapping _initialize must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("_initialize"),
+            "error should name '_initialize', got: {msg}"
+        );
+    }
+
+    #[test]
+    fn invalid_start_signature_fails_plugin_load() {
+        let wasm = WasmModuleBuilder::new()
+            .with_i32_arg_func("_start")
+            .with_noop_func("load")
+            .build();
+        let temp_dir = TempDir::new().unwrap();
+        let mut plugin_map = PluginMap::default();
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+        let connected_clients = Arc::new(Mutex::new(vec![1]));
+        let mut loader = PluginLoader::new(
+            false,
+            test_loading_context(&temp_dir, &wasm),
+            ThreadSenders::default(),
+            Engine::default(),
+            plugin_cache,
+            &mut plugin_map,
+            connected_clients,
+        );
+
+        let err = loader
+            .start_plugin()
+            .expect_err("plugin with wrong _start signature must fail");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("_start"),
+            "error should name '_start', got: {msg}"
+        );
+    }
+
+    #[test]
+    fn invalid_initialize_signature_fails_plugin_load() {
+        for with_start in [false, true] {
+            let mut builder = WasmModuleBuilder::new()
+                .with_i32_arg_func("_initialize")
+                .with_noop_func("load");
+            if with_start {
+                builder = builder.with_noop_func("_start");
+            }
+            let wasm = builder.build();
+            let temp_dir = TempDir::new().unwrap();
+            let mut plugin_map = PluginMap::default();
+            let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+            let connected_clients = Arc::new(Mutex::new(vec![1]));
+            let mut loader = PluginLoader::new(
+                false,
+                test_loading_context(&temp_dir, &wasm),
+                ThreadSenders::default(),
+                Engine::default(),
+                plugin_cache,
+                &mut plugin_map,
+                connected_clients,
+            );
+
+            let err = loader
+                .start_plugin()
+                .expect_err("plugin with wrong _initialize signature must fail");
+            let msg = format!("{err:#}");
+            assert!(
+                msg.contains("_initialize"),
+                "error should name '_initialize' (with_start={with_start}), got: {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_function_exports_fail_instead_of_being_skipped() {
+        let cases = [
+            (
+                "_start",
+                WasmModuleBuilder::new()
+                    .with_i32_global("_start")
+                    .with_noop_func("load")
+                    .build(),
+            ),
+            (
+                "_initialize",
+                WasmModuleBuilder::new()
+                    .with_i32_global("_initialize")
+                    .with_noop_func("load")
+                    .build(),
+            ),
+            (
+                "load",
+                WasmModuleBuilder::new()
+                    .with_noop_func("_initialize")
+                    .with_i32_global("load")
+                    .build(),
+            ),
+        ];
+
+        for (export_name, wasm) in cases {
+            let temp_dir = TempDir::new().unwrap();
+            let mut plugin_map = PluginMap::default();
+            let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
+            let connected_clients = Arc::new(Mutex::new(vec![1]));
+            let mut loader = PluginLoader::new(
+                false,
+                test_loading_context(&temp_dir, &wasm),
+                ThreadSenders::default(),
+                Engine::default(),
+                plugin_cache,
+                &mut plugin_map,
+                connected_clients,
+            );
+
+            let err = loader
+                .start_plugin()
+                .expect_err("non-function lifecycle export must fail");
+            let msg = format!("{err:#}");
+            assert!(
+                msg.contains(export_name) && msg.contains("not a function"),
+                "error for non-function '{export_name}' should mention name and 'not a function', got: {msg}"
+            );
+        }
+    }
 }
