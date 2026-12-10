@@ -138,7 +138,7 @@ jobs:
             Windows) asset=protoc-23.4-win64.zip ;;
           esac
           curl -sSfL -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v23.4/$asset"
-          unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+          if command -v unzip >/dev/null; then unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"; else 7z x -y -o"$RUNNER_TEMP/protoc" "$RUNNER_TEMP/protoc.zip" >/dev/null; fi
           echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
 
       - name: Install musl-tools
@@ -377,7 +377,7 @@ jobs:
             Windows) asset=protoc-23.4-win64.zip ;;
           esac
           curl -sSfL -o "$RUNNER_TEMP/protoc.zip" "https://github.com/protocolbuffers/protobuf/releases/download/v23.4/$asset"
-          unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
+          if command -v unzip >/dev/null; then unzip -q -o "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"; else 7z x -y -o"$RUNNER_TEMP/protoc" "$RUNNER_TEMP/protoc.zip" >/dev/null; fi
           echo "$RUNNER_TEMP/protoc/bin" >> "$GITHUB_PATH"
 
       - name: Install musl-tools

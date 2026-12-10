@@ -323,6 +323,15 @@ pub struct Setup {
     #[clap(long, value_name = "SHELL", value_parser)]
     pub generate_auto_start: Option<String>,
 
+    #[clap(
+        long,
+        value_name = "DIR",
+        value_parser,
+        help = "Write man pages for zellij and each of its subcommands to DIR"
+    )]
+    #[serde(default)]
+    pub generate_man_pages: Option<PathBuf>,
+
     /// Install the desktop entry, as the setup screen does: a launcher and icons on Linux, a
     /// Start menu shortcut and an "Open Zellij here" Explorer item on Windows
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
@@ -357,7 +366,7 @@ pub struct Setup {
     pub keybinding_preset: Option<String>,
 }
 
-const SETUP_ONLY_FLAGS: [&str; 9] = [
+const SETUP_ONLY_FLAGS: [&str; 10] = [
     "dump_config",
     "clean",
     "check",
@@ -367,6 +376,7 @@ const SETUP_ONLY_FLAGS: [&str; 9] = [
     "dump_plugins",
     "generate_completion",
     "generate_auto_start",
+    "generate_man_pages",
 ];
 
 impl Setup {
@@ -487,6 +497,11 @@ impl Setup {
 
         if let Some(shell) = &self.generate_auto_start {
             Self::generate_auto_start(shell);
+            std::process::exit(0);
+        }
+
+        if let Some(dir) = &self.generate_man_pages {
+            Self::generate_man_pages(dir)?;
             std::process::exit(0);
         }
 
@@ -763,6 +778,14 @@ impl Setup {
             },
             _ => {},
         };
+    }
+
+    fn generate_man_pages(dir: &PathBuf) -> Result<()> {
+        fs::create_dir_all(dir)
+            .with_context(|| format!("failed to create man page folder {}", dir.display()))?;
+        clap_mangen::generate_to(CliArgs::command_for_distribution(), dir)
+            .with_context(|| format!("failed to write man pages to {}", dir.display()))?;
+        Ok(())
     }
 
     fn generate_auto_start(shell: &str) {

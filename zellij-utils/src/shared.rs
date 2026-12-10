@@ -250,6 +250,25 @@ pub fn detect_theme_hue(bg: PaletteColor) -> ThemeHue {
 
 // (this was shamelessly copied from alacritty)
 //
+// The following license refers to the `version_number` function only.
+//
+// Copyright 2020 The Alacritty Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// The full text of the License is included in
+// zellij-server/src/panes/alacritty_functions.rs.
+//
 // This returns the current terminal version as a unique number based on the
 // semver version. The different versions are padded to ensure that a higher semver version will
 // always report a higher version number.
