@@ -1272,6 +1272,131 @@ mod tests {
     }
 
     #[test]
+    fn proportional_arabic_overflow_shrinks_word_instead_of_clipping_letters() {
+        use crate::render::atlas::{GlyphCache, Lookup};
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack};
+
+        let font = FontStack::with_test_fallback(
+            &FontOptions::default(),
+            include_bytes!("../../../fixtures/fonts/DejaVuSans-ArabicTest.ttf"),
+            "DejaVu Sans proportional Arabic test subset",
+        )
+        .unwrap();
+        let mut cache = GlyphCache::new(font);
+        let metrics = cache.metrics();
+        let cell_w = metrics.width as i32;
+        let cell_h = metrics.height as i32;
+        let face = cache.face_of(FaceStyle::Regular, 'س').unwrap();
+        let (base_scale, _) = cache.rtl_fit(face);
+
+        // Overflowing words ("سمش" and "شمس") shrink to fit all 3 letters unclipped inside their cells.
+        for word in ["سمش", "شمس"] {
+            let word_text = word
+                .chars()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join("\u{1e}");
+            let word_shaped = cache.shape_rtl(face, &word_text);
+            let word_base_advance = word_shaped
+                .iter()
+                .map(|g| g.dx + g.advance)
+                .max()
+                .unwrap_or(0);
+            assert!(
+                word_base_advance > 3 * cell_w,
+                "expected '{word}' ({word_base_advance}px) to overflow 3 cells ({}px) at base scale {base_scale}",
+                3 * cell_w
+            );
+
+            let state = Painter::state(1, 6, |painter| painter.text(0, 0, word));
+            let scene = build(&state, &mut cache);
+            assert!(scene.rects.is_empty(), "must not emit tofu for {word}");
+            assert_eq!(
+                scene.glyphs.len(),
+                3,
+                "all 3 letters of '{word}' must be drawn without dropping any"
+            );
+            for quad in &scene.glyphs {
+                assert!(
+                    quad.x >= 0 && quad.x + quad.entry.width as i32 <= 3 * cell_w,
+                    "glyph {:?} of '{word}' escaped 3-cell run bounds [0, {}]",
+                    quad,
+                    3 * cell_w
+                );
+                assert!(
+                    quad.y >= 0 && quad.y + quad.entry.height as i32 <= cell_h,
+                    "glyph {:?} of '{word}' escaped row height [0, {cell_h}]",
+                    quad
+                );
+                assert!(
+                    quad.entry.width >= 4,
+                    "letter of '{word}' was severely clipped: {:?}",
+                    quad
+                );
+            }
+            // The leftmost glyph (final letter) must not be clipped on its left edge.
+            let leftmost = scene.glyphs.iter().min_by_key(|q| q.x).unwrap();
+            let final_glyph_id = word_shaped.first().unwrap().glyph;
+            let expected_scale =
+                (((base_scale as f32 * (3 * cell_w) as f32 / word_base_advance as f32) / 25.0)
+                    .floor() as u32
+                    * 25)
+                    .clamp(base_scale.min(100), base_scale);
+            let Lookup::Rendered(expected_final) =
+                cache.raw_glyph_scaled(face, final_glyph_id, expected_scale)
+            else {
+                panic!("expected final glyph of '{word}' at shrunk scale {expected_scale}");
+            };
+            assert_eq!(
+                leftmost.entry.width, expected_final.entry.width,
+                "final letter of '{word}' was clipped (got {}px, full {}px)",
+                leftmost.entry.width, expected_final.entry.width
+            );
+        }
+
+        // Words that fit within their cells (including single-letter 'و') keep the per-font scale.
+        // Two spaces break the RTL runs while UAX #9 places 'و' at visual col 0 and "مرحبا" at 3..8.
+        let fitting = Painter::state(1, 10, |painter| painter.text(0, 0, "مرحبا  و"));
+        let scene = build(&fitting, &mut cache);
+        let waw_id = cache.shape_rtl(face, "و")[0].glyph;
+        let Lookup::Rendered(base_waw) = cache.raw_glyph_scaled(face, waw_id, base_scale) else {
+            panic!("expected isolated waw at base scale {base_scale}");
+        };
+        let rendered_waw = scene
+            .glyphs
+            .iter()
+            .find(|q| q.x < cell_w)
+            .expect("expected single-letter 'و' at visual col 0");
+        assert_eq!(
+            (rendered_waw.entry.y, rendered_waw.entry.height),
+            (base_waw.entry.y, base_waw.entry.height),
+            "single-letter word 'و' must use the unshrunk per-font rtl_fit atlas glyph"
+        );
+        assert!(
+            rendered_waw.entry.x >= base_waw.entry.x
+                && rendered_waw.entry.x + rendered_waw.entry.width
+                    <= base_waw.entry.x + base_waw.entry.width,
+            "single-letter word 'و' came from a different atlas entry than base scale {base_scale}"
+        );
+        let marhaba_shaped = cache.shape_rtl(face, "م\u{1e}ر\u{1e}ح\u{1e}ب\u{1e}ا");
+        let marhaba_quads: Vec<_> = scene.glyphs.iter().filter(|q| q.x >= 3 * cell_w).collect();
+        assert_eq!(marhaba_quads.len(), marhaba_shaped.len());
+        for (quad, shaped_glyph) in marhaba_quads.iter().zip(marhaba_shaped.iter()) {
+            let Lookup::Rendered(expected) =
+                cache.raw_glyph_scaled(face, shaped_glyph.glyph, base_scale)
+            else {
+                panic!("expected glyph of 'مرحبا' at base scale {base_scale}");
+            };
+            assert_eq!(
+                quad.entry, expected.entry,
+                "fitting word 'مرحبا' must keep the per-font rtl_fit scale without clipping"
+            );
+        }
+    }
+
+    #[test]
     fn headless_draws_ink_for_the_arabic_ligature() {
         use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;

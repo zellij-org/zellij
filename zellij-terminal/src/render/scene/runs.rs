@@ -384,12 +384,25 @@ pub(super) fn push_rtl_run(
     let top = origin_y;
     let bottom = origin_y + metrics.height as i32;
     let run_width = (right - left).max(1);
-    let (scale_milli, fitted_baseline) = cache.rtl_fit(key.font);
-    let scaled_advance = glyphs
+    let (base_scale_milli, fitted_baseline) = cache.rtl_fit(key.font);
+    let base_advance = glyphs
         .iter()
         .map(|glyph| glyph.dx + glyph.advance)
         .max()
         .unwrap_or(0);
+    let (scale_milli, shrink) = if base_advance > run_width {
+        let ratio = run_width as f32 / base_advance as f32;
+        let shrunk = ((base_scale_milli as f32 * ratio) / 25.0).floor() as u32 * 25;
+        let clamped = shrunk.clamp(base_scale_milli.min(100), base_scale_milli);
+        (clamped, clamped as f32 / base_scale_milli as f32)
+    } else {
+        (base_scale_milli, 1.0)
+    };
+    let scaled_advance = if scale_milli == base_scale_milli {
+        base_advance
+    } else {
+        (base_advance as f32 * shrink).round() as i32
+    };
     let is_space = |cell_index: usize| {
         end.checked_sub(cell_index)
             .filter(|&visual| visual >= start)
@@ -432,8 +445,18 @@ pub(super) fn push_rtl_run(
         else {
             continue;
         };
-        let x = left + x_offset + glyph.dx + extra_dx.round() as i32 + rendered.entry.left;
-        let y = baseline - glyph.dy - rendered.entry.top;
+        let dx = if scale_milli == base_scale_milli {
+            glyph.dx
+        } else {
+            (glyph.dx as f32 * shrink).round() as i32
+        };
+        let dy = if scale_milli == base_scale_milli {
+            glyph.dy
+        } else {
+            (glyph.dy as f32 * shrink).round() as i32
+        };
+        let x = left + x_offset + dx + extra_dx.round() as i32 + rendered.entry.left;
+        let y = baseline - dy - rendered.entry.top;
 
         if let Some(paint) = one_paint {
             if let Some((cx, cy, entry)) =
