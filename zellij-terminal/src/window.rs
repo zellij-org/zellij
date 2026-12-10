@@ -208,12 +208,14 @@ impl RenderSink for ProxySink {
     }
 }
 
+// Fields drop in declaration order: the EGL surface and context must go before the
+// window, whose native surface they draw to.
 struct Surfaces {
-    _shell: Shell,
-    window: Window,
+    renderer: Renderer,
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
-    renderer: Renderer,
+    _shell: Shell,
+    window: Window,
     size: winit::dpi::PhysicalSize<u32>,
 }
 
