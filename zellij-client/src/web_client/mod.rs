@@ -79,6 +79,9 @@ pub fn start_web_client(
     custom_server_key: Option<PathBuf>,
     startup_timeout: Option<u64>,
 ) {
+    // Web server may launch without a TTY; ensure spawned panes inherit a usable TERM.
+    std::env::set_var("TERM", "xterm-256color");
+
     if let Some(config_dir) = config_dir.clone() {
         let _ = CONFIG_DIR.set(config_dir);
     }
