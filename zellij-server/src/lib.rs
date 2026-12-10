@@ -3299,7 +3299,9 @@ pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
         let working_directory = match working_directory {
             Some(cwd) if zellij_utils::working_directory::is_usable_working_directory(&cwd) => cwd,
             _ => match socket_path.parent() {
-                Some(socket_dir) => {
+                Some(socket_dir)
+                    if zellij_utils::working_directory::is_usable_working_directory(socket_dir) =>
+                {
                     info!(
                         "cannot start the server in the current working directory, using '{}' \
                          instead",
@@ -3307,7 +3309,7 @@ pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
                     );
                     socket_dir.to_path_buf()
                 },
-                None => std::env::temp_dir(),
+                _ => std::env::temp_dir(),
             },
         };
         daemonize::Daemonize::new()

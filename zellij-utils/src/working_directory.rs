@@ -7,10 +7,15 @@ use std::path::Path;
 /// daemonizing there fails with `EACCES` and the server exits with a panic.
 #[cfg(unix)]
 pub fn is_usable_working_directory(path: &Path) -> bool {
-    // Opening a directory requires the search permission on it, the same permission a `chdir`
-    // into it needs, and it leaves the working directory of this process alone.
+    // Entering a directory (`chdir`) needs the search (execute) permission on it, which is
+    // exactly what `access(X_OK)` checks, and it leaves the working directory of this process
+    // alone. Opening the directory instead would test the read permission: the two are
+    // independent, so `File::open` classifies a search-only directory as unusable and a
+    // read-only one as usable.
     match std::fs::metadata(path) {
-        Ok(metadata) if metadata.is_dir() => std::fs::File::open(path).is_ok(),
+        Ok(metadata) if metadata.is_dir() => {
+            nix::unistd::access(path, nix::unistd::AccessFlags::X_OK).is_ok()
+        },
         _ => false,
     }
 }
@@ -41,6 +46,15 @@ mod tests {
         dir
     }
 
+    /// Set the mode of `dir` and check `expected`, restoring permissions first
+    /// so that a failing assertion cannot leave an unremovable directory behind.
+    fn assert_usable_with_mode(dir: &std::path::Path, mode: u32, expected: bool) {
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+        let usable = is_usable_working_directory(dir);
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(usable, expected, "mode {:#o}", mode);
+    }
+
     #[test]
     fn a_directory_the_user_owns_is_usable() {
         let dir = temp_dir("owned");
@@ -55,9 +69,29 @@ mod tests {
             return;
         }
         let dir = temp_dir("no-search");
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o000)).unwrap();
-        assert!(!is_usable_working_directory(&dir));
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_usable_with_mode(&dir, 0o000, false);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_directory_with_only_search_permission_is_usable() {
+        if is_root() {
+            return;
+        }
+        // `chdir` into a search-only directory succeeds even though it cannot be opened.
+        let dir = temp_dir("search-only");
+        assert_usable_with_mode(&dir, 0o100, true);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_directory_with_only_read_permission_is_not_usable() {
+        if is_root() {
+            return;
+        }
+        // A read-only directory can be opened, but `chdir` into it fails with `EACCES`.
+        let dir = temp_dir("read-only");
+        assert_usable_with_mode(&dir, 0o400, false);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
