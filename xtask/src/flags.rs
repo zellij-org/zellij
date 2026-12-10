@@ -41,6 +41,8 @@ xflags::xflags! {
 
         cmd proto {}
 
+        cmd manpage {}
+
         /// Bundle the web client frontend assets
         cmd assets {
             /// Verify the checked-in assets are up to date instead of writing them
@@ -151,6 +153,7 @@ pub enum XtaskCmd {
     Deprecated(Deprecated),
     Ci(Ci),
     Proto(Proto),
+    Manpage(Manpage),
     Assets(Assets),
     Publish(Publish),
     Make(Make),
@@ -201,6 +204,9 @@ pub struct BuildRelease {
 
 #[derive(Debug)]
 pub struct Proto;
+
+#[derive(Debug)]
+pub struct Manpage;
 
 #[derive(Debug)]
 pub struct Assets {

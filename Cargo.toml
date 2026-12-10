@@ -5,7 +5,7 @@ build = "src/build.rs"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
 description = "A terminal workspace with batteries included"
 homepage = "https://zellij.dev"
-include = ["src/**/*", "assets/layouts/*", "assets/config/*", "LICENSE.md", "README.md", "!**/*_test.*", "!**/tests/**/*"]
+include = ["src/**/*", "assets/layouts/*", "assets/config/*", "LICENSE.md", "THIRD_PARTY_LICENSES.md", "README.md", "!**/*_test.*", "!**/tests/**/*"]
 # See 'workspace.package' for concrete values
 license.workspace = true
 repository.workspace = true
@@ -92,7 +92,7 @@ crossterm = { version = "0.29", default-features = false, features = ["windows"]
 daemonize = { package = "daemonix", version = "0.1", default-features = false }
 dialoguer = { version = "0.11", default-features = false, features = ["password", "completion"] }
 fuzzy-matcher = { version = "0.3.7", default-features = false }
-glow = { version = "0.17", default-features = false }
+glow = { version = "0.18", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["egl", "x11", "wayland", "libloading"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "x11", "wayland"] }
 humantime = { version = "2.1.0", default-features = false }
