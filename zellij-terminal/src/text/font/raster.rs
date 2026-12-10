@@ -208,9 +208,12 @@ pub(super) fn downscale(
 }
 
 impl FontStack {
-    pub fn rtl_vertical_fit(&self, font: FontId) -> (u32, u32) {
+    pub fn rtl_fit(&self, font: FontId) -> (u32, u32) {
         let CellMetrics {
-            height, baseline, ..
+            width,
+            height,
+            baseline,
+            ..
         } = self.metrics;
         let Some(face) = self.faces.get(font.0).filter(|_| !self.is_primary(font)) else {
             return (1000, baseline);
@@ -218,9 +221,15 @@ impl FontStack {
         let metrics = face.metrics(&self.coords[font.0]).scale(self.size);
         let ascent = metrics.ascent.max(0.0);
         let descent = metrics.descent.max(0.0);
-        // Fit the face to the row so letters and marks keep their relative
-        // positions and the baseline stays consistent across runs.
-        let scale = (height as f32 / (ascent + descent).max(1.0)).min(1.0);
+        let vertical = height as f32 / (ascent + descent).max(1.0);
+        let horizontal = if metrics.average_width > 0.0 {
+            width as f32 / metrics.average_width
+        } else {
+            1.0
+        };
+        // Fit the face once to the cell grid so every RTL run and single-letter
+        // word in the same font shares one size and baseline.
+        let scale = vertical.min(horizontal).min(1.0);
         let scale_milli = ((scale * 40.0).floor() as u32 * 25).max(1);
         let scale = scale_milli as f32 / 1000.0;
         let max_baseline = height.saturating_sub((descent * scale).ceil() as u32);

@@ -144,6 +144,7 @@ pub(super) fn push_hollow_cursor(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_cursor(
     out: &mut RowScene,
     shape: CursorShape,
@@ -151,20 +152,26 @@ pub(super) fn push_cursor(
     origin_y: i32,
     metrics: CellMetrics,
     columns: u32,
+    rtl: bool,
     color: Srgb,
 ) {
     let stroke = metrics.stroke.max(1);
+    let span_width = metrics.width * columns.max(1);
     match shape {
         CursorShape::Block | CursorShape::Default => {},
         CursorShape::Underline => out.rects.push(Rect {
             x: origin_x,
             y: origin_y + (metrics.height - stroke) as i32,
-            width: metrics.width * columns.max(1),
+            width: span_width,
             height: stroke,
             color,
         }),
         CursorShape::Beam => out.rects.push(Rect {
-            x: origin_x,
+            x: if rtl {
+                origin_x + span_width.saturating_sub(stroke) as i32
+            } else {
+                origin_x
+            },
             y: origin_y,
             width: stroke,
             height: metrics.height,

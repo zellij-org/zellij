@@ -764,9 +764,12 @@ web_client {
 //     // != are drawn as one shape.
 //     ligatures true
 //
-//     // Reorder and shape right-to-left text. Set this to false for programs
-//     // that already output text in visual order, such as Neovim in Arabic mode.
-//     bidi true
+//     // Reorder and shape right-to-left text: "ltr" keeps each row's base
+//     // direction left-to-right (so prompts and tables stay put), "auto"
+//     // detects direction from the first strong character, and "off" disables
+//     // BiDi for programs that already output text in visual order (such as
+//     // Neovim in Arabic mode).
+//     bidi "ltr"
 //
 //     // Weight of the regular face: a number from 100 to 900, or one of
 //     // "thin", "extralight", "light", "regular", "medium", "semibold",

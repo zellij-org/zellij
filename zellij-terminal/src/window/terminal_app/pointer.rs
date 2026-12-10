@@ -7,7 +7,6 @@ use crate::input::momentum::{self, Touch};
 use crate::input::mouse::{self};
 use crate::platform::Platform;
 use crate::render::retained::{self};
-use crate::render::scene::SceneInputs;
 use crate::window::desktop::grips::{grip_at, Grip};
 use crate::window::desktop::{hover, start_grip, Hover, WindowOps};
 use crate::window::App;
@@ -171,13 +170,13 @@ impl App {
         true
     }
 
-    pub(in crate::window) fn selection_cell(&self) -> Option<(usize, usize)> {
+    pub(in crate::window) fn selection_cell(&mut self) -> Option<(usize, usize)> {
         let (x, y) = self.mouse.pointer.cell_if_inside(self.geometry.get())?;
         let size = self.state.size();
-        Some((
-            (y as usize).min(size.rows.saturating_sub(1)),
-            (x as usize).min(size.cols.saturating_sub(1)),
-        ))
+        let row = (y as usize).min(size.rows.saturating_sub(1));
+        let visual = (x as usize).min(size.cols.saturating_sub(1));
+        let logical = self.logical_col(row, visual);
+        Some((row, logical))
     }
 
     pub(in crate::window) fn extend_selection(&mut self) {
@@ -311,21 +310,24 @@ impl App {
         self.refresh_hover_at(cell)
     }
 
+    fn logical_col(&mut self, row: usize, visual: usize) -> usize {
+        let preedit = self.ime.composition.shown();
+        self.retained.logical_col(
+            &self.state,
+            preedit.as_ref(),
+            self.options.bidi,
+            row,
+            visual,
+        )
+    }
+
     fn logical_link_cell(&mut self) -> Option<(u16, u16)> {
         let (x, y) = self.mouse.pointer.cell_if_inside(self.geometry.get())?;
-        let cursor = self.cursor_options();
         let preedit = self.ime.composition.shown();
         let col = self.retained.logical_link_col(
-            SceneInputs {
-                state: &self.state,
-                bidi: self.options.bidi,
-                phase: self.timing.blink,
-                paints: &self.options.paints,
-                cursor,
-                hovered_link: None,
-                preedit: preedit.as_ref(),
-            },
-            &self.cache,
+            &self.state,
+            preedit.as_ref(),
+            self.options.bidi,
             y as usize,
             x as usize,
         )?;
@@ -540,7 +542,11 @@ impl App {
     }
 
     pub(in crate::window) fn point<I: IntoIterator<Item = MouseEvent>>(&mut self, events: I) {
-        for event in events {
+        for mut event in events {
+            if let Ok(row) = usize::try_from(event.position.line.0) {
+                let visual = event.position.column.0;
+                event.position.column.0 = self.logical_col(row, visual);
+            }
             if let Err(e) = self.tell(mouse::message(event)) {
                 report!("failed to send a mouse event: {}", e);
             }

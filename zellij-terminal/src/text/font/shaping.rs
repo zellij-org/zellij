@@ -43,33 +43,11 @@ impl FontStack {
         self.shape_as(font, text, Shaping::Cluster)
     }
 
-    pub fn shape_rtl(&mut self, font: FontId, cells: &[&str]) -> Rc<[ShapedGlyph]> {
-        if cells.is_empty() {
+    pub fn shape_rtl(&mut self, font: FontId, text: &str) -> Rc<[ShapedGlyph]> {
+        if text.is_empty() {
             return Rc::from([]);
         }
-        let mut key = String::with_capacity(cells.iter().map(|cell| cell.len() + 1).sum());
-        for (index, cell) in cells.iter().enumerate() {
-            if index > 0 {
-                key.push('\u{1e}');
-            }
-            key.push_str(cell);
-        }
-        if let Some(cached) = self
-            .shaped
-            .get(&(font, Shaping::RtlRun))
-            .and_then(|runs| runs.get(&key))
-        {
-            return Rc::clone(cached);
-        }
-        let shaped: Rc<[ShapedGlyph]> = self.shape_rtl_uncached(font, cells).into();
-        if self.shaped.values().map(HashMap::len).sum::<usize>() >= MAX_SHAPED_RUNS {
-            self.shaped.clear();
-        }
-        self.shaped
-            .entry((font, Shaping::RtlRun))
-            .or_default()
-            .insert(key, Rc::clone(&shaped));
-        shaped
+        self.shape_as(font, text, Shaping::RtlRun)
     }
 
     pub(super) fn shape_as(
@@ -88,7 +66,7 @@ impl FontStack {
         let shaped: Rc<[ShapedGlyph]> = match shaping {
             Shaping::Run => self.shape_uncached(font, text),
             Shaping::Cluster => self.shape_cluster_uncached(font, text),
-            Shaping::RtlRun => self.shape_rtl_uncached(font, &[text]),
+            Shaping::RtlRun => self.shape_rtl_uncached(font, text),
         }
         .into();
         if self.shaped.values().map(HashMap::len).sum::<usize>() >= MAX_SHAPED_RUNS {
@@ -259,15 +237,17 @@ impl FontStack {
         glyphs
     }
 
-    pub(super) fn shape_rtl_uncached(&mut self, font: FontId, cells: &[&str]) -> Vec<ShapedGlyph> {
+    pub(super) fn shape_rtl_uncached(&mut self, font: FontId, text: &str) -> Vec<ShapedGlyph> {
         let Some(face) = self.faces.get(font.0).copied() else {
             return Vec::new();
         };
-        let script = cells
-            .iter()
-            .map(|cell| script_of(cell))
+        let script = text
+            .split('\u{1e}')
+            .map(script_of)
             .find(|script| !matches!(script, Script::Common | Script::Inherited | Script::Unknown))
             .unwrap_or(Script::Arabic);
+        let (scale_milli, _) = self.rtl_fit(font);
+        let scaled_size = self.size * (scale_milli as f32 / 1000.0);
         let charmap = face.charmap();
         let coords = &self.coords[font.0];
         let mut shaper = self
@@ -275,15 +255,14 @@ impl FontStack {
             .builder(face)
             .script(script)
             .direction(Direction::RightToLeft)
-            .size(self.size)
+            .size(scaled_size)
             .normalized_coords(coords.iter())
             .build();
 
         let mut cluster = CharCluster::new();
         let mut parser = Parser::new(
             script,
-            cells
-                .iter()
+            text.split('\u{1e}')
                 .enumerate()
                 .flat_map(|(cell_index, cell_text)| {
                     cell_text
@@ -383,19 +362,25 @@ mod tests {
         (stack, font)
     }
 
+    fn rtl_run(cells: &[&str]) -> String {
+        cells.join("\u{1e}")
+    }
+
     #[test]
     fn shape_rtl_handles_empty_and_invalid_font() {
         let mut stack = FontStack::embedded(DEFAULT_FONT_SIZE).unwrap();
         let primary = stack.primary_of(FaceStyle::Regular);
-        assert!(stack.shape_rtl(primary, &[]).is_empty());
-        assert!(stack.shape_rtl(FontId(9999), &["م", "ر"]).is_empty());
+        assert!(stack.shape_rtl(primary, "").is_empty());
+        assert!(stack
+            .shape_rtl(FontId(9999), &rtl_run(&["م", "ر"]))
+            .is_empty());
     }
 
     #[test]
     fn shape_rtl_joins_arabic_letters_in_visual_order() {
         let (mut stack, font) = arabic_stack_and_font();
         let isolated_meem = stack.lookup(FaceStyle::Regular, 'م').unwrap().glyph;
-        let glyphs = stack.shape_rtl(font, &["م", "ر", "ح", "ب", "ا"]);
+        let glyphs = stack.shape_rtl(font, &rtl_run(&["م", "ر", "ح", "ب", "ا"]));
         assert_eq!(glyphs.len(), 5);
         // Visual left-to-right order: logical cells 4, 3, 2, 1, 0
         let cell_order: Vec<usize> = glyphs.iter().map(|g| g.cell).collect();
@@ -409,7 +394,7 @@ mod tests {
     #[test]
     fn shape_rtl_forms_lam_alef_ligature_spanning_two_cells() {
         let (mut stack, font) = arabic_stack_and_font();
-        let glyphs = stack.shape_rtl(font, &["س", "ل", "ا", "م"]);
+        let glyphs = stack.shape_rtl(font, &rtl_run(&["س", "ل", "ا", "م"]));
         // 'س' + 'لا' (ligature over cells 1..3) + 'م' = 3 glyphs instead of 4
         assert_eq!(glyphs.len(), 3, "expected lam-alef ligature: {:?}", glyphs);
         let ligature = glyphs
@@ -422,8 +407,8 @@ mod tests {
     #[test]
     fn shape_rtl_preserves_arabic_diacritics_attached_to_cells() {
         let (mut stack, font) = arabic_stack_and_font();
-        let plain = stack.shape_rtl(font, &["م", "ر", "ح", "ب", "ا"]);
-        let vocalized = stack.shape_rtl(font, &["مَ", "رْ", "حَ", "بً", "ا"]);
+        let plain = stack.shape_rtl(font, &rtl_run(&["م", "ر", "ح", "ب", "ا"]));
+        let vocalized = stack.shape_rtl(font, &rtl_run(&["مَ", "رْ", "حَ", "بً", "ا"]));
         // 5 base letters + 4 harakat marks = 9 glyphs
         assert!(
             vocalized.len() > plain.len(),
@@ -452,8 +437,8 @@ mod tests {
     #[test]
     fn shape_rtl_respects_zwnj_to_break_joining() {
         let (mut stack, font) = arabic_stack_and_font();
-        let joined = stack.shape_rtl(font, &["ب", "ب"]);
-        let separated = stack.shape_rtl(font, &["ب\u{200c}", "ب"]);
+        let joined = stack.shape_rtl(font, &rtl_run(&["ب", "ب"]));
+        let separated = stack.shape_rtl(font, &rtl_run(&["ب\u{200c}", "ب"]));
         assert_eq!(joined.len(), 2);
         assert_eq!(
             separated.len(),
@@ -466,5 +451,22 @@ mod tests {
             "ZWNJ should prevent contextual joining between adjacent letters"
         );
         assert_ne!(joined[1].glyph, separated[1].glyph);
+    }
+
+    #[test]
+    fn shape_rtl_joins_arabic_letters_through_tatweel() {
+        let (mut stack, font) = arabic_stack_and_font();
+        let isolated_meem = stack.lookup(FaceStyle::Regular, 'م').unwrap().glyph;
+        let glyphs = stack.shape_rtl(
+            font,
+            &rtl_run(&["م", "\u{0640}", "ح", "\u{0640}", "م", "\u{0640}", "د"]),
+        );
+        assert_eq!(glyphs.len(), 7);
+        assert!(glyphs.iter().all(|g| g.glyph != 0));
+        let initial_meem = glyphs.iter().find(|g| g.cell == 0).unwrap().glyph;
+        assert_ne!(
+            initial_meem, isolated_meem,
+            "tatweel must keep neighboring Arabic letters joined"
+        );
     }
 }

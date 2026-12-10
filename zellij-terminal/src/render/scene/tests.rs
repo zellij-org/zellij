@@ -175,7 +175,7 @@ fn contrasted(minimum: f32, paint: impl FnOnce(&mut Painter)) -> Scene {
     let context = RowContext::new(
         SceneInputs {
             state: &state,
-            bidi: true,
+            bidi: zellij_utils::input::terminal::BidiMode::Ltr,
             phase: BlinkPhase::On,
             paints: &paints,
             cursor: CursorOptions::default(),
@@ -278,7 +278,7 @@ fn text_under_a_block_cursor_is_held_to_the_minimum() {
     let context = RowContext::new(
         SceneInputs {
             state: &state,
-            bidi: true,
+            bidi: zellij_utils::input::terminal::BidiMode::Ltr,
             phase: BlinkPhase::On,
             paints: &paints,
             cursor: CursorOptions::default(),

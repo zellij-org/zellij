@@ -2,6 +2,7 @@ use crate::emulation::color::{Contrast, Srgb};
 use crate::emulation::damage::Damage;
 use crate::emulation::selection::Selection;
 use crate::emulation::terminal::{GraphicsStamp, TerminalState};
+use crate::input::composition::Preedit;
 use crate::input::links::LinkRun;
 use crate::render::atlas::GlyphCache;
 use crate::render::scene::SceneInputs;
@@ -11,7 +12,7 @@ use crate::render::scene::{
 };
 use crate::text::font::CellMetrics;
 use std::time::Instant;
-use zellij_utils::structured_render::LINK_NONE;
+use zellij_utils::input::terminal::BidiMode;
 
 fn next_identity() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -110,19 +111,28 @@ impl RetainedScene {
         &self.rows
     }
 
+    pub fn logical_col(
+        &mut self,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        bidi: BidiMode,
+        row: usize,
+        visual: usize,
+    ) -> usize {
+        self.scratch
+            .logical_col(state, preedit, &self.held, bidi, row, visual)
+    }
+
     pub fn logical_link_col(
         &mut self,
-        inputs: SceneInputs<'_>,
-        cache: &GlyphCache,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        bidi: BidiMode,
         row: usize,
         visual: usize,
     ) -> Option<usize> {
-        let state = inputs.state;
-        if !(0..state.size().cols).any(|col| state.screen().link_id_at(row, col) != LINK_NONE) {
-            return None;
-        }
-        let context = RowContext::new(inputs, cache).with_held_out(&self.held);
-        self.scratch.logical_link_col(&context, row, visual)
+        self.scratch
+            .logical_link_col(state, preedit, &self.held, bidi, row, visual)
     }
 
     pub fn images(&self) -> &[ImageQuad] {

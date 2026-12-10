@@ -1,6 +1,6 @@
 use crate::emulation::screen_buffer::Occupancy;
 use crate::render::atlas::{AtlasEntry, GlyphCache, Lookup};
-use crate::render::scene::bidi::RowBidi;
+use crate::render::scene::bidi::{bidi_region_at, BidiRegion, RowBidi};
 use crate::render::scene::CellPaint;
 use crate::render::scene::GlyphQuad;
 use crate::render::scene::RowCell;
@@ -9,7 +9,7 @@ use crate::render::scene::RowScene;
 use crate::render::scene::Run;
 use crate::render::scene::RunKey;
 use crate::render::scene::WHOLE_GRID;
-use crate::text::font::{CellMetrics, GlyphContent, ShapedGlyph};
+use crate::text::font::{CellMetrics, FaceStyle, FontId, GlyphContent, ShapedGlyph};
 use swash::text::{Codepoint, Script};
 use zellij_utils::structured_render::GeometryRecord;
 
@@ -89,28 +89,6 @@ pub(super) struct ShapedRun<'a> {
     pub(super) glyphs: &'a [ShapedGlyph],
 }
 
-#[cfg(test)]
-pub(super) fn push_run(
-    out: &mut RowScene,
-    cache: &mut GlyphCache,
-    shaped_run: ShapedRun<'_>,
-    cells: &[RowCell],
-    origin_y: i32,
-    metrics: CellMetrics,
-    shaped: &mut [bool],
-) {
-    push_run_mapped(
-        out,
-        cache,
-        shaped_run,
-        cells,
-        &RowBidi::default(),
-        origin_y,
-        metrics,
-        shaped,
-    );
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn push_run_mapped(
     out: &mut RowScene,
@@ -150,7 +128,8 @@ pub(super) fn push_run_mapped(
                 }
             },
             None => {
-                let touched = touched_cells(x, rendered.entry.width, metrics.width, run);
+                let touched =
+                    touched_cells(x, rendered.entry.width, metrics.width, run.start, run.end);
                 for visual in touched {
                     let cell_left = (visual as u32 * metrics.width) as i32;
                     let cell_right = cell_left + metrics.width as i32;
@@ -172,11 +151,12 @@ pub(super) fn touched_cells(
     x: i32,
     width: u32,
     cell_width: u32,
-    run: &Run,
+    start: usize,
+    end: usize,
 ) -> std::ops::RangeInclusive<usize> {
     let first = (x.max(0) as u32 / cell_width) as usize;
     let last = ((x + width as i32 - 1).max(0) as u32 / cell_width) as usize;
-    first.max(run.start)..=last.min(run.end)
+    first.max(start)..=last.min(end)
 }
 
 pub(super) fn push_run_glyph(
@@ -248,17 +228,28 @@ pub(super) fn clipped(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct RtlRunKey {
+    pub(super) style: FaceStyle,
+    pub(super) region: BidiRegion,
+    pub(super) font: FontId,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum RtlSlot {
-    Letter(RunKey),
+    Letter(RtlRunKey),
     Space {
-        style: crate::text::font::FaceStyle,
-        region: usize,
+        style: FaceStyle,
+        region: BidiRegion,
     },
     Punct {
         ch: char,
-        style: crate::text::font::FaceStyle,
-        region: usize,
+        style: FaceStyle,
+        region: BidiRegion,
     },
+}
+
+fn is_arabic_letter(character: char) -> bool {
+    character.script() == Script::Arabic || character == '\u{0640}'
 }
 
 pub(super) fn rtl_slot(
@@ -286,8 +277,8 @@ pub(super) fn rtl_slot(
     if entry.complex && entry.unit_end > logical + 1 {
         return None;
     }
-    let region = region_of(geometry, row, visual)?;
     let character = entry.cell.character();
+    let region = bidi_region_at(geometry, row, visual, entry.held, character)?;
     if character == ' ' && !entry.cluster {
         return Some(RtlSlot::Space {
             style: entry.paint.style,
@@ -301,11 +292,11 @@ pub(super) fn rtl_slot(
             region,
         });
     }
-    if character.script() != Script::Arabic {
+    if !is_arabic_letter(character) {
         return None;
     }
     let font = cache.face_of(entry.paint.style, character)?;
-    Some(RtlSlot::Letter(RunKey {
+    Some(RtlSlot::Letter(RtlRunKey {
         style: entry.paint.style,
         region,
         font,
@@ -316,7 +307,7 @@ pub(super) fn next_rtl_run(
     cache: &GlyphCache,
     slots: &[Option<RtlSlot>],
     from: usize,
-) -> Option<(usize, usize, RunKey)> {
+) -> Option<(usize, usize, RtlRunKey)> {
     let mut start = from;
     while start < slots.len() {
         let Some(RtlSlot::Letter(key)) = slots[start] else {
@@ -354,10 +345,7 @@ pub(super) fn next_rtl_run(
                 _ => break,
             }
         }
-        if end > start {
-            return Some((start, end, key));
-        }
-        start = end + 1;
+        return Some((start, end, key));
     }
     None
 }
@@ -369,22 +357,23 @@ pub(super) fn push_rtl_run(
     cache: &mut GlyphCache,
     cells: &[RowCell],
     bidi: &RowBidi,
+    rtl_text: &mut String,
     row: usize,
     start: usize,
     end: usize,
-    key: RunKey,
+    key: RtlRunKey,
     origin_y: i32,
     shaped: &mut [bool],
 ) {
-    let mut cell_texts: Vec<String> = Vec::with_capacity(end - start + 1);
-    for visual in (start..=end).rev() {
+    rtl_text.clear();
+    for (index, visual) in (start..=end).rev().enumerate() {
+        if index > 0 {
+            rtl_text.push('\u{1e}');
+        }
         let logical = bidi.logical_col(visual);
-        let mut buf = String::new();
-        context.push_text_to(row, logical, &mut buf);
-        cell_texts.push(buf);
+        context.push_text_to(row, logical, rtl_text);
     }
-    let slices: Vec<&str> = cell_texts.iter().map(String::as_str).collect();
-    let glyphs = cache.shape_rtl(key.font, &slices);
+    let glyphs = cache.shape_rtl(key.font, rtl_text);
     if glyphs.is_empty() || glyphs.iter().any(|glyph| glyph.glyph == 0) {
         return;
     }
@@ -395,29 +384,33 @@ pub(super) fn push_rtl_run(
     let top = origin_y;
     let bottom = origin_y + metrics.height as i32;
     let run_width = (right - left).max(1);
-    let total_advance: i32 = glyphs.iter().map(|glyph| glyph.advance).sum();
-    let horizontal_scale = if total_advance > run_width && total_advance > 0 {
-        let ratio = run_width as f32 / total_advance as f32;
-        ((ratio * 40.0).floor() as u32 * 25).clamp(250, 1000)
-    } else {
-        1000
-    };
-    let (vertical_scale, fitted_baseline) = cache.rtl_vertical_fit(key.font);
-    let scale_milli = horizontal_scale.min(vertical_scale);
-    let scale = scale_milli as f32 / 1000.0;
-    let scaled_advance = (total_advance as f32 * scale).round() as i32;
-    let slack = (run_width - scaled_advance).max(0);
-    let space_count = glyphs
+    let (scale_milli, fitted_baseline) = cache.rtl_fit(key.font);
+    let scaled_advance = glyphs
         .iter()
-        .filter(|glyph| cell_texts.get(glyph.cell).map(String::as_str) == Some(" "))
-        .count();
+        .map(|glyph| glyph.dx + glyph.advance)
+        .max()
+        .unwrap_or(0);
+    let is_space = |cell_index: usize| {
+        end.checked_sub(cell_index)
+            .filter(|&visual| visual >= start)
+            .is_some_and(|visual| {
+                let entry = &cells[bidi.logical_col(visual)];
+                entry.cell.character() == ' ' && !entry.cluster
+            })
+    };
+    let slack = (run_width - scaled_advance).max(0);
+    let space_count = glyphs.iter().filter(|glyph| is_space(glyph.cell)).count();
     let extra_per_space = if space_count > 0 && slack > 0 {
         (slack as f32 / space_count as f32).min(metrics.width as f32)
     } else {
         0.0
     };
     let used_slack = (extra_per_space * space_count as f32).round() as i32;
-    let x_offset = (slack - used_slack).max(0) / 2;
+    let x_offset = if scaled_advance <= run_width {
+        (slack - used_slack).max(0) / 2
+    } else {
+        run_width - scaled_advance
+    };
 
     let baseline = origin_y + fitted_baseline as i32;
     let first_paint = cells[bidi.logical_col(start)].paint;
@@ -428,16 +421,10 @@ pub(super) fn push_rtl_run(
         || (start..=end).all(|visual| {
             cells[bidi.logical_col(visual)].paint.background == first_paint.background
         });
-    let run = Run {
-        start,
-        end,
-        text: String::new(),
-        font: key.font,
-    };
 
     let mut extra_dx = 0.0f32;
     for glyph in glyphs.iter() {
-        if cell_texts.get(glyph.cell).map(String::as_str) == Some(" ") {
+        if is_space(glyph.cell) {
             extra_dx += extra_per_space;
             continue;
         }
@@ -445,18 +432,8 @@ pub(super) fn push_rtl_run(
         else {
             continue;
         };
-        let dx = if scale_milli == 1000 {
-            glyph.dx as f32
-        } else {
-            glyph.dx as f32 * scale
-        };
-        let dy = if scale_milli == 1000 {
-            glyph.dy
-        } else {
-            (glyph.dy as f32 * scale).round() as i32
-        };
-        let x = left + x_offset + (dx + extra_dx).round() as i32 + rendered.entry.left;
-        let y = baseline - dy - rendered.entry.top;
+        let x = left + x_offset + glyph.dx + extra_dx.round() as i32 + rendered.entry.left;
+        let y = baseline - glyph.dy - rendered.entry.top;
 
         if let Some(paint) = one_paint {
             if let Some((cx, cy, entry)) =
@@ -473,7 +450,7 @@ pub(super) fn push_rtl_run(
                 push_run_glyph(out, cx, cy, entry, rendered.content, paint);
             }
         } else {
-            let touched = touched_cells(x, rendered.entry.width, metrics.width, &run);
+            let touched = touched_cells(x, rendered.entry.width, metrics.width, start, end);
             for visual in touched {
                 let cell_left = (visual as u32 * metrics.width) as i32;
                 let cell_right = cell_left + metrics.width as i32;

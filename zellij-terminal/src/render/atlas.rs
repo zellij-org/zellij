@@ -420,12 +420,12 @@ impl GlyphCache {
         self.fonts.shape(font, text)
     }
 
-    pub fn shape_rtl(&mut self, font: FontId, cells: &[&str]) -> Rc<[ShapedGlyph]> {
-        self.fonts.shape_rtl(font, cells)
+    pub fn shape_rtl(&mut self, font: FontId, text: &str) -> Rc<[ShapedGlyph]> {
+        self.fonts.shape_rtl(font, text)
     }
 
-    pub fn rtl_vertical_fit(&self, font: FontId) -> (u32, u32) {
-        self.fonts.rtl_vertical_fit(font)
+    pub fn rtl_fit(&self, font: FontId) -> (u32, u32) {
+        self.fonts.rtl_fit(font)
     }
 
     pub fn raw_glyph_scaled(&mut self, font: FontId, glyph: GlyphId, scale_milli: u32) -> Lookup {

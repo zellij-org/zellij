@@ -11,6 +11,50 @@ use crate::{kdl_get_child, kdl_get_child_entry_bool_value, kdl_get_child_entry_s
 
 use super::config::ConfigError;
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BidiMode {
+    #[default]
+    Ltr,
+    Auto,
+    Off,
+}
+
+impl BidiMode {
+    pub fn is_enabled(self) -> bool {
+        !matches!(self, BidiMode::Off)
+    }
+
+    pub fn from_kdl(kdl: &KdlNode) -> Result<Self, ConfigError> {
+        let named = kdl
+            .entries()
+            .first()
+            .and_then(|entry| entry.value().as_string());
+        match named.map(str::to_ascii_lowercase).as_deref() {
+            Some("ltr") => Ok(BidiMode::Ltr),
+            Some("auto") => Ok(BidiMode::Auto),
+            Some("off") => Ok(BidiMode::Off),
+            _ => Err(ConfigError::new_kdl_error(
+                "bidi must be \"ltr\", \"auto\" or \"off\"".to_owned(),
+                kdl.span().offset(),
+                kdl.span().len(),
+            )),
+        }
+    }
+
+    pub fn to_kdl(&self) -> KdlNode {
+        let mut node = KdlNode::new("bidi");
+        node.push(KdlValue::String(
+            match self {
+                BidiMode::Ltr => "ltr",
+                BidiMode::Auto => "auto",
+                BidiMode::Off => "off",
+            }
+            .to_owned(),
+        ));
+        node
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CursorStyle {
     Block,
@@ -510,7 +554,7 @@ pub struct TerminalConfig {
     pub font_size: Option<f32>,
     pub system_fonts: Option<bool>,
     pub ligatures: Option<bool>,
-    pub bidi: Option<bool>,
+    pub bidi: Option<BidiMode>,
     pub cursor_style: Option<CursorStyle>,
     pub cursor_blink: Option<bool>,
     pub paste_keys: Option<Vec<KeyWithModifier>>,
@@ -583,8 +627,8 @@ impl TerminalConfig {
         if let Some(ligatures) = kdl_get_child_entry_bool_value!(kdl, "ligatures") {
             window.ligatures = Some(ligatures);
         }
-        if let Some(bidi) = kdl_get_child_entry_bool_value!(kdl, "bidi") {
-            window.bidi = Some(bidi);
+        if let Some(bidi) = kdl_get_child!(kdl, "bidi") {
+            window.bidi = Some(BidiMode::from_kdl(bidi)?);
         }
         if let Some(cursor_style) = kdl_get_child!(kdl, "cursor_style") {
             window.cursor_style = Some(CursorStyle::from_kdl(cursor_style)?);
@@ -767,6 +811,9 @@ impl TerminalConfig {
             ligatures_node.push(KdlValue::Bool(ligatures));
             children.nodes_mut().push(ligatures_node);
         }
+        if let Some(bidi) = self.bidi {
+            children.nodes_mut().push(bidi.to_kdl());
+        }
         if let Some(cursor_style) = self.cursor_style {
             children.nodes_mut().push(cursor_style.to_kdl());
         }
@@ -930,7 +977,6 @@ impl TerminalConfig {
         }
         for (name, value) in [
             ("open_links_with_shift", self.open_links_with_shift),
-            ("bidi", self.bidi),
             ("shift_drag_selects", self.shift_drag_selects),
             ("reuse_session_windows", self.reuse_session_windows),
             (
@@ -1370,11 +1416,26 @@ mod tests {
     }
 
     #[test]
-    fn merging_bidi_preserves_an_explicit_false() {
-        let enabled = section("terminal {\n bidi true\n}").unwrap();
-        let disabled = section("terminal {\n bidi false\n}").unwrap();
-        assert_eq!(enabled.merge(disabled.clone()).bidi, Some(false));
-        assert_eq!(disabled.merge(TerminalConfig::default()).bidi, Some(false));
+    fn bidi_modes_parse_merge_and_reject_unknown_values() {
+        for (input, expected) in [
+            ("ltr", BidiMode::Ltr),
+            ("auto", BidiMode::Auto),
+            ("off", BidiMode::Off),
+            ("AUTO", BidiMode::Auto),
+        ] {
+            let parsed = section(&format!("terminal {{\n bidi \"{input}\"\n}}")).unwrap();
+            assert_eq!(parsed.bidi, Some(expected));
+        }
+        assert!(section("terminal {\n bidi \"rtl\"\n}").is_err());
+        assert!(section("terminal {\n bidi true\n}").is_err());
+
+        let auto = section("terminal {\n bidi \"auto\"\n}").unwrap();
+        let off = section("terminal {\n bidi \"off\"\n}").unwrap();
+        assert_eq!(auto.merge(off.clone()).bidi, Some(BidiMode::Off));
+        assert_eq!(
+            off.merge(TerminalConfig::default()).bidi,
+            Some(BidiMode::Off)
+        );
     }
 
     #[test]
@@ -1386,7 +1447,7 @@ mod tests {
                 font_size 18
                 system_fonts false
                 ligatures false
-                bidi false
+                bidi "off"
                 cursor_style "bar"
                 cursor_blink true
                 paste_keys "Ctrl Shift v" "Shift Insert"
@@ -1418,7 +1479,7 @@ mod tests {
         assert_eq!(parsed.font_size, Some(18.0));
         assert_eq!(parsed.system_fonts, Some(false));
         assert_eq!(parsed.ligatures, Some(false));
-        assert_eq!(parsed.bidi, Some(false));
+        assert_eq!(parsed.bidi, Some(BidiMode::Off));
         assert_eq!(parsed.cursor_style, Some(CursorStyle::Bar));
         assert_eq!(parsed.cursor_blink, Some(true));
         assert_eq!(

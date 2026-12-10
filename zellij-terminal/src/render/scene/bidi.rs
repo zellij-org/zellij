@@ -1,9 +1,79 @@
 use swash::text::Codepoint;
-use unicode_bidi::{bidi_class, BidiClass, ParagraphBidiInfo};
+use unicode_bidi::{bidi_class, BidiClass, Level, ParagraphBidiInfo};
+use zellij_utils::input::terminal::BidiMode;
 use zellij_utils::structured_render::GeometryRecord;
 
 use crate::emulation::screen_buffer::Occupancy;
-use crate::render::scene::{RowCell, WHOLE_GRID};
+use crate::render::scene::RowCell;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BidiRegion {
+    WholeGrid,
+    Content(usize),
+    FrameTitle(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BidiCell {
+    pub(super) ch: char,
+    pub(super) occupancy: Occupancy,
+    pub(super) held: bool,
+    pub(super) cluster: bool,
+    pub(super) continuation: bool,
+    pub(super) unit_end: usize,
+}
+
+pub(super) trait BidiSource {
+    fn ch(&self) -> char;
+    fn occupancy(&self) -> Occupancy;
+    fn held(&self) -> bool;
+    fn cluster(&self) -> bool;
+    fn unit_end(&self) -> usize;
+}
+
+impl BidiSource for RowCell {
+    fn ch(&self) -> char {
+        self.cell.character()
+    }
+
+    fn occupancy(&self) -> Occupancy {
+        self.occupancy
+    }
+
+    fn held(&self) -> bool {
+        self.held
+    }
+
+    fn cluster(&self) -> bool {
+        self.cluster
+    }
+
+    fn unit_end(&self) -> usize {
+        self.unit_end
+    }
+}
+
+impl BidiSource for BidiCell {
+    fn ch(&self) -> char {
+        self.ch
+    }
+
+    fn occupancy(&self) -> Occupancy {
+        self.occupancy
+    }
+
+    fn held(&self) -> bool {
+        self.held
+    }
+
+    fn cluster(&self) -> bool {
+        self.cluster
+    }
+
+    fn unit_end(&self) -> usize {
+        self.unit_end
+    }
+}
 
 #[derive(Default)]
 pub(super) struct RowBidi {
@@ -20,8 +90,17 @@ impl RowBidi {
         self.has_rtl = false;
     }
 
-    pub(super) fn compute(&mut self, cells: &[RowCell], geometry: &GeometryRecord, row: usize) {
+    pub(super) fn compute<C: BidiSource>(
+        &mut self,
+        cells: &[C],
+        geometry: &GeometryRecord,
+        row: usize,
+        mode: BidiMode,
+    ) {
         self.clear();
+        if !mode.is_enabled() {
+            return;
+        }
         let cols = cells.len();
         if !segment_has_rtl(cells) {
             return;
@@ -29,13 +108,13 @@ impl RowBidi {
 
         let mut col = 0;
         while col < cols {
-            let Some(region) = pane_region(cells, geometry, row, col) else {
+            let Some(region) = bidi_region_of(cells, geometry, row, col) else {
                 col += 1;
                 continue;
             };
             let start = col;
             col += 1;
-            while col < cols && pane_region(cells, geometry, row, col) == Some(region) {
+            while col < cols && bidi_region_of(cells, geometry, row, col) == Some(region) {
                 col += 1;
             }
             let end = col;
@@ -54,11 +133,17 @@ impl RowBidi {
                 self.rtl.resize(cols, false);
             }
 
-            self.reorder_segment(cells, start, end);
+            self.reorder_segment(cells, start, end, mode);
         }
     }
 
-    fn reorder_segment(&mut self, cells: &[RowCell], start: usize, end: usize) {
+    fn reorder_segment<C: BidiSource>(
+        &mut self,
+        cells: &[C],
+        start: usize,
+        end: usize,
+        mode: BidiMode,
+    ) {
         // Keep leading indentation and trailing terminal padding spaces at their
         // original columns so auto-RTL lines stay aligned with the terminal layout
         // instead of jumping across wide panes.
@@ -79,15 +164,15 @@ impl RowBidi {
 
         let mut col = content_start;
         while col < content_end {
-            let unit_end = if cells[col].occupancy == Occupancy::WideTail {
+            let unit_end = if cells[col].occupancy() == Occupancy::WideTail {
                 col + 1
             } else {
-                cells[col].unit_end.clamp(col + 1, content_end)
+                cells[col].unit_end().clamp(col + 1, content_end)
             };
-            let ch = if cells[col].occupancy == Occupancy::WideTail {
+            let ch = if cells[col].occupancy() == Occupancy::WideTail {
                 ' '
             } else {
-                cells[col].cell.character()
+                cells[col].ch()
             };
             let byte_offset = self.text.len();
             self.text.push(ch);
@@ -95,13 +180,18 @@ impl RowBidi {
             col = unit_end;
         }
 
+        let default_level = match mode {
+            BidiMode::Ltr => Some(Level::ltr()),
+            BidiMode::Auto => None,
+            BidiMode::Off => return,
+        };
         let is_separator = |ch| bidi_class(ch) == BidiClass::B;
         let mut visual = content_start;
         let mut paragraph_start = 0;
         for paragraph in self.text.split_inclusive(is_separator) {
             let text = paragraph.trim_end_matches(is_separator);
             if !text.is_empty() {
-                let bidi = ParagraphBidiInfo::new(text, None);
+                let bidi = ParagraphBidiInfo::new(text, default_level);
                 let (levels, runs) = bidi.visual_runs(0..text.len());
                 for run in runs {
                     let is_rtl = levels[run.start].is_rtl();
@@ -178,21 +268,35 @@ impl RowBidi {
     }
 }
 
-fn is_plain_space(entry: &RowCell) -> bool {
-    entry.occupancy == Occupancy::Single && entry.cell.character() == ' ' && !entry.cluster
+fn is_plain_space<C: BidiSource>(entry: &C) -> bool {
+    entry.occupancy() == Occupancy::Single && entry.ch() == ' ' && !entry.cluster()
 }
 
-fn pane_region(
-    cells: &[RowCell],
+fn is_box_drawing(ch: char) -> bool {
+    matches!(ch, '\u{2500}'..='\u{257f}')
+}
+
+fn bidi_region_of<C: BidiSource>(
+    cells: &[C],
     geometry: &GeometryRecord,
     row: usize,
     col: usize,
-) -> Option<usize> {
-    if cells[col].held {
+) -> Option<BidiRegion> {
+    bidi_region_at(geometry, row, col, cells[col].held(), cells[col].ch())
+}
+
+pub(super) fn bidi_region_at(
+    geometry: &GeometryRecord,
+    row: usize,
+    col: usize,
+    held: bool,
+    ch: char,
+) -> Option<BidiRegion> {
+    if held {
         return None;
     }
     if geometry.panes.is_empty() {
-        return Some(WHOLE_GRID);
+        return Some(BidiRegion::WholeGrid);
     }
     let x = u16::try_from(col).ok()?;
     let y = u16::try_from(row).ok()?;
@@ -200,18 +304,27 @@ fn pane_region(
         .panes
         .iter()
         .rposition(|pane| pane.contains(x, y))?;
-    geometry.panes[index]
-        .content_contains(x, y)
-        .then_some(index)
+    let pane = &geometry.panes[index];
+    if pane.content_contains(x, y) {
+        return Some(BidiRegion::Content(index));
+    }
+    let in_top_frame = pane.framed()
+        && y < pane.content_y()
+        && x >= pane.content_x()
+        && x < pane.content_x().saturating_add(pane.content_cols());
+    if in_top_frame && !is_box_drawing(ch) {
+        return Some(BidiRegion::FrameTitle(index));
+    }
+    None
 }
 
-fn segment_has_rtl(cells: &[RowCell]) -> bool {
-    cells.iter().any(|entry| {
-        entry.occupancy != Occupancy::WideTail && is_rtl_trigger(entry.cell.character())
-    })
+fn segment_has_rtl<C: BidiSource>(cells: &[C]) -> bool {
+    cells
+        .iter()
+        .any(|entry| entry.occupancy() != Occupancy::WideTail && is_rtl_trigger(entry.ch()))
 }
 
-fn is_rtl_trigger(ch: char) -> bool {
+pub(super) fn is_rtl_trigger(ch: char) -> bool {
     if ch.is_ascii() {
         return false;
     }
@@ -269,9 +382,14 @@ mod tests {
     fn ascii_row_takes_fast_path_with_identity_mapping() {
         let cells = row_from("hello world");
         let mut bidi = RowBidi::default();
-        bidi.compute(&row_from("سلام"), &GeometryRecord::default(), 0);
+        bidi.compute(
+            &row_from("سلام"),
+            &GeometryRecord::default(),
+            0,
+            BidiMode::Ltr,
+        );
         assert!(bidi.has_rtl());
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(!bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "hello world");
         for col in 0..cells.len() {
@@ -284,7 +402,7 @@ mod tests {
     #[test]
     fn empty_row_does_not_panic() {
         let mut bidi = RowBidi::default();
-        bidi.compute(&[], &GeometryRecord::default(), 0);
+        bidi.compute::<RowCell>(&[], &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(!bidi.has_rtl());
     }
 
@@ -292,7 +410,7 @@ mod tests {
     fn pure_arabic_reorders_right_to_left_while_keeping_trailing_spaces() {
         let cells = row_from("مرحبا بالعالم   ");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "ملاعلاب ابحرم   ");
         assert_eq!(bidi.visual_col(0), 12); // 'م' at logical 0 moves to visual 12
@@ -306,7 +424,7 @@ mod tests {
     fn mixed_english_arabic_and_digits_preserve_ltr_base_flow() {
         let cells = row_from("Hello مرحبا world");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "Hello ابحرم world");
         assert!(!bidi.is_rtl(0));
@@ -316,7 +434,7 @@ mod tests {
         // UAX #9 Rule W2: digits after an Arabic letter resolve as AN (level 2),
         // so they sit to the left of the Arabic word while staying '123' LTR.
         let with_digits = row_from("Hello مرحبا 123 world");
-        bidi.compute(&with_digits, &GeometryRecord::default(), 0);
+        bidi.compute(&with_digits, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert_eq!(visual_string(&with_digits, &bidi), "Hello 123 ابحرم world");
         assert!(!bidi.is_rtl(6)); // '1' is level 2 (LTR)
         assert!(bidi.is_rtl(10)); // 'ا' is level 1 (RTL)
@@ -326,7 +444,7 @@ mod tests {
     fn arabic_with_embedded_digits_keeps_digits_ltr_inside_rtl_phrase() {
         let cells = row_from("العدد 123 هنا");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "انه 123 ددعلا");
     }
@@ -335,7 +453,7 @@ mod tests {
     fn paired_brackets_mirror_inside_rtl_context() {
         let cells = row_from("مرحبا (اختبار) عالم");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "ملاع (رابتخا) ابحرم");
     }
@@ -344,7 +462,7 @@ mod tests {
     fn paragraph_separator_keeps_rtl_paragraphs_in_sequence() {
         let cells = row_from("سلام\u{2029}مرحبا");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
 
         assert_eq!(visual_string(&cells, &bidi), "مالس\u{2029}ابحرم");
         assert_eq!(bidi.visual_col(4), 4);
@@ -382,7 +500,7 @@ mod tests {
         };
         let cells = row_from("│مرحبا││سلام │");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &geometry, 1);
+        bidi.compute(&cells, &geometry, 1, BidiMode::Ltr);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&cells, &bidi), "│ابحرم││مالس │");
         // Borders stay fixed at columns 0, 6, 7, 13
@@ -423,7 +541,7 @@ mod tests {
         };
         let cells = row_from("سلام│test│ abc");
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &geometry, 1);
+        bidi.compute(&cells, &geometry, 1, BidiMode::Ltr);
 
         assert_eq!(visual_string(&cells, &bidi), "مالس│test│ abc");
         assert_eq!(bidi.visual_col(4), 4);
@@ -471,7 +589,7 @@ mod tests {
         ];
         mark_units(&mut cells);
         let mut bidi = RowBidi::default();
-        bidi.compute(&cells, &GeometryRecord::default(), 0);
+        bidi.compute(&cells, &GeometryRecord::default(), 0, BidiMode::Ltr);
         assert!(bidi.has_rtl());
         // WideHead (6) must stay immediately followed by WideTail (7)
         let v_head = bidi.visual_col(6);
@@ -520,7 +638,7 @@ mod tests {
             .expect("block cursor rect should be emitted");
         assert_eq!(block.x, 4 * cell_w);
 
-        // Place beam cursor on logical col 1 ('ر' in "مرحبا") -> visual col 3
+        // Place beam cursor on logical col 1 ('ر' in "مرحبا") -> visual col 3, right edge
         let state = Painter::state(1, 10, |painter| {
             painter.text(0, 0, "مرحبا");
             painter.cursor(0, 1, CursorShape::Beam);
@@ -539,7 +657,28 @@ mod tests {
             .iter()
             .find(|rect| rect.height == cell_h && rect.width < cell_w as u32)
             .expect("beam cursor rect should be emitted");
-        assert_eq!(beam.x, 3 * cell_w);
+        assert_eq!(beam.x, 4 * cell_w - beam.width as i32);
+
+        // Beam cursor on an LTR cell stays on the left edge
+        let state = Painter::state(1, 10, |painter| {
+            painter.text(0, 0, "> مرحبا");
+            painter.cursor(0, 0, CursorShape::Beam);
+        });
+        let scene = build_at(
+            &state,
+            &mut cache,
+            BlinkPhase::On,
+            &Paints::default(),
+            CursorOptions::default(),
+            None,
+            None,
+        );
+        let ltr_beam = scene
+            .rects
+            .iter()
+            .find(|rect| rect.height == cell_h && rect.width < cell_w as u32)
+            .expect("LTR beam cursor rect should be emitted");
+        assert_eq!(ltr_beam.x, 0);
     }
 
     #[test]
@@ -727,16 +866,16 @@ mod tests {
 
     #[test]
     fn concealing_one_half_of_lam_alef_leaves_only_the_other_letter_visible() {
-        use crate::render::atlas::{GlyphCache, Lookup};
+        use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;
         use crate::testing::painter::Painter;
-        use crate::text::font::{FaceStyle, FontOptions, FontStack};
+        use crate::text::font::{FontOptions, FontStack};
         use zellij_utils::structured_render::ATTR_HIDDEN;
 
         let stack = FontStack::with_arabic_test_face(&FontOptions::default()).unwrap();
         let mut cache = GlyphCache::new(stack);
         let background = Paints::default().background;
-        for (concealed_col, visible) in [(0, 'ا'), (1, 'ل')] {
+        for (concealed_col, visible) in [(0, "ا"), (1, "ل")] {
             let state = Painter::state(1, 4, |painter| {
                 for (col, letter) in ["ل", "ا"].into_iter().enumerate() {
                     painter.styled(0, col, letter, |cell| {
@@ -746,9 +885,11 @@ mod tests {
                     });
                 }
             });
-            let Lookup::Rendered(isolated) = cache.glyph(FaceStyle::Regular, visible, 1) else {
-                panic!("expected an isolated {visible} glyph");
-            };
+            let solo = build(
+                &Painter::state(1, 4, |painter| painter.text(0, 0, visible)),
+                &mut cache,
+            );
+            let expected_entries: Vec<_> = solo.glyphs.iter().map(|quad| quad.entry).collect();
             let scene = build(&state, &mut cache);
             let visible_entries: Vec<_> = scene
                 .glyphs
@@ -756,7 +897,7 @@ mod tests {
                 .filter(|quad| quad.color != background)
                 .map(|quad| quad.entry)
                 .collect();
-            assert_eq!(visible_entries, vec![isolated.entry]);
+            assert_eq!(visible_entries, expected_entries);
         }
     }
 
@@ -787,31 +928,49 @@ mod tests {
     }
 
     #[test]
-    fn arabic_first_lines_with_english_and_punctuation_flow_right_to_left() {
-        // Arabic-first line ending with English + colon (keeps trailing padding)
-        let line2 = row_from("تجربة في zellij terminal:   ");
+    fn ltr_mode_keeps_prompts_and_tables_fixed_while_auto_detects_rtl_paragraphs() {
         let mut bidi = RowBidi::default();
-        bidi.compute(&line2, &GeometryRecord::default(), 0);
+
+        // Default LTR base direction keeps "> " unmirrored on the left and keeps
+        // Arabic-first table columns in left-to-right column order.
+        let prompt = row_from("> مرحبا   ");
+        bidi.compute(&prompt, &GeometryRecord::default(), 0, BidiMode::Ltr);
+        assert_eq!(visual_string(&prompt, &bidi), "> ابحرم   ");
+        assert!(!bidi.is_rtl(0));
+        assert_eq!(bidi.visual_col(2), 6); // 'م' -> visual 6
+
+        let table = row_from("مرحبا   foo");
+        bidi.compute(&table, &GeometryRecord::default(), 0, BidiMode::Ltr);
+        assert_eq!(visual_string(&table, &bidi), "ابحرم   foo");
+
+        // Auto mode detects RTL paragraph direction from the first strong character.
+        bidi.compute(&prompt, &GeometryRecord::default(), 0, BidiMode::Auto);
+        assert_eq!(visual_string(&prompt, &bidi), "ابحرم <   ");
+
+        let line2 = row_from("تجربة في zellij terminal:   ");
+        bidi.compute(&line2, &GeometryRecord::default(), 0, BidiMode::Auto);
         assert!(bidi.has_rtl());
         assert_eq!(visual_string(&line2, &bidi), ":zellij terminal يف ةبرجت   ");
 
-        // Indented Arabic bullet with multiple English words, parens, digits, and period
         let bullet = row_from("  • تم تشغيل zellij مع BiDi و swash (اختبار 123).   ");
-        bidi.compute(&bullet, &GeometryRecord::default(), 0);
+        bidi.compute(&bullet, &GeometryRecord::default(), 0, BidiMode::Auto);
         assert_eq!(
             visual_string(&bullet, &bidi),
             "  .(123 رابتخا) swash و BiDi عم zellij ليغشت مت •   "
         );
-        // Leading 2-space indentation and trailing 3-space padding stay fixed
         assert_eq!(bidi.logical_col(0), 0);
         assert_eq!(bidi.logical_col(1), 1);
         assert!(!bidi.is_rtl(0));
         assert!(!bidi.is_rtl(1));
 
-        // English-first command line keeps LTR base direction
         let cmd = row_from("$ printf 'مرحبا'");
-        bidi.compute(&cmd, &GeometryRecord::default(), 0);
+        bidi.compute(&cmd, &GeometryRecord::default(), 0, BidiMode::Auto);
         assert_eq!(visual_string(&cmd, &bidi), "$ printf 'ابحرم'");
+
+        // Off mode leaves cells in logical order.
+        bidi.compute(&prompt, &GeometryRecord::default(), 0, BidiMode::Off);
+        assert!(!bidi.has_rtl());
+        assert_eq!(visual_string(&prompt, &bidi), "> مرحبا   ");
     }
 
     #[test]
@@ -853,7 +1012,7 @@ mod tests {
             .expect("trailing block cursor should render");
         assert_eq!(block.x, 7 * cell_w);
 
-        // Auto-RTL on "> مرحبا" places "> " at cols 5..7 and logical col 2 ('م') at visual col 4
+        // LTR base direction on "> مرحبا" keeps "> " at cols 0..2 and puts logical col 2 ('م') at visual col 6
         let state = Painter::state(1, 16, |painter| {
             painter.text(0, 0, "> مرحبا");
             painter.cursor(0, 2, CursorShape::Underline);
@@ -872,9 +1031,9 @@ mod tests {
             .iter()
             .find(|r| r.width == cell_w as u32 && r.height < cell_h)
             .expect("underline cursor should render");
-        assert_eq!(underline.x, 4 * cell_w);
+        assert_eq!(underline.x, 6 * cell_w);
 
-        // Hollow (unfocused) cursor on logical col 2 ('م' -> visual col 4) emits 4 border rects at 4*cell_w
+        // Hollow (unfocused) cursor on logical col 2 ('م' -> visual col 6) emits 4 border rects at 6*cell_w
         let state = Painter::state(1, 16, |painter| {
             painter.text(0, 0, "> مرحبا");
             painter.cursor(0, 2, CursorShape::Block);
@@ -894,9 +1053,146 @@ mod tests {
         let hollow_rects: Vec<&crate::render::scene::Rect> = scene
             .rects
             .iter()
-            .filter(|r| r.x >= 4 * cell_w && r.x < 5 * cell_w)
+            .filter(|r| r.x >= 6 * cell_w && r.x < 7 * cell_w)
             .collect();
         assert_eq!(hollow_rects.len(), 4);
+    }
+
+    #[test]
+    fn scene_joins_arabic_letters_across_tatweel() {
+        use crate::render::atlas::{GlyphCache, Lookup};
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let font = cache.face_of(FaceStyle::Regular, 'م').unwrap();
+        let (scale_milli, _) = cache.rtl_fit(font);
+        let isolated_meem_id = FontStack::with_arabic_test_face(&FontOptions::default())
+            .unwrap()
+            .lookup(FaceStyle::Regular, 'م')
+            .unwrap()
+            .glyph;
+        let Lookup::Rendered(isolated_meem) =
+            cache.raw_glyph_scaled(font, isolated_meem_id, scale_milli)
+        else {
+            panic!("expected isolated meem glyph");
+        };
+
+        let state = Painter::state(1, 10, |painter| painter.text(0, 0, "مـحـمـد"));
+        let scene = build(&state, &mut cache);
+        assert!(scene.rects.is_empty(), "tatweel word must not emit tofu");
+        assert_eq!(scene.glyphs.len(), 7);
+        assert!(
+            scene.glyphs.iter().all(|q| q.entry != isolated_meem.entry),
+            "letters adjacent to tatweel must use joined forms instead of isolated forms"
+        );
+    }
+
+    #[test]
+    fn single_arabic_letter_uses_same_scale_and_baseline_as_joined_words() {
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
+
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let cell_w = cache.metrics().width as i32;
+
+        // "Hello و مرحبا" has an isolated single-letter word 'و' next to a joined word
+        // (separated by English so 'و' forms its own 1-cell RTL run: "Hello و world مرحبا").
+        let state = Painter::state(1, 20, |painter| painter.text(0, 0, "a و b وو"));
+        let scene = build(&state, &mut cache);
+
+        let solo_waw = scene
+            .glyphs
+            .iter()
+            .find(|q| q.x >= 2 * cell_w && q.x < 3 * cell_w)
+            .expect("expected glyph for single-letter 'و'");
+        let run_waws: Vec<_> = scene.glyphs.iter().filter(|q| q.x >= 6 * cell_w).collect();
+        assert_eq!(run_waws.len(), 2);
+        assert_eq!(
+            solo_waw.entry, run_waws[0].entry,
+            "single-letter word must rasterize at the same scale as a multi-letter run"
+        );
+        assert_eq!(
+            solo_waw.y, run_waws[0].y,
+            "single-letter word must share the same baseline as a multi-letter run"
+        );
+    }
+
+    #[test]
+    fn pane_frame_title_reorders_and_joins_arabic_while_keeping_borders_fixed() {
+        use crate::render::atlas::GlyphCache;
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FontOptions, FontStack, DEFAULT_FONT_SIZE};
+        use zellij_utils::structured_render::{ATTR_BOLD, PANE_FLOATING};
+
+        let geometry = GeometryRecord {
+            panes: vec![PaneRect {
+                x: 0,
+                y: 0,
+                cols: 20,
+                rows: 3,
+                top: 1,
+                bottom: 1,
+                left: 1,
+                right: 1,
+                flags: PANE_FRAMED | PANE_FLOATING,
+            }],
+        };
+        let row = row_from("╭ سلام ──── [■] ───╮");
+        let mut bidi = RowBidi::default();
+        bidi.compute(&row, &geometry, 0, BidiMode::Ltr);
+        assert!(bidi.has_rtl());
+        assert_eq!(visual_string(&row, &bidi), "╭ مالس ──── [■] ───╮");
+        // Corners, horizontal border bars, and pin indicator stay fixed
+        for fixed in [0, 7, 8, 9, 10, 12, 13, 14, 19] {
+            assert_eq!(bidi.visual_col(fixed), fixed);
+        }
+
+        // Scene rendering shapes the Arabic title with the لا ligature (3 glyphs for "سلام")
+        let stack = FontStack::with_arabic_test_face(&FontOptions {
+            size: DEFAULT_FONT_SIZE,
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let mut cache = GlyphCache::new(stack);
+        let cell_w = cache.metrics().width as i32;
+        let state = Painter::state(3, 20, |painter| {
+            painter.geometry(&geometry);
+            painter.styled(
+                0,
+                0,
+                "╭ سلام ──── [■] ───╮",
+                |cell| {
+                    cell.attrs |= ATTR_BOLD;
+                },
+            );
+        });
+        let scene = build(&state, &mut cache);
+        let title_glyphs: Vec<_> = scene
+            .glyphs
+            .iter()
+            .filter(|q| q.x >= 2 * cell_w && q.x < 6 * cell_w)
+            .collect();
+        assert_eq!(
+            title_glyphs.len(),
+            3,
+            "Arabic pane title 'سلام' should shape with the لا ligature (3 glyphs), got {:?}",
+            title_glyphs
+        );
     }
 
     #[test]

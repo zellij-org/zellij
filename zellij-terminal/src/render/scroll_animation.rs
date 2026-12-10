@@ -636,7 +636,7 @@ pub(crate) mod sample {
         retained.refresh(
             SceneInputs {
                 state: &scene.state,
-                bidi: true,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: BlinkPhase::On,
                 paints: &Paints::default(),
                 cursor: CursorOptions::default(),
@@ -651,7 +651,7 @@ pub(crate) mod sample {
             &mut layer,
             SceneInputs {
                 state: &scene.state,
-                bidi: true,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: BlinkPhase::On,
                 paints: &Paints::default(),
                 cursor: CursorOptions::default(),
@@ -874,7 +874,7 @@ mod tests {
             &mut layer,
             SceneInputs {
                 state: &scene.state,
-                bidi: true,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: BlinkPhase::On,
                 paints: &Paints::default(),
                 cursor: CursorOptions::default(),
@@ -969,7 +969,7 @@ mod tests {
         retained.refresh(
             SceneInputs {
                 state: &scene.state,
-                bidi: true,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: BlinkPhase::On,
                 paints: &Paints::default(),
                 cursor: CursorOptions::default(),
@@ -1006,7 +1006,7 @@ mod tests {
         retained.refresh(
             SceneInputs {
                 state: &scene.state,
-                bidi: true,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: BlinkPhase::On,
                 paints: &Paints::default(),
                 cursor: CursorOptions::default(),

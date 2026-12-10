@@ -16,7 +16,7 @@ use crate::input::composition::Preedit;
 use crate::input::links::LinkRun;
 use crate::render::atlas::{AtlasEntry, GlyphCache};
 use crate::text::font::{CellMetrics, FaceStyle, FontId};
-use zellij_utils::input::terminal::OpacityMode;
+use zellij_utils::input::terminal::{BidiMode, OpacityMode};
 
 mod bidi;
 mod decorations;
@@ -26,11 +26,9 @@ mod margins;
 mod runs;
 mod units;
 
-use bidi::RowBidi;
+use bidi::{is_rtl_trigger, BidiCell, RowBidi};
 use decorations::{push_cursor, push_decorations, push_hollow_cursor, push_hover_underline};
 use glyphs::{push_glyph_char, spill_room, spill_room_visual};
-#[cfg(test)]
-use runs::push_run;
 use runs::{
     next_rtl_run, next_run, push_rtl_run, push_run_mapped, rtl_slot, run_key, RtlSlot, ShapedRun,
 };
@@ -424,7 +422,7 @@ pub enum BlinkPhase {
 #[derive(Clone, Copy)]
 pub struct SceneInputs<'a> {
     pub state: &'a TerminalState,
-    pub bidi: bool,
+    pub bidi: BidiMode,
     pub phase: BlinkPhase,
     pub paints: &'a Paints,
     pub cursor: CursorOptions,
@@ -434,7 +432,7 @@ pub struct SceneInputs<'a> {
 
 pub struct RowContext<'a> {
     state: &'a TerminalState,
-    bidi: bool,
+    bidi: BidiMode,
     paints: &'a Paints,
     hovered_link: Option<&'a LinkRun>,
     phase: BlinkPhase,
@@ -622,6 +620,7 @@ impl<'a> RowContext<'a> {
 #[derive(Default)]
 pub struct RowScratch {
     row_paints: Vec<RowCell>,
+    bidi_cells: Vec<BidiCell>,
     bidi: RowBidi,
     run_keys: Vec<Option<RunKey>>,
     rtl_slots: Vec<Option<RtlSlot>>,
@@ -704,27 +703,172 @@ impl RowScratch {
             });
         }
         mark_units(row_paints);
-        if context.bidi {
-            bidi.compute(row_paints, state.geometry(), row);
-        } else {
-            bidi.clear();
+        bidi.compute(row_paints, state.geometry(), row, context.bidi);
+    }
+
+    fn compute_bidi_for_row(
+        &mut self,
+        state: &TerminalState,
+        overlay: Option<&PreeditOverlay>,
+        held_out: &[HeldOut],
+        bidi_mode: BidiMode,
+        row: usize,
+    ) {
+        let cols = state.size().cols;
+        self.bidi_cells.clear();
+        for col in 0..cols {
+            let (cell, occupancy, cluster) = match overlay.and_then(|o| o.at(row, col)) {
+                Some((cell, occupancy, cluster)) => (*cell, *occupancy, cluster.is_some()),
+                None => (
+                    state.screen().cell(row, col),
+                    state.occupancy(row, col),
+                    state.screen().cluster_at(row, col).is_some(),
+                ),
+            };
+            self.bidi_cells.push(BidiCell {
+                ch: cell.character(),
+                occupancy,
+                held: cell_held(held_out, row, col),
+                cluster,
+                continuation: occupancy != Occupancy::WideTail && cell.is_group_continuation(),
+                unit_end: 0,
+            });
         }
+        let mut col = 0;
+        while col < cols {
+            if self.bidi_cells[col].occupancy == Occupancy::WideTail {
+                col += 1;
+                continue;
+            }
+            let (end, _) = unit_extent(
+                col,
+                cols,
+                |at| self.bidi_cells[at].occupancy,
+                |at| self.bidi_cells[at].continuation,
+            );
+            self.bidi_cells[col].unit_end = end;
+            col = end;
+        }
+        self.bidi
+            .compute(&self.bidi_cells, state.geometry(), row, bidi_mode);
+    }
+
+    pub(super) fn logical_col(
+        &mut self,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        held_out: &[HeldOut],
+        bidi_mode: BidiMode,
+        row: usize,
+        visual: usize,
+    ) -> usize {
+        let size = state.size();
+        if !bidi_mode.is_enabled() || row >= size.rows || visual >= size.cols {
+            return visual;
+        }
+        let overlay = preedit_for_row(state, preedit, row);
+        if !row_has_rtl(state, overlay.as_ref(), row) {
+            return visual;
+        }
+        self.compute_bidi_for_row(state, overlay.as_ref(), held_out, bidi_mode, row);
+        self.bidi.logical_col(visual)
     }
 
     pub(super) fn logical_link_col(
         &mut self,
-        context: &RowContext<'_>,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        held_out: &[HeldOut],
+        bidi_mode: BidiMode,
         row: usize,
         visual: usize,
     ) -> Option<usize> {
-        if row >= context.size.rows || visual >= context.size.cols {
+        let size = state.size();
+        if row >= size.rows || visual >= size.cols {
             return None;
         }
-        self.prepare_row(context, row, None);
-        let logical = self.bidi.logical_col(visual);
-        let entry = &self.row_paints[logical];
-        (!entry.held && !entry.composing).then_some(logical)
+        let overlay = preedit_for_row(state, preedit, row);
+        if !bidi_mode.is_enabled() {
+            if state.screen().link_id_at(row, visual) == LINK_NONE
+                || cell_held(held_out, row, visual)
+                || overlay
+                    .as_ref()
+                    .is_some_and(|o| o.at(row, visual).is_some())
+            {
+                return None;
+            }
+            return Some(visual);
+        }
+        let mut has_link = false;
+        let mut has_rtl = false;
+        for col in 0..size.cols {
+            if state.screen().link_id_at(row, col) != LINK_NONE {
+                has_link = true;
+            }
+            if !has_rtl {
+                let (ch, occupancy) = match overlay.as_ref().and_then(|o| o.at(row, col)) {
+                    Some((cell, occupancy, _)) => (cell.character(), *occupancy),
+                    None => (
+                        state.screen().cell(row, col).character(),
+                        state.occupancy(row, col),
+                    ),
+                };
+                if occupancy != Occupancy::WideTail && is_rtl_trigger(ch) {
+                    has_rtl = true;
+                }
+            }
+            if has_link && has_rtl {
+                break;
+            }
+        }
+        if !has_link {
+            return None;
+        }
+        let logical = if has_rtl {
+            self.compute_bidi_for_row(state, overlay.as_ref(), held_out, bidi_mode, row);
+            self.bidi.logical_col(visual)
+        } else {
+            visual
+        };
+        if cell_held(held_out, row, logical)
+            || overlay
+                .as_ref()
+                .is_some_and(|o| o.at(row, logical).is_some())
+        {
+            return None;
+        }
+        Some(logical)
     }
+}
+
+fn cell_held(held_out: &[HeldOut], row: usize, col: usize) -> bool {
+    !held_out.is_empty() && held_out.iter().any(|held| held.holds(row, col))
+}
+
+fn preedit_for_row(
+    state: &TerminalState,
+    preedit: Option<&Preedit>,
+    row: usize,
+) -> Option<PreeditOverlay> {
+    let preedit = preedit?;
+    let (cursor_row, cursor_col) = state.cursor_position();
+    if cursor_row != row {
+        return None;
+    }
+    PreeditOverlay::of(state, preedit, cursor_row, cursor_col)
+}
+
+fn row_has_rtl(state: &TerminalState, overlay: Option<&PreeditOverlay>, row: usize) -> bool {
+    (0..state.size().cols).any(|col| {
+        let (ch, occupancy) = match overlay.and_then(|o| o.at(row, col)) {
+            Some((cell, occupancy, _)) => (cell.character(), *occupancy),
+            None => (
+                state.screen().cell(row, col).character(),
+                state.occupancy(row, col),
+            ),
+        };
+        occupancy != Occupancy::WideTail && is_rtl_trigger(ch)
+    })
 }
 
 pub fn build_row(
@@ -749,6 +893,7 @@ pub fn build_row(
         shaped,
         text,
         unit_text,
+        ..
     } = scratch;
     let (state, paints, metrics) = (context.state, context.paints, context.metrics);
     let origin_y = (row as u32 * metrics.height) as i32;
@@ -809,7 +954,7 @@ pub fn build_row(
         let mut at = 0;
         while let Some((start, end, key)) = next_rtl_run(cache, rtl_slots, at) {
             push_rtl_run(
-                out, context, cache, row_paints, bidi, row, start, end, key, origin_y, shaped,
+                out, context, cache, row_paints, bidi, text, row, start, end, key, origin_y, shaped,
             );
             at = end + 1;
         }
@@ -928,6 +1073,7 @@ pub fn build_row(
             origin_y,
             metrics,
             columns,
+            bidi.is_rtl(visual_start),
             paints.beam_cursor(),
         );
     }

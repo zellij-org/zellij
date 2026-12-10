@@ -1448,7 +1448,7 @@ mod tests {
                 retained.refresh(
                     SceneInputs {
                         state: state,
-                        bidi: true,
+                        bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                         phase: self.phase,
                         paints: &Paints::default(),
                         cursor: self.cursor,
