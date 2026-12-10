@@ -128,6 +128,7 @@ struct SlotConfig {
 
 #[derive(Default)]
 struct ClientState {
+    home: Option<String>,
     tabs: Vec<TabInfo>,
     active_tab_idx: usize,
     mode_info: ModeInfo,
@@ -216,6 +217,7 @@ impl CompactBar {
                 EventType::ActionComplete,
                 EventType::GlobalAttentionUpdate,
                 EventType::SessionCountsUpdate,
+                EventType::SessionHistoryUpdate,
             ]
         };
         subscribe(&events);
@@ -258,6 +260,55 @@ impl CompactBar {
             Some(client) => keybinds.swap(client_id, &mut client.mode_info.keybinds),
             None => false,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn column_map(&self, slot_id: SlotId, client_id: ClientId) -> String {
+        let Some(slot_client) = self.slot_clients.get(&(slot_id, client_id)) else {
+            return String::new();
+        };
+        if !slot_client.tooltip_regions.is_empty() {
+            let regions: Vec<String> = slot_client
+                .tooltip_regions
+                .iter()
+                .map(|region| {
+                    format!(
+                        "row {} {}..{} {:?}",
+                        region.row, region.region.start, region.region.end, region.region.actions
+                    )
+                })
+                .collect();
+            return format!("tooltip regions\n{}\n", regions.join("\n"));
+        }
+        let mut targets = String::new();
+        let mut regions = String::new();
+        for col in 0..slot_client.cols {
+            targets.push(match click_target(slot_client, col) {
+                ClickTarget::Tab(position) => crate::render_tests::position_char(position),
+                ClickTarget::Empty => 'e',
+                ClickTarget::Other => 'o',
+            });
+            regions.push(match region_at(&slot_client.regions, col) {
+                Some(CompactRegion::Tab(position)) => crate::render_tests::position_char(position),
+                Some(CompactRegion::Marker { left: true, .. }) => '<',
+                Some(CompactRegion::Marker { left: false, .. }) => '>',
+                Some(CompactRegion::Breadcrumb) => 'b',
+                Some(CompactRegion::Mode) => 'm',
+                None => '.',
+            });
+        }
+        let segments: Vec<String> = slot_client
+            .segments
+            .iter()
+            .map(|segment| format!("{}..{}={}", segment.start, segment.end, segment.position))
+            .collect();
+        format!(
+            "click targets │{}│\nregions       │{}│\nsegments      {}\nsession indicator {:?}\n",
+            targets,
+            regions,
+            segments.join(" "),
+            slot_client.session_indicator_range
+        )
     }
 
     pub fn reset(&mut self) {
@@ -456,6 +507,15 @@ impl CompactBar {
         keybinds: &mut KeybindStore,
     ) -> bool {
         match event {
+            Event::SessionHistoryUpdate(history) => {
+                let client = self.clients.entry(client_id).or_default();
+                if client.home != history.home {
+                    client.home = history.home.clone();
+                    true
+                } else {
+                    false
+                }
+            },
             Event::InitialKeybinds(_) => {
                 self.clients.entry(client_id).or_default();
                 true
@@ -639,8 +699,13 @@ impl CompactBar {
         match mouse_event {
             Mouse::LeftClick(line, col) => {
                 let col = *col;
-                if matches!(indicator_range, Some((start, end)) if col >= start && col < end) {
-                    self.session_indicator.clicked((*line).max(0) as usize, col);
+                if let Some((start, end)) =
+                    indicator_range.filter(|(start, end)| col >= *start && col < *end)
+                {
+                    let _ = line;
+                    self.session_indicator
+                        .for_client(client.home.clone())
+                        .clicked_at(col, start, end);
                     return should_render;
                 }
                 client.hover_at = Some((slot_id, col));
@@ -1034,11 +1099,11 @@ impl CompactBar {
             return;
         }
         if let Some(copy_destination) = client.text_copy_destination {
-            let hint = text_copied_hint(copy_destination).part;
-            render_background_with_text(&client.mode_info, &hint);
+            let hint = text_copied_hint(copy_destination);
+            render_background_with_text(&hint.part);
         } else if client.display_system_clipboard_failure {
-            let hint = system_clipboard_error().part;
-            render_background_with_text(&client.mode_info, &hint);
+            let hint = system_clipboard_error();
+            render_background_with_text(&hint.part);
         } else {
             if client.tabs.is_empty() || !client.has_mode_info {
                 return;
@@ -1059,7 +1124,7 @@ impl CompactBar {
                     slot.toggle_tooltip_key.clone(),
                     self.tooltip_is_active,
                     hover,
-                    &self.session_indicator,
+                    &self.session_indicator.for_client(client.home.clone()),
                 );
                 let (regions, segments) = compact_regions(
                     &tab_line_output.parts,
@@ -1084,7 +1149,6 @@ impl CompactBar {
                     (tab_line_output, regions, segments) = compose(hovered);
                 }
             }
-            let mode_info = client.mode_info.clone();
             if let Some(client) = self.clients.get_mut(&client_id) {
                 if hover_col.is_some() {
                     client.hovered = hovered;
@@ -1105,8 +1169,7 @@ impl CompactBar {
                 .tab_line
                 .iter()
                 .fold(String::new(), |acc, part| acc + &part.part);
-
-            render_background_with_text(&mode_info, &output);
+            render_background_with_text(&output);
         }
     }
 }
@@ -1140,16 +1203,8 @@ fn create_persist_args() -> BTreeMap<String, String> {
     args
 }
 
-fn render_background_with_text(mode_info: &ModeInfo, text: &str) {
-    let background = mode_info.style.colors.text_unselected.background;
-    match background {
-        PaletteColor::Rgb((r, g, b)) => {
-            print!("{}\u{1b}[48;2;{};{};{}m\u{1b}[0K", text, r, g, b);
-        },
-        PaletteColor::EightBit(color) => {
-            print!("{}\u{1b}[48;5;{}m\u{1b}[0K", text, color);
-        },
-    }
+fn render_background_with_text(text: &str) {
+    crate::output::emit(&format!("{}{}", text, crate::painting::fill_line()));
 }
 
 fn prepare_tab_data(
@@ -1184,7 +1239,6 @@ fn prepare_tab_data(
             is_alternate_tab,
             is_hovered,
             is_dragged,
-            client.mode_info.style.colors,
             client.mode_info.capabilities,
             dimmed,
             max_tab_width,
@@ -1419,23 +1473,7 @@ mod tests {
     const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
 
     fn strip_ansi(text: &str) -> String {
-        let mut stripped = String::new();
-        let mut characters = text.chars().peekable();
-        while let Some(character) = characters.next() {
-            if character == '\u{1b}' {
-                if characters.peek() == Some(&'[') {
-                    characters.next();
-                    while let Some(next) = characters.next() {
-                        if next.is_ascii_alphabetic() {
-                            break;
-                        }
-                    }
-                }
-                continue;
-            }
-            stripped.push(character);
-        }
-        stripped
+        crate::painting::visible_text(text)
     }
 
     fn named_client(names: &[&str], active: usize, session_name: Option<&str>) -> ClientState {

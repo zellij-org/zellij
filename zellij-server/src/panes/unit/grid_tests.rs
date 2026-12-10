@@ -3901,6 +3901,7 @@ fn table_ui_component() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "table-ui-component";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -3933,6 +3934,7 @@ fn table_ui_component_with_coordinates() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "table-ui-component-with-coordinates";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -3965,6 +3967,7 @@ fn ribbon_ui_component() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "ribbon-ui-component";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -3997,6 +4000,7 @@ fn ribbon_ui_component_with_coordinates() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "ribbon-ui-component-with-coordinates";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -4029,6 +4033,7 @@ fn nested_list_ui_component() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "nested-list-ui-component";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -4061,6 +4066,7 @@ fn nested_list_ui_component_with_coordinates() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "nested-list-ui-component-with-coordinates";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -4093,6 +4099,7 @@ fn text_ui_component() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "text-ui-component";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -4125,6 +4132,7 @@ fn text_ui_component_with_coordinates() {
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
     );
+    grid.ui_components_enabled = true;
     let fixture_name = "text-ui-component-with-coordinates";
     let content = read_fixture(fixture_name);
     vte_parser.feed(&mut grid, &content);
@@ -6288,6 +6296,62 @@ fn row_without_scroll_has_no_bg_color() {
     );
 }
 
+// XTSAVE (CSI ? Pm s) and XTRESTORE (CSI ? Pm r) save and restore DEC private modes. Zellij
+// doesn't support them, so they must be ignored rather than run as SCOSC and DECSTBM (#6082).
+
+#[test]
+fn xtrestore_does_not_set_scroll_region_or_move_cursor() {
+    let content = b"one\r\ntwo\r\nthree\r\n\x1b[?1000;1006rAFTER";
+    let grid = create_grid_with_size_and_raw(10, 40, content);
+
+    assert_eq!(grid.scroll_region, (0, 9));
+    let vp = viewport_texts(&grid);
+    assert_eq!(vp[0], "one");
+    assert_eq!(vp[3], "AFTER");
+}
+
+#[test]
+fn xtrestore_keeps_pane_scrolling() {
+    let mut content = b"\x1b[?1000;1006r".to_vec();
+    for i in 1..=30 {
+        content.extend_from_slice(format!("line {}\r\n", i).as_bytes());
+    }
+    content.extend_from_slice(b"last");
+    let grid = create_grid_with_size_and_raw(10, 40, &content);
+
+    let vp = viewport_texts(&grid);
+    assert_eq!(vp[0], "line 22");
+    assert_eq!(vp[8], "line 30");
+    assert_eq!(vp[9], "last");
+    assert_eq!(scrollback_texts(&grid).len(), 21);
+}
+
+#[test]
+fn xtrestore_with_one_param_keeps_the_scroll_region() {
+    let grid = create_grid_with_size_and_raw(10, 40, b"\x1b[2;5r\x1b[?1000r");
+
+    assert_eq!(grid.scroll_region, (1, 4));
+}
+
+#[test]
+fn xtsave_does_not_overwrite_the_saved_cursor() {
+    // DECSC at row 3 col 5, XTSAVE somewhere else, then DECRC and a mark
+    let content = b"\x1b[3;5H\x1b7\x1b[10;20H\x1b[?1000s\x1b[1;1H\x1b8X";
+    let grid = create_grid_with_size_and_raw(10, 40, content);
+
+    assert_eq!(viewport_texts(&grid)[2], "    X");
+    assert_eq!((grid.cursor.x, grid.cursor.y), (5, 2));
+}
+
+#[test]
+fn csi_r_with_other_intermediates_is_not_decstbm() {
+    // DECCARA: CSI Pt;Pl;Pb;Pr;Ps $ r
+    let grid = create_grid_with_size_and_raw(10, 40, b"abc\x1b[1;1;5;5;1$r");
+
+    assert_eq!(grid.scroll_region, (0, 9));
+    assert_eq!((grid.cursor.x, grid.cursor.y), (3, 0));
+}
+
 fn new_grid_for_forwarding_test() -> Grid {
     Grid::new(
         10,
@@ -6807,6 +6871,7 @@ fn serialize_text_bytes(text: &str) -> String {
 fn render_ui_component(component_name: &str, serialized_params: &str) -> Grid {
     let mut vte_parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_nested_frames();
+    grid.ui_components_enabled = true;
     let dcs = format!("\u{1b}Pz{};{}\u{1b}\\", component_name, serialized_params);
     vte_parser.feed(&mut grid, dcs.as_bytes());
     grid
@@ -8193,7 +8258,7 @@ fn kitty_reply_icat_detection_sequence() {
     let mut vte_parser = vt_parser::Parser::new();
     let mut interceptor = KittyApcInterceptor::new();
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("icat-detect.bin");
+    let path = dir.path().join("tty-graphics-protocol-icat-detect.bin");
     std::fs::write(&path, [1u8, 2, 3]).unwrap();
     let path_bytes = path.to_str().unwrap().as_bytes();
     feed_kitty_bytes(
@@ -10053,6 +10118,39 @@ fn shrinking_keeps_cursor_on_its_own_line_when_it_sits_past_the_content() {
     assert_eq!(grid.viewport.len(), 2);
 }
 
+#[test]
+fn a_cursor_pulled_back_by_a_resize_returns_to_its_column_when_the_pane_widens_again() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    grid.change_size(6, 31);
+    assert_eq!(cursor_position(&grid), Some((24, 1)));
+}
+
+#[test]
+fn a_cursor_pulled_back_by_a_resize_returns_to_its_column_when_its_line_wraps_again() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    // "kay" wraps onto the next row, and the cursor belongs one blank after it
+    grid.change_size(6, 20);
+    assert_eq!(rendered_row(&grid, 2), "kay");
+    assert_eq!(cursor_position(&grid), Some((4, 2)));
+}
+
+#[test]
+fn a_cursor_the_program_moved_after_a_resize_pulled_it_back_stays_where_the_program_put_it() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    feed(&mut grid, "\x1b[2;5H");
+    grid.change_size(6, 31);
+    assert_eq!(cursor_position(&grid), Some((4, 1)));
+}
+
 fn row_of(text: &str) -> super::super::Row {
     super::super::Row::from_columns(
         text.chars()
@@ -11317,6 +11415,7 @@ fn screen_after(
     simple: bool,
 ) -> String {
     let mut grid = empty_grid(rows, cols, grapheme_mode);
+    grid.ui_components_enabled = true;
     if simple {
         let mut parser = vt_parser::Parser::without_shortcuts();
         for piece in bytes.chunks(chunk.max(1)) {
@@ -11452,4 +11551,205 @@ fn a_url_with_a_suggestion_after_the_cursor_waits_until_the_line_is_final() {
         linked_uris(&grid),
         vec!["http://www.example.org".to_owned()]
     );
+}
+
+fn hostile_output_grid(sixel_image_store: Rc<RefCell<SixelImageStore>>) -> Grid {
+    Grid::new(
+        24,
+        80,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(Some(SizeInPixels {
+            width: 8,
+            height: 21,
+        }))),
+        sixel_image_store,
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        false,
+        true,
+        true,
+        true,
+        false,
+    )
+}
+
+#[test]
+fn ui_components_are_ignored_in_terminal_panes() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = hostile_output_grid(Rc::new(RefCell::new(SixelImageStore::default())));
+    vte_parser.feed(&mut grid, b"\x1bPztable;0;0;65\x1b\\");
+    vte_parser.feed(&mut grid, b"\x1bPzribbon;0/0/70000/;65\x1b\\");
+    vte_parser.feed(
+        &mut grid,
+        b"\x1bPzscroll_indicator;0/0/1/99999999999;bar\x1b\\",
+    );
+    assert!(grid
+        .as_character_lines()
+        .iter()
+        .flatten()
+        .all(|c| c.character == ' '));
+}
+
+#[test]
+fn table_ui_component_with_zero_columns_is_rejected() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = hostile_output_grid(Rc::new(RefCell::new(SixelImageStore::default())));
+    grid.ui_components_enabled = true;
+    vte_parser.feed(&mut grid, b"\x1bPztable;0;0;65\x1b\\");
+}
+
+#[test]
+fn erase_to_line_start_below_alternate_screen_rows_does_not_panic() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = hostile_output_grid(Rc::new(RefCell::new(SixelImageStore::default())));
+    vte_parser.feed(&mut grid, b"\x1b[10;1H\x1b7\x1b[?1049h\x1b8\x1b[1K");
+    vte_parser.feed(&mut grid, b"\x1b[?1049l\x1b[?1049h\x1b[5B\x1b[1K");
+}
+
+#[test]
+fn oversized_sixel_raster_is_dropped() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
+    let mut grid = hostile_output_grid(sixel_image_store.clone());
+    vte_parser.feed(&mut grid, b"\x1bPq\"1;1;1;99999#0~\x1b\\");
+    assert_eq!(sixel_image_store.borrow().image_count(), 0);
+}
+
+#[test]
+fn oversized_sixel_repeats_are_dropped() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
+    let mut grid = hostile_output_grid(sixel_image_store.clone());
+    let mut sequence = b"\x1bPq#0".to_vec();
+    for _ in 0..100 {
+        sequence.extend_from_slice(b"!99999~-");
+    }
+    sequence.extend_from_slice(b"\x1b\\");
+    vte_parser.feed(&mut grid, &sequence);
+    assert_eq!(sixel_image_store.borrow().image_count(), 0);
+}
+
+#[test]
+fn regular_sixel_image_is_still_displayed() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
+    let mut grid = hostile_output_grid(sixel_image_store.clone());
+    vte_parser.feed(&mut grid, &read_fixture("sixel-image-500px.six"));
+    assert_eq!(sixel_image_store.borrow().image_count(), 1);
+}
+
+#[test]
+fn oversized_titles_are_truncated_on_a_character_boundary() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = hostile_output_grid(Rc::new(RefCell::new(SixelImageStore::default())));
+    let mut sequence = b"\x1b]2;a".to_vec();
+    for _ in 0..5000 {
+        sequence.extend_from_slice("é".as_bytes());
+    }
+    sequence.push(0x07);
+    vte_parser.feed(&mut grid, &sequence);
+    let title = grid.title.clone().unwrap();
+    assert!(title.len() <= crate::panes::grid::MAX_TITLE_BYTES);
+    assert!(title.len() > crate::panes::grid::MAX_TITLE_BYTES - 2);
+    assert!(title.starts_with('a'));
+}
+
+#[test]
+fn oversized_xtgettcap_request_is_dropped() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = hostile_output_grid(Rc::new(RefCell::new(SixelImageStore::default())));
+    let mut sequence = b"\x1bP+q".to_vec();
+    sequence.extend(std::iter::repeat(b';').take(10_000));
+    sequence.extend_from_slice(b"\x1b\\");
+    vte_parser.feed(&mut grid, &sequence);
+    assert!(grid.pending_messages_to_pty.is_empty());
+}
+
+#[test]
+pub fn diagnostics_count_history_kept_aside_by_the_alternate_screen() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let debug = false;
+    let arrow_fonts = true;
+    let styled_underlines = true;
+    let osc8_hyperlinks = true;
+    let explicitly_disable_kitty_keyboard_protocol = false;
+    let mut grid = Grid::new(
+        5,
+        20,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+    );
+    // 12 lines plus the cursor's empty line, in a 5-row viewport.
+    for line in 1..=12 {
+        vte_parser.feed(&mut grid, format!("line {line}\r\n").as_bytes());
+    }
+    let primary = grid.diagnostics();
+    assert_eq!((primary.viewport_rows, primary.viewport_cols), (5, 20));
+    assert_eq!(primary.scrollback_lines, 8);
+    assert_eq!(primary.scrollback_limit, 10_000);
+    // Lines 1 to 8 are in scrollback, six cells each ("line N"): trailing
+    // blanks are not stored.
+    assert_eq!(primary.scrollback_cells, 48);
+    assert_eq!(
+        primary.scrollback_bytes_estimate,
+        8 * std::mem::size_of::<super::Row>() as u64 + 48 * 16
+    );
+    assert_eq!(primary.lines_discarded, 0);
+    assert!(!primary.in_alternate_screen);
+
+    vte_parser.feed(&mut grid, b"\x1b[?1049h");
+    let alternate = grid.diagnostics();
+    assert!(alternate.in_alternate_screen);
+    assert_eq!(
+        alternate.scrollback_lines, 8,
+        "history held aside still counts"
+    );
+
+    vte_parser.feed(&mut grid, b"\x1b[?1049l");
+    assert_eq!(grid.diagnostics(), primary);
+}
+
+#[test]
+pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let debug = false;
+    let arrow_fonts = true;
+    let styled_underlines = true;
+    let osc8_hyperlinks = true;
+    let explicitly_disable_kitty_keyboard_protocol = false;
+    let mut grid = Grid::new(
+        5,
+        20,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+    );
+    // The limit is the default 10 000 lines in tests. 10 010 lines plus the
+    // cursor's line, minus the 5-row viewport, is 10 006 lines of history.
+    let output: String = (1..=10_010).map(|line| format!("{line}\r\n")).collect();
+    vte_parser.feed(&mut grid, output.as_bytes());
+    let diagnostics = grid.diagnostics();
+    assert_eq!(diagnostics.scrollback_lines, 10_000);
+    assert_eq!(diagnostics.lines_discarded, 6);
 }

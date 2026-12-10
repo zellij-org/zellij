@@ -1,0 +1,682 @@
+---
+source: default-plugins/bars/src/render_tests/tab_bar.rs
+expression: report.finish()
+---
+== Rgb, dimmed false, scrolled
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                   [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  +2 →    [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffghhhaaaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1  +2 →  +  │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffgefffgh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  +2 →     │
+   │aaaaaaaabccccccccdeffffffghhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+
+== Rgb, dimmed false, scrolled to the bottom
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                             │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== Rgb, dimmed false, hint
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhiiiijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+k: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  +1 → Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffghhhhiiiiiij│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.base bold
+j: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1    Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeeeffffggggggh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base bold
+h: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  Short hint │
+   │aaaaaaaabccccccccdeffffggggggh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base bold
+h: bg=text_unselected.bg
+
+== width 20
+ 0 │ Zellij  Tab #1   │
+   │aaaaaaaabccccccccdee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+
+== Rgb, dimmed false, hint while scrolled
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhiiiijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+k: bg=text_unselected.bg
+
+== Rgb, dimmed false, hint cleared by input
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== Rgb, dimmed false, hint cleared by an empty hint
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== Rgb, dimmed true, scrolled
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                   [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeefffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  +2 →    [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccdeeefffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1  +2 →  +  │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccdbcccde│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  +2 →     │
+   │aaaaaaaabccccccccdbccccccdeeee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+
+== Rgb, dimmed true, scrolled to the bottom
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                             │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+== Rgb, dimmed true, hint
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  +1 → Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccdeeeeeeeeeef│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base italic
+f: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1    Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeeeffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  Short hint │
+   │aaaaaaaabccccccccdeffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== width 20
+ 0 │ Zellij  Tab #1   │
+   │aaaaaaaabccccccccdee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+
+== Rgb, dimmed true, hint while scrolled
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== Rgb, dimmed true, hint cleared by input
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeefffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== Rgb, dimmed true, hint cleared by an empty hint
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeefffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== EightBit, dimmed false, scrolled
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                   [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  +2 →    [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffghhhaaaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1  +2 →  +  │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffgefffgh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  +2 →     │
+   │aaaaaaaabccccccccdeffffffghhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+
+== EightBit, dimmed false, scrolled to the bottom
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                             │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+
+== EightBit, dimmed false, hint
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhiiiijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+k: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  +1 → Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffghhhhiiiiiij│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.base bold
+j: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1    Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeeeffffggggggh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base bold
+h: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  Short hint │
+   │aaaaaaaabccccccccdeffffggggggh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base bold
+h: bg=text_unselected.bg
+
+== width 20
+ 0 │ Zellij  Tab #1   │
+   │aaaaaaaabccccccccdee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+
+== EightBit, dimmed false, hint while scrolled
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhiiiijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+k: bg=text_unselected.bg
+
+== EightBit, dimmed false, hint cleared by input
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== EightBit, dimmed false, hint cleared by an empty hint
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaaai│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: bg=text_unselected.bg
+
+== EightBit, dimmed true, scrolled
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                   [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeefffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  +2 →    [ SCROLL 12/345 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccdeeefffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1  +2 →  +  │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccdbcccde│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  +2 →     │
+   │aaaaaaaabccccccccdbccccccdeeee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+
+== EightBit, dimmed true, scrolled to the bottom
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                             │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+== EightBit, dimmed true, hint
+== width 140
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  +1 → Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccdeeeeeeeeeef│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base italic
+f: bg=text_unselected.bg
+
+== width 45
+ 0 │ Zellij (my-session)  Tab #1    Short hint │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeeeffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== width 30
+ 0 │ Zellij  Tab #1  Short hint │
+   │aaaaaaaabccccccccdeffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== width 20
+ 0 │ Zellij  Tab #1   │
+   │aaaaaaaabccccccccdee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+
+
+== EightBit, dimmed true, hint while scrolled
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                            A much longer hint with more words in it │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeffffffffffffffffffffffffffffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base italic
+g: bg=text_unselected.bg
+
+== EightBit, dimmed true, hint cleared by input
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeefffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== EightBit, dimmed true, hint cleared by an empty hint
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                     [ SCROLL 3/30 ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdbccccccccdbccccccccdbcccdeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeefffffffffffffffg│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+f: fg=text_unselected.base bg=text_unselected.bg italic
+g: bg=text_unselected.bg
+
+== hints are not shown with full pane frames
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg

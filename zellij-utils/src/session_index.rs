@@ -145,12 +145,27 @@ fn folder_prefix_upper_bound(prefix: &str) -> String {
     upper
 }
 
+pub fn index_file_name(sock_dir: &Path, sock_dir_overridden: bool) -> String {
+    if !sock_dir_overridden {
+        return SESSION_INDEX_FILE_NAME.to_owned();
+    }
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(sock_dir.as_os_str().as_encoded_bytes());
+    let hash: String = digest
+        .iter()
+        .take(6)
+        .map(|byte| format!("{:02x}", byte))
+        .collect();
+    format!("session_index-{}.sqlite", hash)
+}
+
 pub fn default_index_path() -> PathBuf {
+    let sock_dir_overridden = crate::envs::get_socket_dir().is_ok();
     ZELLIJ_SESSION_INFO_CACHE_DIR
         .parent()
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| ZELLIJ_SESSION_INFO_CACHE_DIR.clone())
-        .join(SESSION_INDEX_FILE_NAME)
+        .join(index_file_name(&ZELLIJ_SOCK_DIR, sock_dir_overridden))
 }
 
 pub fn hostname() -> Option<String> {
@@ -674,9 +689,8 @@ impl SessionIndex {
         let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut deleted = 0;
         {
-            let mut statement = transaction.prepare_cached(
-                "DELETE FROM sessions WHERE id = ?1 OR (id IS NULL AND name = ?1)",
-            )?;
+            let mut statement = transaction
+                .prepare("DELETE FROM sessions WHERE id = ?1 OR (id IS NULL AND name = ?1)")?;
             for id in ids {
                 deleted += statement.execute(params![id])?;
             }
@@ -714,7 +728,7 @@ impl SessionIndex {
     }
 
     fn query_rows(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<SessionRow>> {
-        let mut statement = self.conn.prepare_cached(sql)?;
+        let mut statement = self.conn.prepare(sql)?;
         let rows = statement
             .query_map(params, Self::row_from_sql)?
             .filter_map(|r| r.ok())
@@ -991,7 +1005,7 @@ fn add_id_column(conn: &Connection) -> Result<()> {
 // was renamed keeps its old name as its id.
 fn id_taken_by_another(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn
-        .prepare_cached("SELECT 1 FROM sessions WHERE id = ?1 AND name <> ?1")?
+        .prepare("SELECT 1 FROM sessions WHERE id = ?1 AND name <> ?1")?
         .exists(params![name])?)
 }
 
@@ -1016,7 +1030,7 @@ fn query_session_name(conn: &Connection, id: &str) -> Result<Option<String>> {
 }
 
 fn query_names_by_id(conn: &Connection) -> Result<HashMap<String, String>> {
-    let mut statement = conn.prepare_cached("SELECT COALESCE(id, name), name FROM sessions")?;
+    let mut statement = conn.prepare("SELECT COALESCE(id, name), name FROM sessions")?;
     let names = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .filter_map(|r| r.ok())
@@ -1171,6 +1185,20 @@ pub fn layout_cwd(raw_layout: &str) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use crate::input::session_suggestions::default_rules;
+
+    #[test]
+    fn an_overridden_socket_folder_gets_its_own_index_file() {
+        let default_dir = Path::new("/run/user/1000/zellij/contract_version_1");
+        let bench_dir = Path::new("/tmp/bench/s-1/contract_version_1");
+        let other_bench_dir = Path::new("/tmp/bench/s-2/contract_version_1");
+        assert_eq!(index_file_name(default_dir, false), SESSION_INDEX_FILE_NAME);
+        assert_eq!(index_file_name(bench_dir, false), SESSION_INDEX_FILE_NAME);
+        let bench = index_file_name(bench_dir, true);
+        assert_ne!(bench, SESSION_INDEX_FILE_NAME);
+        assert!(bench.starts_with("session_index-") && bench.ends_with(".sqlite"));
+        assert_eq!(bench, index_file_name(bench_dir, true));
+        assert_ne!(bench, index_file_name(other_bench_dir, true));
+    }
 
     struct TestIndex {
         index: SessionIndex,

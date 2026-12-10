@@ -1377,6 +1377,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                             payload.startup_card.as_deref(),
                             payload.disconnect_others,
                         ),
+                        remote_url: None,
                     }))
                 },
                 _ => Err("Mismatched payload for SwitchSession"),
@@ -2779,6 +2780,7 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                                     payload.startup_card.as_deref(),
                                     payload.disconnect_others,
                                 ),
+                                remote_url: None,
                             },
                         ))
                     },
@@ -2946,6 +2948,14 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                 },
                 _ => Err("Mismatched payload for DesktopIntegration"),
             },
+            Some(CommandName::RemoteConnections) => match protobuf_plugin_command.payload {
+                Some(Payload::RemoteConnectionsPayload(request)) => {
+                    crate::remote::RemoteCommand::from_json(&request)
+                        .map(PluginCommand::RemoteConnections)
+                        .ok_or("Malformed payload for RemoteConnections")
+                },
+                _ => Err("Mismatched payload for RemoteConnections"),
+            },
             Some(CommandName::RegisterSettingsEntry) => match protobuf_plugin_command.payload {
                 Some(Payload::RegisterSettingsEntryPayload(title)) => {
                     Ok(PluginCommand::RegisterSettingsEntry(title))
@@ -2957,6 +2967,12 @@ impl TryFrom<ProtobufPluginCommand> for PluginCommand {
                     return Err("UnregisterSettingsEntry should not have a payload");
                 }
                 Ok(PluginCommand::UnregisterSettingsEntry)
+            },
+            Some(CommandName::RequestDiagnostics) => match protobuf_plugin_command.payload {
+                Some(Payload::RequestDiagnosticsPayload(request)) => {
+                    Ok(PluginCommand::RequestDiagnostics(request.into()))
+                },
+                _ => Err("Mismatched payload for RequestDiagnostics"),
             },
             Some(CommandName::DeleteThemeFile) => match protobuf_plugin_command.payload {
                 Some(Payload::DeleteThemeFilePayload(name)) => {
@@ -5195,9 +5211,17 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                 name: CommandName::UnregisterSettingsEntry as i32,
                 payload: None,
             }),
+            PluginCommand::RequestDiagnostics(request) => Ok(ProtobufPluginCommand {
+                name: CommandName::RequestDiagnostics as i32,
+                payload: Some(Payload::RequestDiagnosticsPayload(request.into())),
+            }),
             PluginCommand::DesktopIntegration(request) => Ok(ProtobufPluginCommand {
                 name: CommandName::DesktopIntegration as i32,
                 payload: Some(Payload::DesktopIntegrationPayload(request)),
+            }),
+            PluginCommand::RemoteConnections(command) => Ok(ProtobufPluginCommand {
+                name: CommandName::RemoteConnections as i32,
+                payload: Some(Payload::RemoteConnectionsPayload(command.to_json())),
             }),
             PluginCommand::DeleteThemeFile { name } => Ok(ProtobufPluginCommand {
                 name: CommandName::DeleteThemeFile as i32,
@@ -6658,6 +6682,10 @@ mod tests {
         for original in [
             PluginCommand::RegisterSettingsEntry("Status bar".to_owned()),
             PluginCommand::UnregisterSettingsEntry,
+            PluginCommand::RequestDiagnostics(crate::diagnostics::DiagnosticsRequest::default()),
+            PluginCommand::RequestDiagnostics(crate::diagnostics::DiagnosticsRequest::new(&[
+                crate::diagnostics::DiagnosticsSection::Panes,
+            ])),
         ] {
             let protobuf: ProtobufPluginCommand = original.clone().try_into().expect("encode");
             let decoded: PluginCommand = protobuf.try_into().expect("decode");

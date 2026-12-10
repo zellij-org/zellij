@@ -406,7 +406,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "Show long-running commands",
             "List commands as working once they run longer than the done threshold (interactive programs are skipped)",
             Toggle,
-            "true",
+            "false",
             Everyone,
         ),
         SettingKey::AttentionIdleActivitySecs => info(
@@ -1087,9 +1087,23 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::RedactDiagnostics => info(
+            "Redact diagnostics",
+            "Leave text from outside Zellij out of diagnostics (DevTools, dump-diagnostics): plugins' arguments, paths, URLs and error details, which stay in Zellij's log, and pane titles. Plugins' own names remain. Off, every diagnostics reader sees full details. For the whole session: on while any client turns it on",
+            Toggle,
+            "true",
+            Everyone,
+        ),
         SettingKey::ShowReleaseNotes => info(
             "Release notes",
             "Show release notes after an upgrade",
+            Toggle,
+            "true",
+            Everyone,
+        ),
+        SettingKey::ShowSetupScreen => info(
+            "Setup screen",
+            "Offer desktop integration when a session starts",
             Toggle,
             "true",
             Everyone,
@@ -1124,7 +1138,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::WebSharing => info(
             "Web sharing",
-            "Whether new sessions can be shared in a browser",
+            "Whether read-only web logins can watch new sessions (full logins reach every session unless disabled)",
             Choice(&["on", "off", "disabled"]),
             "off",
             Everyone,
@@ -1300,7 +1314,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::TerminalSystemFonts => info(
             "System fonts",
-            "Use fonts installed on this computer as fallbacks",
+            "Use fonts installed on this computer for characters the chosen font lacks",
             Toggle,
             "true",
             OnlyYou,
@@ -1400,6 +1414,20 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "Blur what shows through a see-through window",
             Toggle,
             "false",
+            OnlyYou,
+        ),
+        SettingKey::TerminalTitlebarTheme => info(
+            "Titlebar theme",
+            "Light or dark titlebar, or follow the system",
+            Choice(&["system", "light", "dark"]),
+            "system",
+            OnlyYou,
+        ),
+        SettingKey::TerminalWindowDecorations => info(
+            "Window titlebar",
+            "Show the titlebar and borders of the window (takes effect in new windows)",
+            Toggle,
+            "true",
             OnlyYou,
         ),
         SettingKey::TerminalPadding => info(
@@ -1876,7 +1904,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
     use Category as C;
     use SettingKey::*;
     match key {
-        ShowStartupTips | ShowReleaseNotes => (C::General, "Startup"),
+        ShowStartupTips | ShowReleaseNotes | ShowSetupScreen => (C::General, "Startup"),
         OnQuit | OnForceClose => (C::General, "Quitting"),
         DefaultShell | DefaultCwd | DefaultLayout => (C::General, "Starting points"),
         NestedSessionHandling => (C::General, "Nested sessions"),
@@ -1972,7 +2000,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         | TerminalInitialRows
         | TerminalOpacity
         | TerminalOpacityMode
-        | TerminalBlur => (C::ZellijTerminal, "Window"),
+        | TerminalBlur
+        | TerminalWindowDecorations
+        | TerminalTitlebarTheme => (C::ZellijTerminal, "Window"),
         TerminalPadding
         | TerminalPaddingTop
         | TerminalPaddingRight
@@ -2043,9 +2073,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         Themes => (C::Themes, ""),
         LayoutDir | ThemeDir | KeybindsDir => (C::Advanced, "Folders"),
         SupportKittyGraphicsProtocol => (C::Advanced, "Terminal support"),
-        DangerouslyEnablePasteBufferRead | DangerouslyAllowWebServingWithoutACertificate => {
-            (C::Advanced, "Security")
-        },
+        DangerouslyEnablePasteBufferRead
+        | DangerouslyAllowWebServingWithoutACertificate
+        | RedactDiagnostics => (C::Advanced, "Security"),
     }
 }
 

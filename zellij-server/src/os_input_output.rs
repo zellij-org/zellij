@@ -229,7 +229,7 @@ fn build_command(
 // this client and we'll stop sending messages to it.
 // If the client ever becomes responsive again, we'll send one final "Buffer full" message so it
 // knows what happened.
-const CLIENT_BUFFER_LIMIT: usize = 5000;
+pub const CLIENT_BUFFER_LIMIT: usize = 5000;
 
 #[derive(Clone)]
 struct ClientBuffer {
@@ -257,6 +257,11 @@ fn client_buffer(limit: usize) -> (ClientBuffer, ClientBufferReceiver) {
 }
 
 impl ClientBuffer {
+    /// Messages waiting to be written to the client.
+    fn backlog(&self) -> usize {
+        self.queued.load(Ordering::Acquire)
+    }
+
     fn try_send(&self, msg: ServerToClientMsg) -> Result<(), TrySendError<ServerToClientMsg>> {
         if self.queued.fetch_add(1, Ordering::AcqRel) >= self.limit {
             self.queued.fetch_sub(1, Ordering::AcqRel);
@@ -410,6 +415,11 @@ pub trait ServerOsApi: Send + Sync {
         reply_stream: LocalSocketStream,
     ) -> Result<()>;
     fn remove_client(&mut self, client_id: ClientId) -> Result<()>;
+    /// Messages waiting to be written to each registered client, against
+    /// `CLIENT_BUFFER_LIMIT`. Test fakes don't buffer client output.
+    fn client_output_backlogs(&self) -> HashMap<ClientId, usize> {
+        HashMap::new()
+    }
     fn load_palette(&self) -> Palette;
     /// Returns the current working directory for a given pid
     fn get_cwd(&self, pid: u32) -> Option<PathBuf>;
@@ -568,6 +578,16 @@ impl ServerOsApi for ServerOsInputOutput {
         Ok(())
     }
 
+    fn client_output_backlogs(&self) -> HashMap<ClientId, usize> {
+        let Ok(client_senders) = self.client_senders.lock() else {
+            return HashMap::new();
+        };
+        client_senders
+            .iter()
+            .map(|(client_id, sender)| (*client_id, sender.client_buffer_sender.backlog()))
+            .collect()
+    }
+
     fn load_palette(&self) -> Palette {
         default_palette()
     }
@@ -705,12 +725,13 @@ impl ServerOsApi for ServerOsInputOutput {
         post_hook: &Option<String>,
     ) -> HashMap<u32, Vec<String>> {
         // Use ppid-based discovery on Windows, because it has no controlling-terminal
-        // foreground group.
-        let ppids_to_cmds = self.get_all_cmds_by_ppid(post_hook);
+        // foreground group. The hook runs afterwards, so only for the panes' commands
+        // rather than for every process on the system.
+        let ppids_to_cmds = self.get_all_cmds_by_ppid(&None);
         let mut cmds = HashMap::new();
         for &(terminal_id, shell_pid) in panes {
             if let Some(cmd) = ppids_to_cmds.get(&shell_pid.to_string()) {
-                cmds.insert(terminal_id, cmd.clone());
+                cmds.insert(terminal_id, apply_post_command_hook(cmd.clone(), post_hook));
             }
         }
         cmds
@@ -847,9 +868,13 @@ fn run_command_hook(
     original_command: &str,
     hook_script: &str,
 ) -> Result<String, Box<dyn std::error::Error>> {
+    use std::os::windows::process::CommandExt;
+    // Passed as a raw argument because .arg() escapes quotes as \", which cmd
+    // doesn't understand. /D /S and the outer quotes work as in
+    // BackgroundCommand::shell.
     let output = Command::new("cmd")
-        .arg("/C")
-        .arg(hook_script)
+        .args(["/D", "/S", "/C"])
+        .raw_arg(format!("\"{}\"", hook_script))
         .env("RESURRECT_COMMAND", original_command)
         .output()?;
     if !output.status.success() {

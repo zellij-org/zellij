@@ -4,12 +4,12 @@ use std::time::Instant;
 
 use anyhow::Result;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
-use zellij_utils::app_control::OpenWindowRequest;
+use zellij_utils::app_control::{AppRequest, OpenWindowRequest};
 use zellij_utils::input::actions::Action;
 
 use super::conductor::{Conductor, Effect, Facts, Input};
 use super::{App, Session, TerminalWindow, Wake};
-use crate::app::desktop::tray::Anchor;
+use crate::app::desktop::tray::{Anchor, MenuAction, TrayEvent};
 use crate::app::{AppEvent, Background, Intent};
 use crate::config::options::Options;
 use crate::config::window_state::Startup;
@@ -40,12 +40,15 @@ pub(crate) type Connector =
 pub(crate) type PanelConnector =
     Arc<dyn Fn(Geometry, &'static str) -> Result<Connection> + Send + Sync>;
 
+pub(crate) type PlainRequest = Arc<dyn Fn() -> OpenWindowRequest + Send + Sync>;
+
 pub(crate) trait WindowMaker {
     fn prepare(&self, request: &OpenWindowRequest) -> Result<PreparedWindow>;
     fn connector(&self) -> Connector;
     fn make(&self, connection: Connection, prepared: PreparedWindow) -> TerminalWindow;
     fn panel(&self, area: (f64, f64)) -> Result<PreparedWindow>;
     fn panel_connector(&self) -> PanelConnector;
+    fn plain_request(&self) -> PlainRequest;
 }
 
 pub(crate) struct Hosting {
@@ -65,10 +68,19 @@ struct PanelWindow {
     on_edge: bool,
 }
 
+/// Where the panel was and how big it was when it last closed, so it opens there again.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct PanelFrame {
+    cols: usize,
+    rows: usize,
+    position: Option<(f64, f64)>,
+}
+
 struct Pending {
     prepared: PreparedWindow,
     anchor: Option<Anchor>,
     token: Option<String>,
+    position: Option<(f64, f64)>,
 }
 
 struct World<'a> {
@@ -80,7 +92,7 @@ impl Facts for World<'_> {
     fn session_of(&self, key: u64) -> Option<String> {
         self.windows
             .get(&key)
-            .and_then(|app| app.session_name().map(str::to_owned))
+            .and_then(|app| app.local_session_name().map(str::to_owned))
     }
     fn has_session(&self, name: &str) -> bool {
         self.background
@@ -104,6 +116,7 @@ pub(crate) struct Desktop {
     pending: HashMap<u64, Pending>,
     arrived: HashMap<u64, Connection>,
     panel: Option<PanelWindow>,
+    panel_frame: Option<PanelFrame>,
     activation: super::Activation,
 }
 
@@ -120,6 +133,7 @@ impl Desktop {
             pending: HashMap::new(),
             arrived: HashMap::new(),
             panel: None,
+            panel_frame: None,
             activation: super::Activation::new(),
         }
     }
@@ -213,7 +227,7 @@ impl Desktop {
             Effect::Discard { ticket } => self.discard(ticket),
             Effect::ClosePanel => self.close_panel(),
             Effect::ReleasePanel => {
-                if let Some(mut panel) = self.panel.take() {
+                if let Some(mut panel) = self.take_panel() {
                     if let Some(mut session) = panel.app.take_session() {
                         session.collect();
                     }
@@ -324,6 +338,12 @@ impl Desktop {
                 self.discard(ticket);
                 return;
             },
+            AppEvent::Tray(TrayEvent::Menu(MenuAction::Reopen)) => {
+                if self.reopen() {
+                    return;
+                }
+                AppEvent::Tray(TrayEvent::Menu(MenuAction::Reopen))
+            },
             other => other,
         };
         let Some(hosting) = self.hosting() else {
@@ -350,6 +370,21 @@ impl Desktop {
         }
     }
 
+    fn reopen(&mut self) -> bool {
+        let proxy = self.proxy.clone();
+        let Some(hosting) = self.hosting() else {
+            return false;
+        };
+        let plain_request = hosting.maker.plain_request();
+        std::thread::Builder::new()
+            .name("app_reopen".to_owned())
+            .spawn(move || {
+                let request = AppRequest::OpenWindow(plain_request());
+                let _ = proxy.send_event(Wake::App(AppEvent::Request(request)));
+            })
+            .is_ok()
+    }
+
     fn describe(&self) -> zellij_utils::app_control::AppState {
         let (live_sessions, tray_icon) = match &self.mode {
             DesktopMode::Background(hosting) => (
@@ -363,7 +398,7 @@ impl Desktop {
                 .windows
                 .values()
                 .map(|app| zellij_utils::app_control::WindowState {
-                    session: app.session_name().map(str::to_owned),
+                    session: app.local_session_name().map(str::to_owned),
                 })
                 .collect(),
             panel: self.conductor.panel_state(),
@@ -373,7 +408,8 @@ impl Desktop {
                 .conductor
                 .most_recent_window()
                 .and_then(|key| self.windows.get(&key))
-                .and_then(|app| app.session_name().map(str::to_owned)),
+                .and_then(|app| app.local_session_name().map(str::to_owned)),
+            version: Some(zellij_utils::consts::VERSION.to_owned()),
         }
     }
 
@@ -385,6 +421,9 @@ impl Desktop {
             Some(hosting) => {
                 hosting.background.start_on_main_thread();
                 let first = hosting.first.take();
+                // An opened file's window replaces the default one.
+                #[cfg(target_os = "macos")]
+                let first = first.filter(|_| !crate::app::desktop::macos_open::opened_any());
                 first.map(|intent| hosting.background.adjust_intent(intent))
             },
             None => None,

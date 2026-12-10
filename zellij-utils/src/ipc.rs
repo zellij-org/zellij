@@ -210,12 +210,6 @@ pub enum ClientToServerMsg {
     ClientExited,
     KillSession,
     ConnStatus,
-    WebServerStarted {
-        base_url: String,
-    },
-    FailedToStartWebServer {
-        error: String,
-    },
     SubscribeToPaneRenders {
         pane_ids: Vec<PaneId>,
         scrollback: Option<usize>,
@@ -256,6 +250,9 @@ pub enum ClientToServerMsg {
     RequestSessionAttention {
         include_command_text: bool,
     },
+    SetWebSharing {
+        share: bool,
+    },
     PeerAttentionChanged {
         session_name: String,
         attention: Option<crate::attention::SessionAttention>,
@@ -286,6 +283,9 @@ pub enum ClientToServerMsg {
     },
     AdoptSessionHistory {
         history: crate::session_history::SessionHistory,
+    },
+    SubscribeToEvents {
+        filter: crate::session_events::CliEventFilter,
     },
 }
 
@@ -327,7 +327,6 @@ pub enum ServerToClientMsg {
     PasteFromClipboard {
         pane_id: Option<PaneId>,
     },
-    StartWebServer,
     RenamedSession {
         name: String,
     },
@@ -369,6 +368,9 @@ pub enum ServerToClientMsg {
     },
     PaneMirror {
         payload: Vec<u8>,
+    },
+    SessionEvent {
+        json: String,
     },
 }
 
@@ -672,18 +674,14 @@ pub async fn async_send_kill_and_await(path: &std::path::Path) -> io::Result<()>
 pub async fn async_send_kill_and_await(path: &std::path::Path) -> io::Result<()> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        use crate::consts::{ipc_connect, ipc_connect_reply};
-        let stream = ipc_connect(&path)?;
-        let reply = ipc_connect_reply(&path);
+        let (stream, reply_stream) = crate::pipe_pairs::connect_pair(&path)?;
         let mut sender = IpcSenderWithContext::<ClientToServerMsg>::new(stream);
         sender
             .send_client_msg(ClientToServerMsg::KillSession)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
-        if let Ok(reply_stream) = reply {
-            let mut receiver: IpcReceiverWithContext<ServerToClientMsg> =
-                IpcReceiverWithContext::new(reply_stream);
-            let _ = receiver.recv_server_msg();
-        }
+        let mut receiver: IpcReceiverWithContext<ServerToClientMsg> =
+            IpcReceiverWithContext::new(reply_stream);
+        let _ = receiver.recv_server_msg();
         Ok::<(), io::Error>(())
     })
     .await

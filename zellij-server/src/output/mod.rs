@@ -247,12 +247,19 @@ fn write_private_media(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The shared-memory folder, on systems that have one. On Windows "/dev/shm" would name a folder
+/// on the current drive.
+fn shm_dir() -> Option<&'static Path> {
+    let shm = Path::new(SHM_DIR);
+    (cfg!(unix) && shm.is_dir()).then_some(shm)
+}
+
 fn write_shared_media(rgba: &[u8], host_state: &mut HostKittyState) -> Option<PathBuf> {
     let serial = NEXT_MEDIA_FILE.fetch_add(1, Ordering::Relaxed);
     let file_name = format!("{}-{}-{}", KITTY_MEDIA_PREFIX, std::process::id(), serial);
-    let directory = match Path::new(SHM_DIR).is_dir() {
-        true => PathBuf::from(SHM_DIR),
-        false => std::env::temp_dir(),
+    let directory = match shm_dir() {
+        Some(shm) => shm.to_path_buf(),
+        None => std::env::temp_dir(),
     };
     let path = directory.join(file_name);
     if let Err(e) = write_private_media(&path, rgba) {
@@ -1244,8 +1251,7 @@ fn emit_kitty_transmit(
 fn kitty_media_target() -> (u8, String, PathBuf) {
     let serial = NEXT_MEDIA_FILE.fetch_add(1, Ordering::Relaxed);
     let file_name = format!("{}-{}-{}", KITTY_MEDIA_PREFIX, std::process::id(), serial);
-    let shm = Path::new(SHM_DIR);
-    if shm.is_dir() {
+    if let Some(shm) = shm_dir() {
         let path = shm.join(&file_name);
         return (b's', format!("/{}", file_name), path);
     }
@@ -1540,6 +1546,8 @@ pub struct StructuredClientState {
     pub last_cursor: CursorState,
     pub in_flight: Option<u64>,
     pub in_flight_since: Option<Instant>,
+    /// How long the client took to acknowledge its last frame.
+    pub last_ack_rtt: Option<Duration>,
     pub overlay: PendingOverlay,
     pub last_geometry: Option<GeometryRecord>,
     pub links: LinkTable,
@@ -1738,6 +1746,7 @@ impl Default for StructuredClientState {
             last_cursor: CursorState::default(),
             in_flight: None,
             in_flight_since: None,
+            last_ack_rtt: None,
             overlay: PendingOverlay::new(0, 0),
             last_geometry: None,
             links: LinkTable::default(),
@@ -1973,6 +1982,7 @@ pub struct Output {
     styled_underlines: bool,
     osc8_hyperlinks: bool,
     pane_render_report: PaneRenderReport,
+    pub(crate) synchronized_render_deadline: Option<std::time::Instant>,
     pub collect_ansi_pane_contents: bool,
     cursor_coordinates: Option<(usize, usize)>,
     client_cursor: HashMap<ClientId, CursorState>,

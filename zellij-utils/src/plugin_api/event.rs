@@ -726,6 +726,14 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the DesktopIntegration Event"),
             },
+            Some(ProtobufEventType::RemoteConnectionsUpdate) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::RemoteConnectionsUpdatePayload(payload)) => {
+                    crate::remote::RemoteConnections::from_json(&payload)
+                        .map(Event::RemoteConnectionsUpdate)
+                        .ok_or("Malformed payload for the RemoteConnectionsUpdate Event")
+                },
+                _ => Err("Malformed payload for the RemoteConnectionsUpdate Event"),
+            },
             Some(ProtobufEventType::PluginSettingsEntries) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::PluginSettingsEntriesPayload(payload)) => {
                     Ok(Event::PluginSettingsEntries(
@@ -740,6 +748,18 @@ impl TryFrom<ProtobufEvent> for Event {
                     ))
                 },
                 _ => Err("Malformed payload for the PluginSettingsEntries Event"),
+            },
+            Some(ProtobufEventType::Diagnostics) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::DiagnosticsPayload(report)) => {
+                    Ok(Event::Diagnostics(report.try_into()?))
+                },
+                _ => Err("Malformed payload for the Diagnostics Event"),
+            },
+            Some(ProtobufEventType::PluginApiTrace) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::PluginApiTracePayload(batch)) => {
+                    Ok(Event::PluginApiTrace(batch.into()))
+                },
+                _ => Err("Malformed payload for the PluginApiTrace Event"),
             },
             Some(ProtobufEventType::LiveViewStateChanged) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::LiveViewStateChangedPayload(payload)) => {
@@ -1567,6 +1587,12 @@ impl TryFrom<Event> for ProtobufEvent {
                 name: ProtobufEventType::DesktopIntegration as i32,
                 payload: Some(event::Payload::DesktopIntegrationPayload(payload)),
             }),
+            Event::RemoteConnectionsUpdate(connections) => Ok(ProtobufEvent {
+                name: ProtobufEventType::RemoteConnectionsUpdate as i32,
+                payload: Some(event::Payload::RemoteConnectionsUpdatePayload(
+                    connections.to_json(),
+                )),
+            }),
             Event::PluginSettingsEntries(entries) => Ok(ProtobufEvent {
                 name: ProtobufEventType::PluginSettingsEntries as i32,
                 payload: Some(event::Payload::PluginSettingsEntriesPayload(
@@ -1580,6 +1606,14 @@ impl TryFrom<Event> for ProtobufEvent {
                             .collect(),
                     },
                 )),
+            }),
+            Event::Diagnostics(report) => Ok(ProtobufEvent {
+                name: ProtobufEventType::Diagnostics as i32,
+                payload: Some(event::Payload::DiagnosticsPayload(report.into())),
+            }),
+            Event::PluginApiTrace(batch) => Ok(ProtobufEvent {
+                name: ProtobufEventType::PluginApiTrace as i32,
+                payload: Some(event::Payload::PluginApiTracePayload(batch.into())),
             }),
             Event::LiveViewStateChanged {
                 target,
@@ -1965,6 +1999,7 @@ impl TryFrom<SessionInfo> for ProtobufSessionManifest {
                 .map(|p| ProtobufPluginInfo::from(p))
                 .collect(),
             web_clients_allowed: session_info.web_clients_allowed,
+            web_sharing_disabled: session_info.web_sharing_disabled,
             web_client_count: session_info.web_client_count as u32,
             tab_history: session_info
                 .tab_history
@@ -2090,6 +2125,7 @@ impl TryFrom<ProtobufSessionManifest> for SessionInfo {
             pane_history,
             creation_time: Duration::from_secs(protobuf_session_manifest.creation_time),
             attention_muted: protobuf_session_manifest.attention_muted,
+            web_sharing_disabled: protobuf_session_manifest.web_sharing_disabled,
         })
     }
 }
@@ -2958,7 +2994,10 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::GlobalAttentionUpdate => EventType::GlobalAttentionUpdate,
             ProtobufEventType::SessionHistoryUpdate => EventType::SessionHistoryUpdate,
             ProtobufEventType::DesktopIntegration => EventType::DesktopIntegration,
+            ProtobufEventType::RemoteConnectionsUpdate => EventType::RemoteConnectionsUpdate,
             ProtobufEventType::PluginSettingsEntries => EventType::PluginSettingsEntries,
+            ProtobufEventType::Diagnostics => EventType::Diagnostics,
+            ProtobufEventType::PluginApiTrace => EventType::PluginApiTrace,
             ProtobufEventType::LiveViewStateChanged => EventType::LiveViewStateChanged,
             ProtobufEventType::CommandChanged => EventType::CommandChanged,
             ProtobufEventType::AvailableLayoutInfo => EventType::AvailableLayoutInfo,
@@ -3038,7 +3077,10 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::GlobalAttentionUpdate => ProtobufEventType::GlobalAttentionUpdate,
             EventType::SessionHistoryUpdate => ProtobufEventType::SessionHistoryUpdate,
             EventType::DesktopIntegration => ProtobufEventType::DesktopIntegration,
+            EventType::RemoteConnectionsUpdate => ProtobufEventType::RemoteConnectionsUpdate,
             EventType::PluginSettingsEntries => ProtobufEventType::PluginSettingsEntries,
+            EventType::Diagnostics => ProtobufEventType::Diagnostics,
+            EventType::PluginApiTrace => ProtobufEventType::PluginApiTrace,
             EventType::LiveViewStateChanged => ProtobufEventType::LiveViewStateChanged,
             EventType::CommandChanged => ProtobufEventType::CommandChanged,
             EventType::AvailableLayoutInfo => ProtobufEventType::AvailableLayoutInfo,
@@ -3835,6 +3877,7 @@ fn serialize_session_update_event_with_non_default_values() {
         tab_history,
         pane_history: Default::default(),
         creation_time: Duration::from_secs(100),
+        web_sharing_disabled: false,
         attention_muted: Default::default(),
     };
     let session_info_2 = SessionInfo {
@@ -3870,6 +3913,7 @@ fn serialize_session_update_event_with_non_default_values() {
         tab_history: Default::default(),
         pane_history: Default::default(),
         creation_time: Duration::from_secs(200),
+        web_sharing_disabled: false,
         attention_muted: Default::default(),
     };
     let session_infos = vec![session_info_1, session_info_2];
@@ -5380,6 +5424,7 @@ fn mirror_closed_reason_to_protobuf(reason: MirrorClosedReason) -> ProtobufMirro
         MirrorClosedReason::ConnectionLost => ProtobufMirrorClosedReason::MirrorConnectionLost,
         MirrorClosedReason::ProtocolError => ProtobufMirrorClosedReason::MirrorProtocolError,
         MirrorClosedReason::ContainsViewer => ProtobufMirrorClosedReason::MirrorContainsViewer,
+        MirrorClosedReason::NotShared => ProtobufMirrorClosedReason::MirrorNotShared,
     }
 }
 
@@ -5404,6 +5449,7 @@ fn mirror_closed_reason_from_protobuf(value: Option<i32>) -> MirrorClosedReason 
         Some(ProtobufMirrorClosedReason::MirrorContainsViewer) => {
             MirrorClosedReason::ContainsViewer
         },
+        Some(ProtobufMirrorClosedReason::MirrorNotShared) => MirrorClosedReason::NotShared,
         Some(ProtobufMirrorClosedReason::MirrorRejected) | None => MirrorClosedReason::Rejected,
     }
 }
@@ -5591,6 +5637,48 @@ mod plugin_settings_entries_tests {
         assert_eq!(
             EventType::try_from(protobuf).unwrap(),
             EventType::PluginSettingsEntries
+        );
+    }
+}
+
+#[cfg(test)]
+mod diagnostics_event_tests {
+    use super::*;
+    use crate::diagnostics::{
+        DiagnosticsReport, DiagnosticsSection, GridDiagnostics, PaneDiagnostics,
+    };
+    use prost::Message;
+
+    #[test]
+    fn diagnostics_round_trip() {
+        let event = Event::Diagnostics(DiagnosticsReport {
+            sections: vec![DiagnosticsSection::Panes],
+            unsupported_sections: vec![],
+            memory: None,
+            panes: vec![PaneDiagnostics {
+                pane_id: PaneId::Terminal(1),
+                tab_position: 0,
+                grid_count: 1,
+                grid: Some(GridDiagnostics {
+                    viewport_rows: 24,
+                    viewport_cols: 80,
+                    scrollback_lines: 120,
+                    scrollback_limit: 10_000,
+                    scrollback_cells: 3_000,
+                    scrollback_bytes_estimate: 53_760,
+                    lines_discarded: 0,
+                    in_alternate_screen: false,
+                }),
+            }],
+            ..Default::default()
+        });
+        let protobuf = ProtobufEvent::try_from(event.clone()).unwrap();
+        let decoded: ProtobufEvent = Message::decode(protobuf.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(Event::try_from(decoded).unwrap(), event);
+        let protobuf: ProtobufEventType = EventType::Diagnostics.try_into().unwrap();
+        assert_eq!(
+            EventType::try_from(protobuf).unwrap(),
+            EventType::Diagnostics
         );
     }
 }

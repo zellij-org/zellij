@@ -1,9 +1,16 @@
+use std::collections::BTreeMap;
 use std::ops::Bound;
 use std::ops::RangeBounds;
-use zellij_utils::data::StyledText;
+use zellij_utils::data::{StyledText, TextAttribute};
 
 pub const CUSTOM_COLOR_LEVEL: usize = 9;
 pub const CUSTOM_COLOR_MARK: usize = 1 << 30;
+
+// A link travels as its own index level (from CUSTOM_COLOR_LEVEL up), whose
+// first entry is this mark followed by the URL in hex. Older versions of
+// Zellij skip entries that aren't numbers, so they show the text unlinked.
+const LINK_MARK: char = 'l';
+const ATTRIBUTE_MARK: char = 's';
 
 #[derive(Debug, Default, Clone)]
 pub struct Text {
@@ -12,6 +19,13 @@ pub struct Text {
     opaque: bool,
     disabled: bool,
     indices: Vec<Vec<usize>>,
+    links: BTreeMap<usize, String>, // index level -> URL
+    attributes: BTreeMap<usize, TextAttribute>,
+    hovered: bool,
+    alternate: bool,
+    overflow: bool,
+    unpadded: bool,
+    open_start: bool,
 }
 
 impl From<StyledText> for Text {
@@ -65,6 +79,26 @@ impl Text {
     }
     pub fn disabled(mut self) -> Self {
         self.disabled = true;
+        self
+    }
+    pub fn hovered(mut self) -> Self {
+        self.hovered = true;
+        self
+    }
+    pub fn alternate(mut self) -> Self {
+        self.alternate = true;
+        self
+    }
+    pub fn overflow(mut self) -> Self {
+        self.overflow = true;
+        self
+    }
+    pub fn unpadded(mut self) -> Self {
+        self.unpadded = true;
+        self
+    }
+    pub fn open_start(mut self) -> Self {
+        self.open_start = true;
         self
     }
     pub fn dim_indices(mut self, mut indices: Vec<usize>) -> Self {
@@ -140,6 +174,10 @@ impl Text {
     pub fn italic_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
         const ITALIC_LEVEL: usize = 8;
         self.color_range(ITALIC_LEVEL, indices)
+    }
+    pub fn italic_indices(self, indices: Vec<usize>) -> Self {
+        const ITALIC_LEVEL: usize = 8;
+        self.color_indices(ITALIC_LEVEL, indices)
     }
     pub fn italic_all(self) -> Self {
         const ITALIC_LEVEL: usize = 8;
@@ -346,6 +384,272 @@ impl Text {
         }
     }
 
+    /// Make the characters at these positions a link to `url`. The terminal
+    /// showing Zellij opens it, usually with Ctrl+click or Shift+click.
+    /// Linking doesn't change how the text looks; style it as usual.
+    pub fn link_indices<U: Into<String>>(mut self, url: U, indices: Vec<usize>) -> Self {
+        let level = self.link_level(url.into());
+        self.color_indices(level, indices)
+    }
+
+    /// Make a range of characters a link to `url`. See [`Text::link_indices`].
+    pub fn link_range<U: Into<String>, R: RangeBounds<usize>>(
+        mut self,
+        url: U,
+        indices: R,
+    ) -> Self {
+        let level = self.link_level(url.into());
+        self.color_range(level, indices)
+    }
+
+    /// Make every occurrence of `substr` a link to `url`. See [`Text::link_indices`].
+    pub fn link_substring<U: Into<String>, S: AsRef<str>>(mut self, url: U, substr: S) -> Self {
+        let level = self.link_level(url.into());
+        self.color_substring(level, substr)
+    }
+
+    /// Make the whole text a link to `url`. See [`Text::link_indices`].
+    pub fn link_all<U: Into<String>>(self, url: U) -> Self {
+        self.link_range(url, ..)
+    }
+
+    pub fn dim_keep_color_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::DimKeepColor, indices)
+    }
+    pub fn dim_keep_color_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::DimKeepColor, indices)
+    }
+    pub fn dim_keep_color_all(self) -> Self {
+        self.dim_keep_color_range(..)
+    }
+    pub fn default_color_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::DefaultColor, indices)
+    }
+    pub fn default_color_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::DefaultColor, indices)
+    }
+    pub fn default_color_all(self) -> Self {
+        self.default_color_range(..)
+    }
+    pub fn separator_color_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::SeparatorColor, indices)
+    }
+    pub fn separator_color_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::SeparatorColor, indices)
+    }
+    pub fn separator_color_all(self) -> Self {
+        self.separator_color_range(..)
+    }
+    pub fn select_indices(self, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::Select, indices)
+    }
+    pub fn select_range<R: RangeBounds<usize>>(self, indices: R) -> Self {
+        self.attribute_range(TextAttribute::Select, indices)
+    }
+    pub fn player_color_indices(self, player: usize, indices: Vec<usize>) -> Self {
+        self.attribute_indices(TextAttribute::Player(player), indices)
+    }
+    pub fn player_color_range<R: RangeBounds<usize>>(self, player: usize, indices: R) -> Self {
+        self.attribute_range(TextAttribute::Player(player), indices)
+    }
+    pub fn player_color_all(self, player: usize) -> Self {
+        self.player_color_range(player, ..)
+    }
+
+    pub fn dim_keep_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.dim_keep_color_range(start..end);
+        }
+        self
+    }
+    pub fn dim_keep_color_nth_substring<S: AsRef<str>>(
+        self,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.dim_keep_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn dim_keep_color_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.dim_keep_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn default_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.default_color_range(start..end);
+        }
+        self
+    }
+    pub fn default_color_nth_substring<S: AsRef<str>>(
+        self,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.default_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn default_color_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.default_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn separator_color_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.separator_color_range(start..end);
+        }
+        self
+    }
+    pub fn separator_color_nth_substring<S: AsRef<str>>(
+        self,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.separator_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn separator_color_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.separator_color_range(start..end),
+            None => self,
+        }
+    }
+    pub fn select_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.select_range(start..end);
+        }
+        self
+    }
+    pub fn select_nth_substring<S: AsRef<str>>(self, substr: S, occurrence_index: usize) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.select_range(start..end),
+            None => self,
+        }
+    }
+    pub fn select_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.select_range(start..end),
+            None => self,
+        }
+    }
+    pub fn player_color_substring<S: AsRef<str>>(mut self, player: usize, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.player_color_range(player, start..end);
+        }
+        self
+    }
+    pub fn player_color_nth_substring<S: AsRef<str>>(
+        self,
+        player: usize,
+        substr: S,
+        occurrence_index: usize,
+    ) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.player_color_range(player, start..end),
+            None => self,
+        }
+    }
+    pub fn player_color_last_substring<S: AsRef<str>>(self, player: usize, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.player_color_range(player, start..end),
+            None => self,
+        }
+    }
+    pub fn italic_substring<S: AsRef<str>>(mut self, substr: S) -> Self {
+        for (start, end) in self.substring_char_ranges(substr.as_ref()) {
+            self = self.italic_range(start..end);
+        }
+        self
+    }
+    pub fn italic_nth_substring<S: AsRef<str>>(self, substr: S, occurrence_index: usize) -> Self {
+        match self
+            .substring_char_ranges(substr.as_ref())
+            .get(occurrence_index)
+            .copied()
+        {
+            Some((start, end)) => self.italic_range(start..end),
+            None => self,
+        }
+    }
+    pub fn italic_last_substring<S: AsRef<str>>(self, substr: S) -> Self {
+        match self.last_substring_char_range(substr.as_ref()) {
+            Some((start, end)) => self.italic_range(start..end),
+            None => self,
+        }
+    }
+
+    fn attribute_indices(mut self, attribute: TextAttribute, indices: Vec<usize>) -> Self {
+        let level = self.attribute_level(attribute);
+        self.color_indices(level, indices)
+    }
+
+    fn attribute_range<R: RangeBounds<usize>>(
+        mut self,
+        attribute: TextAttribute,
+        indices: R,
+    ) -> Self {
+        let level = self.attribute_level(attribute);
+        self.color_range(level, indices)
+    }
+
+    fn attribute_level(&mut self, attribute: TextAttribute) -> usize {
+        if let Some(level) = self
+            .attributes
+            .iter()
+            .find(|(_, existing)| **existing == attribute)
+            .map(|(level, _)| *level)
+        {
+            return level;
+        }
+        let level = self.indices.len().max(CUSTOM_COLOR_LEVEL);
+        self.pad_indices(level);
+        self.attributes.insert(level, attribute);
+        level
+    }
+
+    fn link_level(&mut self, url: String) -> usize {
+        if let Some(level) = self
+            .links
+            .iter()
+            .find(|(_, existing)| **existing == url)
+            .map(|(level, _)| *level)
+        {
+            return level;
+        }
+        let level = self.indices.len().max(CUSTOM_COLOR_LEVEL);
+        self.pad_indices(level);
+        self.links.insert(level, url);
+        level
+    }
+
     fn substring_char_ranges(&self, substr: &str) -> Vec<(usize, usize)> {
         let mut ranges = vec![];
         if substr.is_empty() {
@@ -505,6 +809,13 @@ impl Text {
                     opaque: self.opaque,
                     disabled: self.disabled,
                     indices,
+                    links: self.links.clone(),
+                    attributes: self.attributes.clone(),
+                    hovered: self.hovered,
+                    alternate: self.alternate,
+                    overflow: self.overflow,
+                    unpadded: self.unpadded,
+                    open_start: self.open_start,
                 }
             })
             .collect()
@@ -526,15 +837,23 @@ impl Text {
             .collect::<Vec<_>>()
             .join(",");
         let mut indices = String::new();
-        for index_variants in &self.indices {
-            indices.push_str(&format!(
-                "{}$",
-                index_variants
-                    .iter()
-                    .map(|i| i.to_string())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ));
+        for (level, index_variants) in self.indices.iter().enumerate() {
+            let mut entries = vec![];
+            match self.links.get(&level) {
+                Some(url) if !index_variants.is_empty() => {
+                    let hex: String = url.bytes().map(|byte| format!("{:02x}", byte)).collect();
+                    entries.push(format!("{}{}", LINK_MARK, hex));
+                },
+                _ => {},
+            }
+            match self.attributes.get(&level) {
+                Some(attribute) if !index_variants.is_empty() => {
+                    entries.push(format!("{}{}", ATTRIBUTE_MARK, attribute.encode()));
+                },
+                _ => {},
+            }
+            entries.extend(index_variants.iter().map(|i| i.to_string()));
+            indices.push_str(&format!("{}$", entries.join(",")));
         }
 
         let mut prefix = "".to_owned();
@@ -549,6 +868,26 @@ impl Text {
 
         if self.disabled {
             prefix.push('d');
+        }
+
+        if self.hovered {
+            prefix.push('h');
+        }
+
+        if self.alternate {
+            prefix.push('a');
+        }
+
+        if self.overflow {
+            prefix.push('o');
+        }
+
+        if self.unpadded {
+            prefix.push('n');
+        }
+
+        if self.open_start {
+            prefix.push('b');
         }
 
         format!("{}{}{}", prefix, indices, text)
@@ -629,6 +968,97 @@ mod tests {
             .map(|byte| byte.to_string())
             .collect::<Vec<_>>()
             .join(",")
+    }
+
+    #[test]
+    fn an_attribute_gets_one_level_and_travels_as_a_mark() {
+        let text = Text::from("abcd")
+            .dim_keep_color_range(0..1)
+            .player_color_indices(3, vec![1, 3])
+            .dim_keep_color_range(2..3);
+        assert_eq!(text.indices[CUSTOM_COLOR_LEVEL], vec![0, 2]);
+        assert_eq!(text.indices[CUSTOM_COLOR_LEVEL + 1], vec![1, 3]);
+        assert_eq!(
+            text.serialize(),
+            format!(
+                "{}sdc,0,2$sp3,1,3${}",
+                "$".repeat(CUSTOM_COLOR_LEVEL),
+                text_body("abcd")
+            )
+        );
+    }
+
+    #[test]
+    fn an_unused_attribute_level_carries_no_mark() {
+        let text = Text::from("ab").select_indices(vec![]);
+        assert_eq!(
+            text.serialize(),
+            format!("{}${}", "$".repeat(CUSTOM_COLOR_LEVEL), text_body("ab"))
+        );
+    }
+
+    #[test]
+    fn attributes_survive_encoding() {
+        for attribute in [
+            TextAttribute::DimKeepColor,
+            TextAttribute::DefaultColor,
+            TextAttribute::SeparatorColor,
+            TextAttribute::Select,
+            TextAttribute::Player(7),
+        ] {
+            assert_eq!(TextAttribute::decode(&attribute.encode()), Some(attribute));
+        }
+        assert_eq!(TextAttribute::decode("px"), None);
+        assert_eq!(TextAttribute::decode("q"), None);
+    }
+
+    #[test]
+    fn ribbon_states_serialize_as_flags() {
+        let serialized = Text::from("x")
+            .hovered()
+            .alternate()
+            .overflow()
+            .unpadded()
+            .open_start()
+            .serialize();
+        assert_eq!(serialized, format!("haonb{}", text_body("x")));
+    }
+
+    #[test]
+    fn substring_methods_style_every_nth_or_last_occurrence() {
+        let text = "ab ab ab";
+        assert_eq!(
+            Text::from(text).default_color_substring("ab").serialize(),
+            Text::from(text)
+                .default_color_range(0..2)
+                .default_color_range(3..5)
+                .default_color_range(6..8)
+                .serialize()
+        );
+        assert_eq!(
+            Text::from(text)
+                .player_color_nth_substring(2, "ab", 1)
+                .serialize(),
+            Text::from(text).player_color_range(2, 3..5).serialize()
+        );
+        assert_eq!(
+            Text::from(text).italic_last_substring("ab").serialize(),
+            Text::from(text).italic_range(6..8).serialize()
+        );
+        assert_eq!(
+            Text::from(text).select_nth_substring("ab", 9).serialize(),
+            Text::from(text).serialize()
+        );
+        assert_eq!(
+            Text::from(text).separator_color_substring("zz").serialize(),
+            Text::from(text).serialize()
+        );
+        assert_eq!(
+            Text::from(text)
+                .dim_keep_color_last_substring("ab")
+                .serialize(),
+            Text::from(text).dim_keep_color_range(6..8).serialize()
+        );
     }
 
     #[test]
@@ -734,5 +1164,72 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1].content(), "e\u{301}x");
         assert_eq!(level(&lines[1], 0), vec![0, 1, 2]);
+    }
+
+    fn hex(url: &str) -> String {
+        url.bytes().map(|byte| format!("{:02x}", byte)).collect()
+    }
+
+    #[test]
+    fn a_link_serializes_as_a_marked_level_after_the_fixed_levels() {
+        let text = Text::from("ab").link_range("https://zellij.dev", 1..2);
+        assert_eq!(
+            text.serialize(),
+            format!(
+                "{}l{},1${}",
+                "$".repeat(CUSTOM_COLOR_LEVEL),
+                hex("https://zellij.dev"),
+                text_body("ab")
+            )
+        );
+    }
+
+    #[test]
+    fn a_url_used_twice_shares_one_level() {
+        let text = Text::from("abcd")
+            .link_range("https://a.dev", 0..1)
+            .link_range("https://b.dev", 1..2)
+            .link_substring("https://a.dev", "d");
+        assert_eq!(level(&text, CUSTOM_COLOR_LEVEL), vec![0, 3]);
+        assert_eq!(level(&text, CUSTOM_COLOR_LEVEL + 1), vec![1]);
+    }
+
+    #[test]
+    fn links_and_custom_colours_take_separate_levels() {
+        let text = Text::from("ab")
+            .rgb_color_range([1, 2, 3], 0..1)
+            .link_all("https://a.dev")
+            .rgb_color_range([4, 5, 6], 1..2);
+        assert_eq!(
+            level(&text, CUSTOM_COLOR_LEVEL),
+            vec![CUSTOM_COLOR_MARK + 0x010203, 0]
+        );
+        assert_eq!(level(&text, CUSTOM_COLOR_LEVEL + 1), vec![0, 1]);
+        assert_eq!(
+            level(&text, CUSTOM_COLOR_LEVEL + 2),
+            vec![CUSTOM_COLOR_MARK + 0x040506, 1]
+        );
+    }
+
+    #[test]
+    fn a_link_on_no_characters_writes_no_mark() {
+        let text = Text::from("ab").link_substring("https://a.dev", "zz");
+        assert!(!text.serialize().contains(LINK_MARK));
+    }
+
+    #[test]
+    fn wrap_keeps_links_on_their_characters() {
+        let lines = Text::from("see our docs")
+            .link_substring("https://a.dev", "our docs")
+            .wrap(4);
+        let contents: Vec<&str> = lines.iter().map(|line| line.content()).collect();
+        assert_eq!(contents, vec!["see", "our", "docs"]);
+        assert_eq!(level(&lines[0], CUSTOM_COLOR_LEVEL), Vec::<usize>::new());
+        assert_eq!(level(&lines[1], CUSTOM_COLOR_LEVEL), vec![0, 1, 2]);
+        assert_eq!(level(&lines[2], CUSTOM_COLOR_LEVEL), vec![0, 1, 2, 3]);
+        assert!(!lines[0].serialize().contains(LINK_MARK));
+        assert!(lines[2]
+            .serialize()
+            .contains(&format!("l{},", hex("https://a.dev"))));
     }
 }

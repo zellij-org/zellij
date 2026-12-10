@@ -5,7 +5,7 @@ use std::{path::PathBuf, process, time::Duration};
 #[cfg(feature = "web_server_capability")]
 use isahc::{config::RedirectPolicy, prelude::*, HttpClient, Request};
 
-use zellij_client::session_resolution::{self, Resolved};
+use zellij_client::session_resolution::{self, AttachTarget, Resolved};
 use zellij_client::{
     os_input_output::get_client_os_input, start_client as start_client_impl, ClientInfo,
 };
@@ -13,7 +13,7 @@ use zellij_client::{
 use zellij_utils::sessions::{
     assert_dead_session, assert_session, assert_session_ne, delete_session as delete_session_impl,
     generate_unique_session_name, get_active_session, get_resurrectable_sessions, get_sessions,
-    kill_session as kill_session_impl, ActiveSession,
+    kill_session as kill_session_impl, this_panes_session, ActiveSession, PaneSession,
 };
 
 #[cfg(feature = "web_server_capability")]
@@ -168,7 +168,9 @@ pub(crate) fn start_server(path: PathBuf, debug: bool) {
 
 #[cfg(feature = "terminal")]
 fn register_app_starter() {
-    zellij_server::set_app_starter(Box::new(start_terminal_app));
+    if zellij_terminal::OPENS_WINDOWS {
+        zellij_server::set_app_starter(Box::new(start_terminal_app));
+    }
 }
 
 #[cfg(not(feature = "terminal"))]
@@ -268,16 +270,11 @@ pub(crate) fn run_setup_actions(setup: &zellij_utils::setup::Setup, opts: &CliAr
                     eprintln!("  Run again with --replace-existing to replace it.");
                 }
             }
-            #[cfg(all(feature = "terminal", windows))]
-            if !plan.remove.is_empty() {
-                match zellij_terminal::unregister_app() {
-                    Ok(removed) => {
-                        for removed in removed {
-                            println!("  Removed {}", removed);
-                        }
-                    },
-                    Err(e) => eprintln!("  {:?}", e),
-                }
+        }
+        #[cfg(windows)]
+        if actions.uninstall_desktop_entry {
+            for line in platform::forget_app() {
+                println!("  {}", line);
             }
         }
     }
@@ -334,10 +331,12 @@ pub(crate) fn start_web_server(
                 process::exit(1);
             },
         };
+    let (config_file_path, config_dir) = web_server_config_paths(&opts);
     start_web_client_impl(
         config,
         config_options,
-        opts.config,
+        config_file_path,
+        config_dir,
         run_daemonized,
         ip,
         port,
@@ -345,6 +344,27 @@ pub(crate) fn start_web_server(
         key,
         startup_timeout,
     );
+}
+
+#[cfg(feature = "web_server_capability")]
+fn web_server_config_paths(opts: &CliArgs) -> (Option<PathBuf>, Option<PathBuf>) {
+    (
+        Config::config_file_path(opts).filter(|path| path.exists()),
+        opts.config_dir.clone(),
+    )
+}
+
+fn self_attach_refusal(
+    client: &ClientInfo,
+    is_a_reconnect: bool,
+    current_session: Option<&str>,
+) -> Option<String> {
+    if is_a_reconnect {
+        return None;
+    }
+    session_resolution::refuse_attaching_from(client, current_session)
+        .err()
+        .map(|failure| failure.message)
 }
 
 #[cfg(not(feature = "web_server_capability"))]
@@ -407,7 +427,13 @@ pub(crate) fn create_auth_token(_name: Option<String>, _read_only: bool) -> Resu
 
 #[cfg(feature = "web_server_capability")]
 pub(crate) fn revoke_auth_token(token_name: &str) -> Result<bool, String> {
-    revoke_token(token_name).map_err(|e| e.to_string())
+    let revoked = revoke_token(token_name).map_err(|e| e.to_string())?;
+    zellij_utils::web_server_commands::disconnect_everywhere(
+        zellij_utils::web_server_commands::InstructionForWebServer::DisconnectToken(
+            token_name.to_owned(),
+        ),
+    );
+    Ok(revoked)
 }
 
 #[cfg(not(feature = "web_server_capability"))]
@@ -540,6 +566,12 @@ pub(crate) fn send_action_to_session(
             },
         }
     }
+    if requested_session_name.is_none() {
+        if let Some(session_name) = session_of_this_pane(1) {
+            attach_with_cli_client(cli_action, &session_name, config);
+            return;
+        }
+    }
     match get_active_session() {
         ActiveSession::None => {
             eprintln!("There is no active session!");
@@ -590,7 +622,48 @@ pub(crate) fn subscribe_to_session(
     requested_session_name: Option<String>,
     _config: Option<Config>,
 ) {
-    let session_name = match get_active_session() {
+    let session_name = session_to_subscribe_from_here(requested_session_name);
+    let os_input = get_os_input(zellij_client::os_input_output::get_cli_client_os_input);
+    zellij_client::cli_client::start_subscribe_client(
+        Box::new(os_input),
+        &session_name,
+        subscribe_cli,
+    );
+}
+
+pub(crate) fn stream_session_events(
+    events_cli: zellij_utils::cli::EventsCli,
+    requested_session_name: Option<String>,
+) {
+    let session_name = session_to_subscribe_from_here(requested_session_name);
+    let os_input = get_os_input(zellij_client::os_input_output::get_cli_client_os_input);
+    zellij_client::cli_client::start_events_client(Box::new(os_input), &session_name, events_cli);
+}
+
+fn session_to_subscribe_from_here(requested_session_name: Option<String>) -> String {
+    match requested_session_name
+        .is_none()
+        .then(|| session_of_this_pane(1))
+        .flatten()
+    {
+        Some(session_name) => session_name,
+        None => session_to_subscribe_to(requested_session_name),
+    }
+}
+
+pub(crate) fn session_of_this_pane(exit_code: i32) -> Option<String> {
+    match this_panes_session() {
+        PaneSession::Running(session_name) => Some(session_name),
+        PaneSession::Ended(session_name) => {
+            eprintln!("{}", PaneSession::ended_message(&session_name));
+            process::exit(exit_code);
+        },
+        PaneSession::Unknown => None,
+    }
+}
+
+fn session_to_subscribe_to(requested_session_name: Option<String>) -> String {
+    match get_active_session() {
         ActiveSession::None => {
             eprintln!("There is no active session!");
             std::process::exit(1);
@@ -633,13 +706,7 @@ pub(crate) fn subscribe_to_session(
                 std::process::exit(1);
             }
         },
-    };
-    let os_input = get_os_input(zellij_client::os_input_output::get_cli_client_os_input);
-    zellij_client::cli_client::start_subscribe_client(
-        Box::new(os_input),
-        &session_name,
-        subscribe_cli,
-    );
+    }
 }
 
 pub(crate) fn prompt_in_session(
@@ -647,7 +714,10 @@ pub(crate) fn prompt_in_session(
     requested_session_name: Option<String>,
     config: Option<Config>,
 ) -> ! {
-    let session_name = match requested_session_name.or_else(|| envs::get_session_name().ok()) {
+    let session_name = match requested_session_name
+        .or_else(|| session_of_this_pane(zellij_utils::prompt::EXIT_ERROR))
+        .or_else(|| envs::get_session_name().ok())
+    {
         Some(session_name) => session_name,
         None => {
             eprintln!("zellij prompt must be run inside a Zellij session");
@@ -740,6 +810,35 @@ pub(crate) fn start_client(opts: CliArgs) {
         let mut layout_info = client_layout_info.clone();
         let mut new_session_cwd = None;
 
+        if let Some(remote_target) = reconnect_to_session
+            .as_ref()
+            .filter(|target| target.remote_url.is_some())
+            .cloned()
+        {
+            #[cfg(feature = "web_server_capability")]
+            {
+                reconnect_to_session = match zellij_client::start_remote_client_switch(
+                    Box::new(os_input.clone()),
+                    &remote_target,
+                    config_options.client_async_worker_tasks,
+                ) {
+                    Ok(next) => next,
+                    Err(e) => {
+                        log::error!("{}", e);
+                        None
+                    },
+                };
+            }
+            #[cfg(not(feature = "web_server_capability"))]
+            {
+                let _ = remote_target;
+                reconnect_to_session = None;
+            }
+            if reconnect_to_session.is_none() {
+                break;
+            }
+            continue;
+        }
         if let Some(reconnect_to_session) = &reconnect_to_session {
             // this is integration code to make session reconnects work with this existing,
             // untested and pretty involved function
@@ -830,17 +929,22 @@ pub(crate) fn start_client(opts: CliArgs) {
                     mut client,
                     config_options,
                 } = match session_resolution::resolve_attach(
-                    &args,
+                    AttachTarget {
+                        create: args.create || should_create_detached,
+                        ..AttachTarget::from(&args)
+                    },
                     config_options,
-                    should_create_detached,
                     new_session_cwd.clone(),
                 ) {
                     Ok(resolved) => resolved,
                     Err(failure) => failure.report_and_exit(),
                 };
 
-                if let Err(failure) = session_resolution::refuse_self_attach(&client) {
-                    panic!("{}", failure.message);
+                let current_session = std::env::var(envs::SESSION_NAME_ENV_KEY).ok();
+                if let Some(refusal) =
+                    self_attach_refusal(&client, is_a_reconnect, current_session.as_deref())
+                {
+                    panic!("{}", refusal);
                 }
 
                 if let Some(layout_info) = layout_info {
@@ -1074,4 +1178,238 @@ pub fn get_config_options_from_cli_args(opts: &CliArgs) -> Result<Options, Strin
     Setup::from_cli_args(&opts)
         .map(|(_, _, config_options, _, _)| config_options)
         .map_err(|e| e.to_string())
+}
+
+fn prompt_for_token(prompt: &str) -> String {
+    dialoguer::Password::new()
+        .with_prompt(prompt)
+        .interact()
+        .unwrap_or_else(|e| {
+            eprintln!("{}", e);
+            process::exit(2);
+        })
+}
+
+fn confirm_fingerprint(
+    prepared: &zellij_utils::remote_servers::PreparedServer,
+    expected: Option<&str>,
+) {
+    if !prepared.needs_confirmation {
+        return;
+    }
+    let found = prepared.fingerprint.clone().unwrap_or_default();
+    if let Some(expected) = expected {
+        if zellij_utils::remote_http::normalize_fingerprint(expected) != found {
+            eprintln!("The server certificate fingerprint is {}", found);
+            eprintln!("It does not match the expected fingerprint. Not adding the server.");
+            process::exit(2);
+        }
+        return;
+    }
+    println!(
+        "The certificate of {} is not signed by an authority this machine trusts.",
+        prepared.url
+    );
+    println!("Its fingerprint is:");
+    println!("  {}", found);
+    println!("Compare it with the fingerprint printed by `zellij web --status` on that machine.");
+    let confirmed = Confirm::new()
+        .with_prompt("Trust this certificate?")
+        .default(false)
+        .interact()
+        .unwrap_or(false);
+    if !confirmed {
+        eprintln!("Not adding the server.");
+        process::exit(2);
+    }
+}
+
+pub(crate) fn remote_command(command: zellij_utils::cli::RemoteCli) {
+    use zellij_utils::cli::RemoteCli;
+    use zellij_utils::remote_servers;
+    match command {
+        RemoteCli::Add {
+            url,
+            name,
+            token,
+            ca_cert,
+            insecure,
+            fingerprint,
+        } => {
+            if insecure {
+                eprintln!("WARNING: this connection will not verify the server. It is NOT secure.");
+            }
+            let prepared =
+                remote_servers::prepare_server(&url, ca_cert, insecure).unwrap_or_else(|e| {
+                    eprintln!("{}", e);
+                    process::exit(2);
+                });
+            confirm_fingerprint(&prepared, fingerprint.as_deref());
+            let token = token.unwrap_or_else(|| prompt_for_token("Login token"));
+            match remote_servers::finish_server(
+                &prepared,
+                name.as_deref().unwrap_or(""),
+                &token,
+                true,
+            ) {
+                Ok(server) => println!("Added {} ({})", server.name, server.url),
+                Err(e) => {
+                    eprintln!("{}", e);
+                    process::exit(2);
+                },
+            }
+        },
+        RemoteCli::List => match remote_servers::list_servers() {
+            Ok(servers) => {
+                for server in servers {
+                    let trust = match server.trust() {
+                        zellij_utils::remote_http::Trust::Pinned(fingerprint) => {
+                            format!("pinned {}", fingerprint)
+                        },
+                        zellij_utils::remote_http::Trust::CaFile(path) => {
+                            format!("ca {}", path.display())
+                        },
+                        zellij_utils::remote_http::Trust::System => "system".to_owned(),
+                        zellij_utils::remote_http::Trust::Insecure => "INSECURE".to_owned(),
+                    };
+                    let logged_in =
+                        zellij_utils::remote_session_tokens::get_session_token(&server.url)
+                            .ok()
+                            .flatten()
+                            .is_some();
+                    println!(
+                        "{}\t{}\t{}\t{}{}",
+                        server.name,
+                        server.url,
+                        trust,
+                        if logged_in {
+                            "logged in"
+                        } else {
+                            "login needed"
+                        },
+                        if server.polling { "" } else { "\tpaused" }
+                    );
+                }
+            },
+            Err(e) => {
+                eprintln!("{}", e);
+                process::exit(2);
+            },
+        },
+        RemoteCli::Remove { url } => {
+            let url = zellij_utils::remote::normalize_server_url(&url).unwrap_or(url);
+            match remote_servers::forget_server(&url) {
+                Ok(true) => println!("Forgot {}", url),
+                Ok(false) => {
+                    eprintln!("No remote server {}", url);
+                    process::exit(2);
+                },
+                Err(e) => {
+                    eprintln!("{}", e);
+                    process::exit(2);
+                },
+            }
+        },
+        RemoteCli::Login {
+            url,
+            token,
+            fingerprint,
+        } => {
+            let url = zellij_utils::remote::normalize_server_url(&url).unwrap_or(url);
+            let Some(existing) = remote_servers::get_server(&url).ok().flatten() else {
+                eprintln!("No remote server {}, add it with `zellij remote add`", url);
+                process::exit(2);
+            };
+            let prepared =
+                remote_servers::prepare_server(&url, existing.ca_cert.clone(), existing.insecure)
+                    .unwrap_or_else(|e| {
+                        eprintln!("{}", e);
+                        process::exit(2);
+                    });
+            if prepared.fingerprint != existing.fingerprint && existing.fingerprint.is_some() {
+                println!("The server certificate changed since it was added.");
+            }
+            confirm_fingerprint(&prepared, fingerprint.as_deref());
+            let token = token.unwrap_or_else(|| prompt_for_token("Login token"));
+            match remote_servers::finish_server(&prepared, &existing.name, &token, existing.polling)
+            {
+                Ok(server) => println!("Logged in to {} ({})", server.name, server.url),
+                Err(e) => {
+                    eprintln!("{}", e);
+                    process::exit(2);
+                },
+            }
+        },
+        RemoteCli::Rename { url, name } => {
+            let url = zellij_utils::remote::normalize_server_url(&url).unwrap_or(url);
+            match remote_servers::rename_server(&url, &name) {
+                Ok(true) => println!("Renamed {} to {}", url, name),
+                Ok(false) => {
+                    eprintln!("No remote server {}", url);
+                    process::exit(2);
+                },
+                Err(e) => {
+                    eprintln!("{}", e);
+                    process::exit(2);
+                },
+            }
+        },
+    }
+}
+
+pub(crate) fn print_web_server_fingerprint(config_options: &Options) {
+    if let Some(cert) = config_options.web_server_cert.as_ref() {
+        match zellij_utils::remote_http::fingerprint_of_pem_file(cert) {
+            Ok(fingerprint) => println!("Certificate fingerprint: {}", fingerprint),
+            Err(e) => log::error!("Could not read the certificate {}: {}", cert.display(), e),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[cfg(feature = "web_server_capability")]
+    #[test]
+    fn the_web_server_uses_the_config_file_in_the_config_folder_it_was_given() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join("config.kdl"), "").unwrap();
+        let opts = CliArgs {
+            config_dir: Some(folder.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert_eq!(
+            web_server_config_paths(&opts),
+            (
+                Some(folder.path().join("config.kdl")),
+                Some(folder.path().to_path_buf())
+            )
+        );
+        let explicit = folder.path().join("other.kdl");
+        std::fs::write(&explicit, "").unwrap();
+        let opts = CliArgs {
+            config: Some(explicit.clone()),
+            config_dir: Some(folder.path().to_path_buf()),
+            ..Default::default()
+        };
+        assert_eq!(web_server_config_paths(&opts).0, Some(explicit));
+        let missing = CliArgs {
+            config: Some(folder.path().join("gone.kdl")),
+            ..Default::default()
+        };
+        assert_eq!(web_server_config_paths(&missing).0, None);
+    }
+
+    #[test]
+    fn coming_back_to_the_session_a_client_left_is_not_refused_as_attaching_to_itself() {
+        let client = ClientInfo::Attach("home-session".to_owned(), Options::default());
+        let refusal = self_attach_refusal(&client, false, Some("home-session"));
+        assert!(refusal.is_some_and(|text| text.contains("current session")));
+        assert_eq!(
+            self_attach_refusal(&client, true, Some("home-session")),
+            None
+        );
+        assert_eq!(self_attach_refusal(&client, false, Some("elsewhere")), None);
+    }
 }

@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{mpsc, Arc};
 
@@ -156,6 +156,9 @@ pub fn inbound(wire: Inbound) -> std::result::Result<ServerToClientMsg, String> 
             WebServerToWebClientControlMessage::MobileState { .. } => {
                 Err("MobileState (a window is not a phone)".to_owned())
             },
+            WebServerToWebClientControlMessage::NestedSessionFrame { .. } => {
+                Err("NestedSessionFrame (a window is not inside another Zellij)".to_owned())
+            },
             WebServerToWebClientControlMessage::SwitchedSession { .. } => Err(
                 "SwitchedSession (a remote session switch is the web server's, and the window \
                  keeps rendering)"
@@ -244,12 +247,14 @@ pub fn connect(
     attach: &AttachArgs,
     geometry: Geometry,
     local_config: LocalConfig,
+    focus: Option<(u32, bool)>,
+    came_from: Option<String>,
 ) -> Result<Connection> {
     let url = attach
         .remote_url()
         .ok_or_else(|| anyhow!("a remote target without a URL"))?
         .to_owned();
-    open(&url, attach, geometry, local_config)
+    open(&url, attach, geometry, local_config, focus, came_from)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +297,8 @@ pub fn open(
     attach: &AttachArgs,
     geometry: Geometry,
     local_config: Option<WatchedConfig>,
+    focus: Option<(u32, bool)>,
+    came_from: Option<String>,
 ) -> Result<Connection> {
     let server_url = extract_server_url(url).map_err(|e| anyhow!("{:?}", e))?;
     refuse_without_a_token(attach, &server_url)?;
@@ -303,29 +310,78 @@ pub fn open(
         .build()
         .map_err(|e| anyhow!("failed to start the remote transport's runtime: {}", e))?;
 
-    let connections = remote_attach::attach_to_remote_session(
-        runtime.handle().clone(),
-        url,
-        attach.token.clone(),
-        attach.remember,
-        attach.forget,
-        attach.ca_cert.as_deref(),
-        attach.insecure,
-        ClientDeclaration {
-            size: Some(geometry.size()),
-            cell: geometry.pixel_dimensions().character_cell_size,
-            structured: true,
+    let declaration = ClientDeclaration {
+        size: Some(geometry.size()),
+        cell: geometry.pixel_dimensions().character_cell_size,
+        structured: true,
+        focus,
+        came_from,
+    };
+    let saved =
+        if attach.token.is_none() && !attach.forget && attach.ca_cert.is_none() && !attach.insecure
+        {
+            zellij_utils::remote_http::saved_login(url).filter(|(server, _)| {
+                zellij_utils::remote_servers::get_server(&server.url)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+        } else {
+            None
+        };
+    let connections = match saved {
+        Some((server, session_token)) => {
+            let session = session_name_of(url);
+            let trust = server.trust();
+            let (web_client_id, _) = zellij_utils::remote_http::create_web_client(
+                &server.url,
+                &trust,
+                &session_token,
+                &session,
+                false,
+                "app",
+            )
+            .map_err(|e| anyhow!("The remote session could not be opened: {}", e))?;
+            runtime
+                .block_on(remote_attach::websockets::connect_with_trust(
+                    &web_client_id,
+                    &session_token,
+                    &server.url,
+                    &session,
+                    &trust,
+                    declaration,
+                ))
+                .map_err(|e| anyhow!("The remote session could not be opened: {}", e))?
         },
-        Prompting::Never,
-    )
-    .map_err(|e| anyhow!("{}", describe(e)))?;
+        None => remote_attach::attach_to_remote_session(
+            runtime.handle().clone(),
+            url,
+            attach.token.clone(),
+            attach.remember,
+            attach.forget,
+            attach.ca_cert.as_deref(),
+            attach.insecure,
+            declaration,
+            Prompting::Never,
+        )
+        .map_err(|e| anyhow!("{}", describe(e)))?,
+    };
 
     let session_name = session_name_of(url);
     let (outbound_tx, outbound_rx) = unbounded_channel();
     let (inbound_tx, inbound_rx) = mpsc::channel();
+    let config_files = local_config
+        .as_ref()
+        .map(|config| (config.path.clone(), config.dir.clone()));
     let config_changes =
         local_config.map(|config| watch_local_config(runtime.handle(), config.clone()));
-    runtime.spawn(pump(connections, outbound_rx, inbound_tx, config_changes));
+    runtime.spawn(pump(
+        connections,
+        outbound_rx,
+        inbound_tx,
+        config_changes,
+        config_files,
+    ));
 
     Ok(Connection {
         sender: Arc::new(WebSocketSink {
@@ -377,22 +433,53 @@ fn session_name_of(url: &str) -> String {
         .to_owned()
 }
 
+fn local_settings(path: &Path, dir: Option<&Path>) -> Option<ServerToClientMsg> {
+    match crate::config::settings::load(Some(path), dir) {
+        Ok(settings) => Some(ServerToClientMsg::TerminalSettingsChanged {
+            settings: Box::new(settings),
+        }),
+        Err(e) => {
+            report!(
+                "keeping the options in force; \
+                 the changed configuration at {:?} is unusable: {:#}",
+                path,
+                e
+            );
+            None
+        },
+    }
+}
+
+fn push_local_settings(
+    inbound_tx: &Sender<ServerToClientMsg>,
+    config_files: Option<&(PathBuf, Option<PathBuf>)>,
+) -> std::result::Result<(), ()> {
+    match config_files.and_then(|(path, dir)| local_settings(path, dir.as_deref())) {
+        Some(msg) => inbound_tx.send(msg).map_err(|_| ()),
+        None => Ok(()),
+    }
+}
+
 async fn pump(
     connections: WebSocketConnections,
     mut outbound_rx: tokio::sync::mpsc::UnboundedReceiver<Outbound>,
     inbound_tx: Sender<ServerToClientMsg>,
     mut config_changes: Option<UnboundedReceiver<()>>,
+    config_files: Option<(PathBuf, Option<PathBuf>)>,
 ) {
     let web_client_id = connections.web_client_id.clone();
     let mut terminal_ws = connections.terminal_ws;
     let (mut control_tx, mut control_rx) = connections.control_ws.split();
 
+    if push_local_settings(&inbound_tx, config_files.as_ref()).is_err() {
+        return;
+    }
     loop {
         tokio::select! {
             change = next_config_change(&mut config_changes) => {
                 match change {
                     Some(()) => {
-                        if inbound_tx.send(ServerToClientMsg::ConfigFileUpdated).is_err() {
+                        if push_local_settings(&inbound_tx, config_files.as_ref()).is_err() {
                             break;
                         }
                     },
@@ -777,6 +864,30 @@ mod tests {
             .enable_all()
             .build()
             .unwrap()
+    }
+
+    #[test]
+    fn a_remote_window_is_handed_the_settings_of_its_own_configuration_file() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let path = directory.path().join("config.kdl");
+        std::fs::write(&path, "terminal {\n font \"Local Mono\"\n}\n").unwrap();
+        match local_settings(&path, None) {
+            Some(ServerToClientMsg::TerminalSettingsChanged { settings }) => {
+                assert_eq!(settings.section.font.as_deref(), Some("Local Mono"));
+            },
+            other => panic!("the local configuration was not handed over: {:?}", other),
+        }
+    }
+
+    #[test]
+    fn a_local_configuration_that_does_not_parse_changes_nothing() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let path = directory.path().join("config.kdl");
+        std::fs::write(&path, "terminal {\n font_size \"enormous\"\n}\n").unwrap();
+        assert!(
+            local_settings(&path, None).is_none(),
+            "a configuration that does not parse replaced the options in force"
+        );
     }
 
     #[test]

@@ -9,8 +9,8 @@ use crate::{
         ClientExitedMsg, ClientPaneMirrorMsg, ClientToServerMsg as ProtoClientToServerMsg,
         ClipboardPasteSupportMsg, ColorRegistersMsg, ConfigFileUpdatedMsg, ConnStatusMsg,
         ConnectedMsg, DesktopNotificationResponseMsg, DetachSessionMsg, EmitNestedSessionFrameMsg,
-        ExitMsg, ExitReason as ProtoExitReason, FailedToStartWebServerMsg, FirstClientConnectedMsg,
-        FontFamiliesMsg, ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
+        ExitMsg, ExitReason as ProtoExitReason, FirstClientConnectedMsg, FontFamiliesMsg,
+        ForegroundColorMsg, ForwardQueryToHostMsg, ForwardedReplyFromHostMsg,
         HostProgramStatus as ProtoHostProgramStatus, HostProgramStatusMsg,
         HostTerminalFocusChangedMsg, HostTerminalThemeChangedMsg,
         HostTerminalThemeIndication as ProtoHostTerminalThemeIndication, HostThemeModeMsg,
@@ -22,12 +22,12 @@ use crate::{
         PeerAttentionChangedMsg, QueryTerminalSizeMsg, RenamedSessionMsg, RenderFrameAckMsg,
         RenderFrameMsg, RenderMsg, RequestSessionAttentionMsg, RequestSessionListMsg,
         RequestSessionPreviewMsg, ServerPaneMirrorMsg, ServerToClientMsg as ProtoServerToClientMsg,
-        SessionAttentionMsg, SessionPreviewMsg, SetMobileRenderPreferencesMsg, SetSoftKeyboardMsg,
-        SixelSupportMsg, SoftKeyboardVisibilityChangedMsg, StartWebServerMsg,
-        StructuredRenderSupportMsg, SubscribeToPaneRendersMsg, SubscribedPaneClosedMsg,
-        SwitchSessionMsg, TabMetadata as ProtoTabMetadata, TerminalPixelDimensionsMsg,
-        TerminalResizeMsg, TerminalSettingsMsg, UnblockCliPipeInputMsg, UnblockInputThreadMsg,
-        WebServerStartedMsg,
+        SessionAttentionMsg, SessionEventMsg, SessionPreviewMsg, SetMobileRenderPreferencesMsg,
+        SetSoftKeyboardMsg, SetWebSharingMsg, SixelSupportMsg, SoftKeyboardVisibilityChangedMsg,
+        StructuredRenderSupportMsg, SubscribeToEventsMsg, SubscribeToPaneRendersMsg,
+        SubscribedPaneClosedMsg, SwitchSessionMsg, TabMetadata as ProtoTabMetadata,
+        TerminalPixelDimensionsMsg, TerminalResizeMsg, TerminalSettingsMsg, UnblockCliPipeInputMsg,
+        UnblockInputThreadMsg,
     },
     data::{HostTerminalThemeMode, InputMode, PaneId},
     errors::prelude::*,
@@ -37,6 +37,7 @@ use crate::{
         MobileRenderPrefsPayload, MobileSessionPayload, MobileSizePayload, MobileStatePayload,
         MobileTabPayload, PaneReference, PixelDimensions, ServerToClientMsg,
     },
+    session_events::{CliEventFilter, CliEventType},
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -125,14 +126,6 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             ClientToServerMsg::ConnStatus => {
                 client_to_server_msg::Message::ConnStatus(ConnStatusMsg {})
             },
-            ClientToServerMsg::WebServerStarted { base_url } => {
-                client_to_server_msg::Message::WebServerStarted(WebServerStartedMsg { base_url })
-            },
-            ClientToServerMsg::FailedToStartWebServer { error } => {
-                client_to_server_msg::Message::FailedToStartWebServer(FailedToStartWebServerMsg {
-                    error,
-                })
-            },
             ClientToServerMsg::SubscribeToPaneRenders {
                 pane_ids,
                 scrollback,
@@ -204,6 +197,9 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
                     include_command_text,
                 })
             },
+            ClientToServerMsg::SetWebSharing { share } => {
+                client_to_server_msg::Message::SetWebSharing(SetWebSharingMsg { share })
+            },
             ClientToServerMsg::PeerAttentionChanged {
                 session_name,
                 attention,
@@ -249,6 +245,18 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             ClientToServerMsg::AdoptSessionHistory { history } => {
                 client_to_server_msg::Message::AdoptSessionHistory(AdoptSessionHistoryMsg {
                     history: Some(history.into()),
+                })
+            },
+            ClientToServerMsg::SubscribeToEvents { filter } => {
+                client_to_server_msg::Message::SubscribeToEvents(SubscribeToEventsMsg {
+                    event_types: filter
+                        .event_types
+                        .iter()
+                        .map(|t| t.as_str().to_owned())
+                        .collect(),
+                    pane_ids: filter.pane_ids.into_iter().map(|id| id.into()).collect(),
+                    tab_ids: filter.tab_ids.into_iter().map(|id| id as u32).collect(),
+                    initial_state: filter.initial_state,
                 })
             },
         };
@@ -359,16 +367,6 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                 Ok(ClientToServerMsg::KillSession)
             },
             Some(client_to_server_msg::Message::ConnStatus(_)) => Ok(ClientToServerMsg::ConnStatus),
-            Some(client_to_server_msg::Message::WebServerStarted(web_server)) => {
-                Ok(ClientToServerMsg::WebServerStarted {
-                    base_url: web_server.base_url,
-                })
-            },
-            Some(client_to_server_msg::Message::FailedToStartWebServer(failed)) => {
-                Ok(ClientToServerMsg::FailedToStartWebServer {
-                    error: failed.error,
-                })
-            },
             Some(client_to_server_msg::Message::SubscribeToPaneRenders(msg)) => {
                 let pane_ids: Result<Vec<PaneId>> =
                     msg.pane_ids.into_iter().map(|p| p.try_into()).collect();
@@ -441,6 +439,9 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                     include_command_text: msg.include_command_text,
                 })
             },
+            Some(client_to_server_msg::Message::SetWebSharing(msg)) => {
+                Ok(ClientToServerMsg::SetWebSharing { share: msg.share })
+            },
             Some(client_to_server_msg::Message::PeerAttentionChanged(msg)) => {
                 Ok(ClientToServerMsg::PeerAttentionChanged {
                     session_name: msg.session_name,
@@ -486,6 +487,26 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
             Some(client_to_server_msg::Message::AdoptSessionHistory(msg)) => {
                 Ok(ClientToServerMsg::AdoptSessionHistory {
                     history: msg.history.map(Into::into).unwrap_or_default(),
+                })
+            },
+            Some(client_to_server_msg::Message::SubscribeToEvents(msg)) => {
+                let event_types = msg
+                    .event_types
+                    .iter()
+                    .map(|t| CliEventType::from_str(t).map_err(|e| anyhow!(e)))
+                    .collect::<Result<Vec<_>>>()?;
+                let pane_ids = msg
+                    .pane_ids
+                    .into_iter()
+                    .map(|p| p.try_into())
+                    .collect::<Result<Vec<PaneId>>>()?;
+                Ok(ClientToServerMsg::SubscribeToEvents {
+                    filter: CliEventFilter {
+                        event_types,
+                        pane_ids,
+                        tab_ids: msg.tab_ids.into_iter().map(|id| id as usize).collect(),
+                        initial_state: msg.initial_state,
+                    },
                 })
             },
             None => Err(anyhow!("Empty ClientToServerMsg message")),
@@ -545,9 +566,6 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
             },
             ServerToClientMsg::QueryTerminalSize => {
                 server_to_client_msg::Message::QueryTerminalSize(QueryTerminalSizeMsg {})
-            },
-            ServerToClientMsg::StartWebServer => {
-                server_to_client_msg::Message::StartWebServer(StartWebServerMsg {})
             },
             ServerToClientMsg::RenamedSession { name } => {
                 server_to_client_msg::Message::RenamedSession(RenamedSessionMsg { name })
@@ -630,6 +648,9 @@ impl From<ServerToClientMsg> for ProtoServerToClientMsg {
             },
             ServerToClientMsg::PaneMirror { payload } => {
                 server_to_client_msg::Message::PaneMirror(ServerPaneMirrorMsg { payload })
+            },
+            ServerToClientMsg::SessionEvent { json } => {
+                server_to_client_msg::Message::SessionEvent(SessionEventMsg { json })
             },
         };
 
@@ -828,9 +849,6 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
             Some(server_to_client_msg::Message::QueryTerminalSize(_)) => {
                 Ok(ServerToClientMsg::QueryTerminalSize)
             },
-            Some(server_to_client_msg::Message::StartWebServer(_)) => {
-                Ok(ServerToClientMsg::StartWebServer)
-            },
             Some(server_to_client_msg::Message::RenamedSession(renamed)) => {
                 Ok(ServerToClientMsg::RenamedSession { name: renamed.name })
             },
@@ -931,6 +949,9 @@ impl TryFrom<ProtoServerToClientMsg> for ServerToClientMsg {
                 Ok(ServerToClientMsg::PaneMirror {
                     payload: msg.payload,
                 })
+            },
+            Some(server_to_client_msg::Message::SessionEvent(msg)) => {
+                Ok(ServerToClientMsg::SessionEvent { json: msg.json })
             },
             None => Err(anyhow!("Empty ServerToClientMsg message")),
         }
@@ -1212,7 +1233,9 @@ impl From<crate::input::options::Options>
             hidden_bars_notification: options.hidden_bars_notification,
             mode_hints_when_bars_hidden: options.mode_hints_when_bars_hidden,
             show_startup_tips: options.show_startup_tips,
+            redact_diagnostics: options.redact_diagnostics,
             show_release_notes: options.show_release_notes,
+            show_setup_screen: options.show_setup_screen,
             advanced_mouse_actions: options.advanced_mouse_actions,
             mouse_scroll_resize: options.mouse_scroll_resize,
             scroll_mode_sync: options.scroll_mode_sync,
@@ -1394,7 +1417,9 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             hidden_bars_notification: options.hidden_bars_notification,
             mode_hints_when_bars_hidden: options.mode_hints_when_bars_hidden,
             show_startup_tips: options.show_startup_tips,
+            redact_diagnostics: options.redact_diagnostics,
             show_release_notes: options.show_release_notes,
+            show_setup_screen: options.show_setup_screen,
             advanced_mouse_actions: options.advanced_mouse_actions,
             mouse_scroll_resize: options.mouse_scroll_resize,
             scroll_mode_sync: options.scroll_mode_sync,
@@ -1491,6 +1516,7 @@ impl From<crate::input::actions::Action>
             DenyAction,
             DetachAction,
             DismissInfoPopupsAction,
+            DumpDiagnosticsAction,
             DumpLayoutAction,
             DumpScreenAction,
             EditFileAction,
@@ -2492,6 +2518,16 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::ListClients => {
                 ActionType::ListClients(ListClientsAction {})
             },
+            crate::input::actions::Action::DumpDiagnostics {
+                sections,
+                output_json,
+            } => ActionType::DumpDiagnostics(DumpDiagnosticsAction {
+                sections: sections
+                    .into_iter()
+                    .map(crate::plugin_api::diagnostics::encode_section)
+                    .collect(),
+                output_json,
+            }),
             crate::input::actions::Action::ListPanes {
                 show_tab,
                 show_command,
@@ -3594,6 +3630,16 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 })
             },
             ActionType::ListClients(_) => Ok(crate::input::actions::Action::ListClients),
+            ActionType::DumpDiagnostics(dump_diagnostics_action) => {
+                Ok(crate::input::actions::Action::DumpDiagnostics {
+                    sections: dump_diagnostics_action
+                        .sections
+                        .into_iter()
+                        .map(crate::plugin_api::diagnostics::decode_section)
+                        .collect(),
+                    output_json: dump_diagnostics_action.output_json,
+                })
+            },
             ActionType::ListPanes(list_panes_action) => {
                 Ok(crate::input::actions::Action::ListPanes {
                     show_tab: list_panes_action.show_tab,
@@ -4029,6 +4075,7 @@ impl From<crate::data::ConnectToSession>
             layout: connect.layout.map(|l| l.into()),
             cwd: connect.cwd.map(|p| p.to_string_lossy().to_string()),
             switch_context: connect.switch_context.map(|c| c.into()),
+            remote_url: connect.remote_url,
         }
     }
 }
@@ -4047,6 +4094,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::ConnectToSes
             layout: connect.layout.map(|l| l.try_into()).transpose()?,
             cwd: connect.cwd.map(PathBuf::from),
             switch_context: connect.switch_context.map(|c| c.try_into()).transpose()?,
+            remote_url: connect.remote_url,
         })
     }
 }

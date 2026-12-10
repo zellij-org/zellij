@@ -19,19 +19,12 @@ pub(super) fn mark_units(cells: &mut [RowCell]) {
             col += 1;
             continue;
         }
-        let mut end = col + 1;
-        let mut members = 1;
-        loop {
-            while end < cols && cells[end].occupancy == Occupancy::WideTail {
-                end += 1;
-            }
-            if end < cols && cells[end].continuation {
-                end += 1;
-                members += 1;
-                continue;
-            }
-            break;
-        }
+        let (end, members) = unit_extent(
+            col,
+            cols,
+            |at| cells[at].occupancy,
+            |at| cells[at].continuation,
+        );
         let complex = members > 1 || cells[col].cluster;
         cells[col].unit_end = end;
         if complex {
@@ -41,6 +34,28 @@ pub(super) fn mark_units(cells: &mut [RowCell]) {
         }
         col = end;
     }
+}
+
+pub(super) fn unit_extent(
+    start: usize,
+    cols: usize,
+    occupancy: impl Fn(usize) -> Occupancy,
+    continues: impl Fn(usize) -> bool,
+) -> (usize, usize) {
+    let mut end = start + 1;
+    let mut members = 1;
+    loop {
+        while end < cols && occupancy(end) == Occupancy::WideTail {
+            end += 1;
+        }
+        if end < cols && continues(end) {
+            end += 1;
+            members += 1;
+            continue;
+        }
+        break;
+    }
+    (end, members)
 }
 
 pub(super) fn same_ink(left: &CellPaint, right: &CellPaint) -> bool {

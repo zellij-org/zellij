@@ -271,7 +271,7 @@ pub(crate) mod xdg {
              \n\
              [Desktop Action new-window]\n\
              Name=New Window\n\
-             Exec={exec} terminal\n"
+             Exec={exec} terminal --new-session\n"
         )
     }
 
@@ -581,7 +581,7 @@ pub(crate) mod xdg {
             );
             assert_eq!(
                 value(&section("new-window"), "Exec"),
-                "/opt/zellij terminal"
+                "/opt/zellij terminal --new-session"
             );
         }
 
