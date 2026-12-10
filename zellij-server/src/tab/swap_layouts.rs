@@ -38,22 +38,41 @@ impl SwapLayouts {
     pub fn set_base_layout(&mut self, layout: (TiledPaneLayout, Vec<FloatingPaneLayout>)) {
         let mut base_swap_tiled_layout = BTreeMap::new();
         let mut base_swap_floating_layout = BTreeMap::new();
-        let tiled_panes_count = layout.0.pane_count();
-        let floating_panes_count = layout.1.len();
+        let (mut tiled_layout, mut floating_layouts) = layout;
+        // Strip pane names from the BASE swap layout template so that reapplying BASE
+        // (for example after closing a restored named popup and opening a new floating shell)
+        // preserves geometry without overwriting the new pane's title with an old pane's name.
+        Self::clear_tiled_layout_names(&mut tiled_layout);
+        for floating_layout in &mut floating_layouts {
+            floating_layout.name = None;
+        }
+        let tiled_panes_count = tiled_layout.pane_count();
+        let floating_panes_count = floating_layouts.len();
         // we set ExactPanes to the current panes in the layout, because the base layout is not
         // intended to be progressive - i.e. to have additional panes added to it
         // we also don't want it to be applied for less than the expected amount of panes, because
         // then unintended things can happen
         // we still want to keep it around in case we'd like to swap layouts without adding panes
-        base_swap_tiled_layout.insert(LayoutConstraint::ExactPanes(tiled_panes_count), layout.0);
-        base_swap_floating_layout
-            .insert(LayoutConstraint::ExactPanes(floating_panes_count), layout.1);
+        base_swap_tiled_layout.insert(
+            LayoutConstraint::ExactPanes(tiled_panes_count),
+            tiled_layout,
+        );
+        base_swap_floating_layout.insert(
+            LayoutConstraint::ExactPanes(floating_panes_count),
+            floating_layouts,
+        );
         self.swap_tiled_layouts
             .insert(0, (base_swap_tiled_layout, Some("BASE".into())));
         self.swap_floating_layouts
             .insert(0, (base_swap_floating_layout, Some("BASE".into())));
         self.current_tiled_layout_position = 0;
         self.current_floating_layout_position = 0;
+    }
+    fn clear_tiled_layout_names(layout: &mut TiledPaneLayout) {
+        layout.name = None;
+        for child in &mut layout.children {
+            Self::clear_tiled_layout_names(child);
+        }
     }
     pub fn set_swap_tiled_layouts(&mut self, new_swap_tiled_layouts: Vec<SwapTiledLayout>) {
         self.swap_tiled_layouts = new_swap_tiled_layouts;
