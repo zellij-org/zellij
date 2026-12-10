@@ -79,6 +79,7 @@ pub(crate) struct State {
     is_web_client: bool,
     current_session_last_saved_time: Option<u64>,
     is_visible: bool,
+    session_list_timer_armed: bool,
     pub(crate) panel: Panel,
     current_panes: PaneManifest,
     last_tab_count: Option<usize>,
@@ -251,14 +252,21 @@ impl ZellijPlugin for State {
 }
 
 impl State {
-    fn refresh_session_list(&mut self) -> bool {
+    fn arm_session_list_timer(&mut self) {
+        if !self.is_multi_screen || !self.is_visible || self.session_list_timer_armed {
+            return;
+        }
         timers::start(
             timers::TimerOwner::SessionList,
             SESSION_LIST_REFRESH_SECONDS,
         );
-        if !self.is_visible {
+        self.session_list_timer_armed = true;
+    }
+    fn refresh_session_list(&mut self) -> bool {
+        if !self.is_multi_screen || !self.is_visible {
             return false;
         }
+        self.arm_session_list_timer();
         match get_session_list() {
             Ok(snapshot) => self.handle_event(Event::SessionUpdate(
                 snapshot.live_sessions,
@@ -342,7 +350,10 @@ impl State {
                     self.inbox.spinner_armed = false;
                     return self.is_visible && self.inbox_is_shown();
                 },
-                Some(timers::TimerOwner::SessionList) => return self.refresh_session_list(),
+                Some(timers::TimerOwner::SessionList) => {
+                    self.session_list_timer_armed = false;
+                    return self.refresh_session_list();
+                },
                 None => return self.remote.handle_timer(),
             },
             Event::BeforeClose => {
@@ -361,6 +372,8 @@ impl State {
                 if is_visible && !was_visible {
                     if self.panel.size.is_some() {
                         self.panel.request_suggestions();
+                    } else if self.is_multi_screen {
+                        self.refresh_session_list();
                     }
                     should_render = true;
                     if !app_panel::is_enabled()
@@ -5738,5 +5751,20 @@ mod multi_screen_tests {
                 .resurrectable_sessions
                 .delete_all_dead_sessions_warning
         );
+    }
+
+    #[test]
+    fn multi_screen_session_list_timer_pauses_while_hidden_and_deduplicates() {
+        let mut state = State::default();
+        state.apply_configuration(&config(&[("multi_screen", "true")]));
+
+        state.arm_session_list_timer();
+        state.arm_session_list_timer();
+        assert!(state.session_list_timer_armed);
+
+        state.handle_event(Event::Visible(false));
+        assert!(!state.handle_event(Event::Timer(SESSION_LIST_REFRESH_SECONDS)));
+        assert!(!state.session_list_timer_armed);
+        assert_eq!(timers::fired(), None);
     }
 }
