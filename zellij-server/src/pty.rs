@@ -61,7 +61,10 @@ pub enum ClientTabIndexOrPaneId {
     ClientIdNoFocus(ClientId),
     TabIndex(usize),
     TabIndexNoFocus(usize),
+    /// Target the tab containing this pane without focusing the new pane.
     PaneId(PaneId),
+    /// Target the tab containing this pane and focus the new pane.
+    PaneIdFocus(PaneId),
 }
 
 /// Instructions related to PTYs (pseudoterminals).
@@ -1206,7 +1209,8 @@ impl Pty {
             ClientTabIndexOrPaneId::TabIndex(_) | ClientTabIndexOrPaneId::TabIndexNoFocus(_) => {
                 terminal_action.unwrap_or_else(|| self.get_default_terminal(None, None))
             },
-            ClientTabIndexOrPaneId::PaneId(pane_id) => {
+            ClientTabIndexOrPaneId::PaneId(pane_id)
+            | ClientTabIndexOrPaneId::PaneIdFocus(pane_id) => {
                 let mut terminal_action =
                     terminal_action.unwrap_or_else(|| self.get_default_terminal(None, None));
                 self.fill_cwd_from_pane_id(&mut terminal_action, &pane_id);
