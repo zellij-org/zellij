@@ -890,6 +890,49 @@ impl UnixPtyBackend {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn has_unfiltered_signal_char(&self, terminal_id: u32) -> bool {
+        use termios::SpecialCharacterIndices::*;
+        use zellij_utils::input::paste::is_filtered_control_byte;
+
+        let Ok(master) = self.terminal_fd_for_run(terminal_id, None) else {
+            return false;
+        };
+        let Ok(settings) = termios::tcgetattr(master.as_ref()) else {
+            return false;
+        };
+        if !settings.local_flags.contains(termios::LocalFlags::ISIG) {
+            return false;
+        }
+        [
+            VINTR,
+            VQUIT,
+            VSUSP,
+            #[cfg(target_os = "macos")]
+            VDSUSP,
+        ]
+        .into_iter()
+        .any(|index| {
+            #[cfg(target_os = "macos")]
+            if index == VDSUSP && !settings.local_flags.contains(termios::LocalFlags::IEXTEN) {
+                return false;
+            }
+            let byte = settings.control_chars[index as usize];
+            byte != libc::_POSIX_VDISABLE && !is_filtered_control_byte(byte)
+        })
+    }
+
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+    pub(crate) fn attach_test_master(&self, terminal_id: u32, master: OwnedFd) {
+        self.terminal_id_to_raw_fd.lock().unwrap().insert(
+            terminal_id,
+            Some(TerminalEndpoint {
+                generation: None,
+                fd: Arc::new(master),
+            }),
+        );
+    }
+
     pub fn write_to_tty_stdin_for_run(
         &self,
         terminal_id: u32,

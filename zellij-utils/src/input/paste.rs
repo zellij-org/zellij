@@ -5,8 +5,12 @@
 /// CR from the control range. Bytes below 0x80 never occur inside a
 /// multi-byte UTF-8 sequence, so UTF-8 text stays valid.
 pub fn without_control_bytes(mut bytes: Vec<u8>) -> Vec<u8> {
-    bytes.retain(|b| !matches!(b, 0x00..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f | 0x7f));
+    bytes.retain(|&byte| !is_filtered_control_byte(byte));
     bytes
+}
+
+pub fn is_filtered_control_byte(byte: u8) -> bool {
+    matches!(byte, 0x00..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f | 0x7f)
 }
 
 #[cfg(test)]

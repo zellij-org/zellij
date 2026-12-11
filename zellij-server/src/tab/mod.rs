@@ -6183,6 +6183,7 @@ impl Tab {
     /// before the marker protocol can read a one-byte body as a keypress: a
     /// permission prompt, or the nested-session overlay this client sees on
     /// the pane (without a client the paste never reaches the overlay).
+    /// Also refuse a paste if the tty can treat a byte kept by the filter as a signal.
     pub(crate) fn paste_refusal(
         &self,
         pane_id: PaneId,
@@ -6196,7 +6197,20 @@ impl Tab {
                 .and_then(|pane| pane.guest_modal_selection(client_id))
                 .is_some()
         });
-        overlay_open.then_some("the pane is waiting for a nested-session choice")
+        if overlay_open {
+            return Some("the pane is waiting for a nested-session choice");
+        }
+        if let PaneId::Terminal(terminal_id) = pane_id {
+            let running = self
+                .get_pane_with_id(pane_id)
+                .is_some_and(|pane| !pane.is_held());
+            if running && self.os_api.has_unfiltered_signal_char(terminal_id) {
+                return Some(
+                    "the terminal has a signal character remapped to a byte allowed in pastes",
+                );
+            }
+        }
+        None
     }
 
     /// Plugin paste protocol: begin arms the buffer, the body appends, and

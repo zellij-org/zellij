@@ -713,6 +713,10 @@ pub trait ServerOsApi: Send + Sync {
     }
     /// Write bytes to the standard input of the virtual terminal referred to by `terminal_id`.
     fn write_to_tty_stdin(&self, terminal_id: u32, buf: &[u8]) -> Result<usize>;
+    /// Check whether an enabled terminal signal character survives the paste filter.
+    fn has_unfiltered_signal_char(&self, _terminal_id: u32) -> bool {
+        false
+    }
     /// Write `buf` only if `terminal_id` still has `generation`.
     ///
     /// `None` is an unstamped write from before any run was adopted. A
@@ -920,6 +924,10 @@ impl ServerOsApi for ServerOsInputOutput {
     fn write_to_tty_stdin(&self, terminal_id: u32, buf: &[u8]) -> Result<usize> {
         self.pty_backend
             .write_to_tty_stdin_for_run(terminal_id, None, buf)
+    }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    fn has_unfiltered_signal_char(&self, terminal_id: u32) -> bool {
+        self.pty_backend.has_unfiltered_signal_char(terminal_id)
     }
     fn write_to_tty_stdin_for_run(
         &self,
@@ -1238,6 +1246,13 @@ pub fn get_server_os_input() -> Result<ServerOsInputOutput, std::io::Error> {
         client_senders: Arc::new(Mutex::new(HashMap::new())),
         cached_resizes: Arc::new(Mutex::new(None)),
     })
+}
+
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+impl ServerOsInputOutput {
+    pub(crate) fn attach_test_master(&self, terminal_id: u32, master: std::os::fd::OwnedFd) {
+        self.pty_backend.attach_test_master(terminal_id, master);
+    }
 }
 
 use crate::pty_writer::PtyWriteInstruction;

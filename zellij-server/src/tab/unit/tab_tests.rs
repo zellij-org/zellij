@@ -18619,6 +18619,99 @@ fn bracketed_paste_carries_no_control_bytes() {
     );
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn marked_paste_checks_remapped_signals_on_the_pty_master() {
+    use nix::pty::openpty;
+    use nix::sys::termios::{self, InputFlags, LocalFlags, SetArg, SpecialCharacterIndices::*};
+
+    let pty = openpty(None, &None).unwrap();
+    let os_api = crate::os_input_output::get_server_os_input().unwrap();
+    os_api.attach_test_master(1, pty.master);
+    let mut tab = create_new_tab(Size { cols: 80, rows: 24 }, true);
+    tab.os_api = Box::new(os_api.clone());
+    tab.handle_pty_bytes(1, b"\x1b[?2004h".to_vec()).unwrap();
+    let rx = install_budgeted_pty_writer(&mut tab, Arc::new(PtyIngressBudget::new()));
+
+    let default = termios::tcgetattr(&pty.slave).unwrap();
+    let mut signals_enabled = default.clone();
+    signals_enabled.local_flags.insert(LocalFlags::ISIG);
+    signals_enabled.local_flags.remove(LocalFlags::IEXTEN);
+    let body = b"100%\x03".to_vec();
+
+    for index in [
+        VINTR,
+        VQUIT,
+        VSUSP,
+        #[cfg(target_os = "macos")]
+        VDSUSP,
+    ] {
+        let mut settings = signals_enabled.clone();
+        #[cfg(target_os = "macos")]
+        settings
+            .local_flags
+            .set(LocalFlags::IEXTEN, index == VDSUSP);
+        settings.control_chars[index as usize] = b'%';
+        termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &settings).unwrap();
+
+        for body in [body.as_slice(), b"plain text"] {
+            let (completion, mut caller) = completion_and_receiver();
+            let Err(error) = tab.paste_to_active_terminal(body.to_vec(), 1, Some(completion))
+            else {
+                panic!("remapped {index:?} must refuse {body:?}");
+            };
+            let reported = caller.try_recv().expect("the caller receives the refusal");
+            assert_eq!(reported.exit_status, Some(1), "{index:?}, {body:?}");
+            assert_eq!(reported.error_message, Some(error.to_string()));
+            assert!(error.to_string().contains("signal character remapped"));
+            assert!(drain_pty_writer(&rx).is_empty(), "{index:?}, {body:?}");
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    let dsusp_without_iexten = {
+        let mut settings = signals_enabled.clone();
+        settings.control_chars[VDSUSP as usize] = b'%';
+        settings
+    };
+    let mut remapped = signals_enabled;
+    remapped.control_chars[VINTR as usize] = b'%';
+    let mut signals_off = remapped.clone();
+    signals_off.local_flags.remove(LocalFlags::ISIG);
+    let mut intr_disabled = remapped.clone();
+    intr_disabled.control_chars[VINTR as usize] = libc::_POSIX_VDISABLE;
+    let mut zsh_like = default.clone();
+    zsh_like
+        .input_flags
+        .insert(InputFlags::INLCR | InputFlags::ICRNL);
+
+    for (scenario, settings) in [
+        ("default", default),
+        ("ISIG off", signals_off),
+        ("VINTR disabled", intr_disabled),
+        ("INLCR and ICRNL", zsh_like),
+        #[cfg(target_os = "macos")]
+        ("VDSUSP remapped with IEXTEN off", dsusp_without_iexten),
+    ] {
+        termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &settings).unwrap();
+        tab.paste_to_active_terminal(body.clone(), 1, None)
+            .unwrap_or_else(|error| panic!("{scenario}: {error}"));
+        let writes = drain_pty_writer(&rx);
+        assert_eq!(writes.len(), 1, "{scenario}");
+        assert_eq!(
+            pty_write_bytes(&writes[0]),
+            Some((1, b"\x1b[200~100%\x1b[201~".as_slice())),
+            "{scenario}"
+        );
+    }
+
+    termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &remapped).unwrap();
+    tab.hold_pane(PaneId::Terminal(1), Some(0), false, RunCommand::default());
+    let error = tab.paste_to_active_terminal(body, 1, None).unwrap_err();
+    assert!(error.to_string().contains("its command is not running"));
+    assert!(drain_pty_writer(&rx).is_empty());
+}
+
 #[test]
 fn rejected_bracketed_paste_does_not_submit_a_begin_marker_alone() {
     let size = Size {
