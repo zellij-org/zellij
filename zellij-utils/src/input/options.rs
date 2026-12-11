@@ -1,5 +1,4 @@
 //! Handles cli and configuration options
-use crate::cli::Command;
 use crate::data::{HiddenBars, InputMode, ThemeHue, WebSharing};
 use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -148,6 +147,7 @@ impl PaneFrameStyle {
         }
         match options.pane_frame_style {
             Some(PaneFrameStyle::Full) => PaneFrameStyle::Full,
+            Some(PaneFrameStyle::None) => PaneFrameStyle::None,
             _ => PaneFrameStyle::Titles,
         }
     }
@@ -205,8 +205,6 @@ impl FromStr for StackListOrientation {
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, Serialize, Args)]
 /// Options that can be set either through the config file,
 /// or cli flags - cli flags should take precedence over the config file
-/// TODO: In order to correctly parse boolean flags, this is currently split
-/// into Options and CliOptions, this could be a good candidate for a macro
 pub struct Options {
     /// Allow plugins to use a more simplified layout
     /// that is compatible with more fonts (true or false)
@@ -481,6 +479,18 @@ pub struct Options {
     #[clap(long, value_parser)]
     #[serde(default)]
     pub show_startup_tips: Option<bool>,
+
+    /// Whether diagnostics (DevTools, `zellij action dump-diagnostics`) leave
+    /// out text from outside Zellij: plugins' arguments, paths, URLs, file
+    /// names and error details, which stay in Zellij's log, and in DevTools
+    /// pane titles and tab names. A plugin's own file name or alias remains.
+    /// Off, every diagnostics reader sees full details, of errors logged
+    /// earlier too. It is the session's: on while any attached client turns
+    /// it on
+    /// default is true
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub redact_diagnostics: Option<bool>,
 
     /// Whether to show release notes on first run of a new version
     /// default is true
@@ -807,6 +817,7 @@ impl Options {
             .stacked_pane_list_orientation
             .or(self.stacked_pane_list_orientation);
         let show_startup_tips = other.show_startup_tips.or(self.show_startup_tips);
+        let redact_diagnostics = other.redact_diagnostics.or(self.redact_diagnostics);
         let show_release_notes = other.show_release_notes.or(self.show_release_notes);
         let show_setup_screen = other.show_setup_screen.or(self.show_setup_screen);
         let advanced_mouse_actions = other.advanced_mouse_actions.or(self.advanced_mouse_actions);
@@ -914,6 +925,7 @@ impl Options {
             stacked_resize,
             stacked_pane_list,
             show_startup_tips,
+            redact_diagnostics,
             show_release_notes,
             show_setup_screen,
             advanced_mouse_actions,
@@ -944,248 +956,6 @@ impl Options {
             bars_hidden_on_start,
             hidden_bars_notification,
             mode_hints_when_bars_hidden,
-        }
-    }
-
-    /// Merges two [`Options`] structs,
-    /// - `Some` in `other` will supersede a `Some` in `self`
-    /// - `Some(bool)` in `other` will toggle a `Some(bool)` in `self`
-    // TODO: Maybe a good candidate for a macro?
-    pub fn merge_from_cli(&self, other: Options) -> Options {
-        let merge_bool = |opt_other: Option<bool>, opt_self: Option<bool>| {
-            if opt_other.is_some() ^ opt_self.is_some() {
-                opt_other.or(opt_self)
-            } else if opt_other.is_some() && opt_self.is_some() {
-                Some(opt_other.unwrap() ^ opt_self.unwrap())
-            } else {
-                None
-            }
-        };
-
-        let simplified_ui = merge_bool(other.simplified_ui, self.simplified_ui);
-        let mouse_mode = merge_bool(other.mouse_mode, self.mouse_mode);
-        let pane_frames = merge_bool(other.pane_frames, self.pane_frames);
-        let pane_frame_style = other.pane_frame_style.or(self.pane_frame_style);
-        let auto_layout = merge_bool(other.auto_layout, self.auto_layout);
-        let mirror_session = merge_bool(other.mirror_session, self.mirror_session);
-        let session_serialization =
-            merge_bool(other.session_serialization, self.session_serialization);
-        let serialize_pane_viewport =
-            merge_bool(other.serialize_pane_viewport, self.serialize_pane_viewport);
-
-        let default_mode = other.default_mode.or(self.default_mode);
-        let default_shell = other.default_shell.or_else(|| self.default_shell.clone());
-        let default_cwd = other.default_cwd.or_else(|| self.default_cwd.clone());
-        let default_layout = other.default_layout.or_else(|| self.default_layout.clone());
-        let layout_dir = other.layout_dir.or_else(|| self.layout_dir.clone());
-        let theme_dir = other.theme_dir.or_else(|| self.theme_dir.clone());
-        let keybinds_dir = other.keybinds_dir.or_else(|| self.keybinds_dir.clone());
-        let keybinds_preset = other
-            .keybinds_preset
-            .or_else(|| self.keybinds_preset.clone());
-        let keybinds_primary = other
-            .keybinds_primary
-            .or_else(|| self.keybinds_primary.clone());
-        let keybinds_secondary = other
-            .keybinds_secondary
-            .or_else(|| self.keybinds_secondary.clone());
-        let keybinds_unlock = other
-            .keybinds_unlock
-            .or_else(|| self.keybinds_unlock.clone());
-        let theme = other.theme.or_else(|| self.theme.clone());
-        let theme_dark = other.theme_dark.or_else(|| self.theme_dark.clone());
-        let theme_light = other.theme_light.or_else(|| self.theme_light.clone());
-        let explicit_theme_hue = other.explicit_theme_hue.or(self.explicit_theme_hue);
-        let on_force_close = other.on_force_close.or(self.on_force_close);
-        let scroll_buffer_size = other.scroll_buffer_size.or(self.scroll_buffer_size);
-        let copy_command = other.copy_command.or_else(|| self.copy_command.clone());
-        let copy_clipboard = other.copy_clipboard.or(self.copy_clipboard);
-        let copy_on_select = other.copy_on_select.or(self.copy_on_select);
-        let osc8_hyperlinks = other.osc8_hyperlinks.or(self.osc8_hyperlinks);
-        let scrollback_editor = other
-            .scrollback_editor
-            .or_else(|| self.scrollback_editor.clone());
-        let session_name = other.session_name.or_else(|| self.session_name.clone());
-        let attach_to_session = other
-            .attach_to_session
-            .or_else(|| self.attach_to_session.clone());
-        let scrollback_lines_to_serialize = other
-            .scrollback_lines_to_serialize
-            .or_else(|| self.scrollback_lines_to_serialize.clone());
-        let styled_underlines = other.styled_underlines.or(self.styled_underlines);
-        let serialization_interval = other.serialization_interval.or(self.serialization_interval);
-        let disable_session_metadata = other
-            .disable_session_metadata
-            .or(self.disable_session_metadata);
-        let support_kitty_keyboard_protocol = other
-            .support_kitty_keyboard_protocol
-            .or(self.support_kitty_keyboard_protocol);
-        let support_kitty_graphics_protocol = other
-            .support_kitty_graphics_protocol
-            .or(self.support_kitty_graphics_protocol);
-        let grapheme_clusters = other.grapheme_clusters.or(self.grapheme_clusters);
-        let mirror_resizes_source_pane = other
-            .mirror_resizes_source_pane
-            .or(self.mirror_resizes_source_pane);
-        let live_view_release_key = other
-            .live_view_release_key
-            .or_else(|| self.live_view_release_key.clone());
-        let web_server = other.web_server.or(self.web_server);
-        let web_sharing = other.web_sharing.or(self.web_sharing);
-        let stacked_resize = other.stacked_resize.or(self.stacked_resize);
-        let stacked_pane_list = other.stacked_pane_list.or(self.stacked_pane_list);
-        let stacked_pane_list_orientation = other
-            .stacked_pane_list_orientation
-            .or(self.stacked_pane_list_orientation);
-        let show_startup_tips = other.show_startup_tips.or(self.show_startup_tips);
-        let show_release_notes = other.show_release_notes.or(self.show_release_notes);
-        let show_setup_screen = other.show_setup_screen.or(self.show_setup_screen);
-        let advanced_mouse_actions = other.advanced_mouse_actions.or(self.advanced_mouse_actions);
-        let mouse_scroll_resize = other.mouse_scroll_resize.or(self.mouse_scroll_resize);
-        let scroll_mode_sync = other.scroll_mode_sync.or(self.scroll_mode_sync);
-        let mouse_hover_effects = other.mouse_hover_effects.or(self.mouse_hover_effects);
-        let mouse_hover_tips = other.mouse_hover_tips.or(self.mouse_hover_tips);
-        let visual_bell = other.visual_bell.or(self.visual_bell);
-        let focus_follows_mouse = merge_bool(other.focus_follows_mouse, self.focus_follows_mouse);
-        let mouse_click_through = merge_bool(other.mouse_click_through, self.mouse_click_through);
-        let context_menu_enabled = other.context_menu_enabled.or(self.context_menu_enabled);
-        let osc133_command_selection = other
-            .osc133_command_selection
-            .or(self.osc133_command_selection);
-        let word_separators = other
-            .word_separators
-            .or_else(|| self.word_separators.clone());
-        let host_notification_protocol = other
-            .host_notification_protocol
-            .or(self.host_notification_protocol);
-        let web_server_ip = other.web_server_ip.or(self.web_server_ip);
-        let web_server_port = other.web_server_port.or(self.web_server_port);
-        let web_server_cert = other
-            .web_server_cert
-            .or_else(|| self.web_server_cert.clone());
-        let web_server_key = other.web_server_key.or_else(|| self.web_server_key.clone());
-        let enforce_https_for_localhost = other
-            .enforce_https_for_localhost
-            .or(self.enforce_https_for_localhost);
-        let dangerously_allow_web_serving_without_a_certificate = other
-            .dangerously_allow_web_serving_without_a_certificate
-            .or(self.dangerously_allow_web_serving_without_a_certificate);
-        let post_command_discovery_hook = other
-            .post_command_discovery_hook
-            .or_else(|| self.post_command_discovery_hook.clone());
-        let client_async_worker_tasks = other
-            .client_async_worker_tasks
-            .or(self.client_async_worker_tasks);
-        let nested_session_handling = other
-            .nested_session_handling
-            .or(self.nested_session_handling);
-        let dangerously_enable_paste_buffer_read = other
-            .dangerously_enable_paste_buffer_read
-            .or(self.dangerously_enable_paste_buffer_read);
-        let session_indicator = merge_bool(other.session_indicator, self.session_indicator);
-        let swap_layout_notification = merge_bool(
-            other.swap_layout_notification,
-            self.swap_layout_notification,
-        );
-        let on_quit = other.on_quit.or(self.on_quit);
-        let bars_hidden_on_start = other
-            .bars_hidden_on_start
-            .or(self.bars_hidden_on_start.clone());
-        let hidden_bars_notification = merge_bool(
-            other.hidden_bars_notification,
-            self.hidden_bars_notification,
-        );
-        let mode_hints_when_bars_hidden = merge_bool(
-            other.mode_hints_when_bars_hidden,
-            self.mode_hints_when_bars_hidden,
-        );
-
-        Options {
-            stacked_pane_list_orientation,
-            simplified_ui,
-            theme,
-            theme_dark,
-            theme_light,
-            explicit_theme_hue,
-            default_mode,
-            default_shell,
-            default_cwd,
-            default_layout,
-            layout_dir,
-            theme_dir,
-            keybinds_dir,
-            keybinds_preset,
-            keybinds_primary,
-            keybinds_secondary,
-            keybinds_unlock,
-            mouse_mode,
-            pane_frames,
-            pane_frame_style,
-            mirror_session,
-            on_force_close,
-            scroll_buffer_size,
-            copy_command,
-            copy_clipboard,
-            copy_on_select,
-            osc8_hyperlinks,
-            scrollback_editor,
-            session_name,
-            attach_to_session,
-            auto_layout,
-            session_serialization,
-            serialize_pane_viewport,
-            scrollback_lines_to_serialize,
-            styled_underlines,
-            serialization_interval,
-            disable_session_metadata,
-            support_kitty_keyboard_protocol,
-            support_kitty_graphics_protocol,
-            grapheme_clusters,
-            mirror_resizes_source_pane,
-            live_view_release_key,
-            web_server,
-            web_sharing,
-            stacked_resize,
-            stacked_pane_list,
-            show_startup_tips,
-            show_release_notes,
-            show_setup_screen,
-            advanced_mouse_actions,
-            mouse_scroll_resize,
-            scroll_mode_sync,
-            mouse_hover_effects,
-            mouse_hover_tips,
-            visual_bell,
-            focus_follows_mouse,
-            mouse_click_through,
-            context_menu_enabled,
-            osc133_command_selection,
-            word_separators,
-            host_notification_protocol,
-            web_server_ip,
-            web_server_port,
-            web_server_cert,
-            web_server_key,
-            enforce_https_for_localhost,
-            dangerously_allow_web_serving_without_a_certificate,
-            post_command_discovery_hook,
-            client_async_worker_tasks,
-            nested_session_handling,
-            dangerously_enable_paste_buffer_read,
-            session_indicator,
-            swap_layout_notification,
-            on_quit,
-            bars_hidden_on_start,
-            hidden_bars_notification,
-            mode_hints_when_bars_hidden,
-        }
-    }
-
-    pub fn from_cli(&self, other: Option<Command>) -> Options {
-        if let Some(Command::Options(options)) = other {
-            Options::merge_from_cli(self, options.into())
-        } else {
-            self.to_owned()
         }
     }
 }
@@ -1213,6 +983,21 @@ mod tests {
             PaneFrameStyle::None
         );
         assert!("bogus".parse::<PaneFrameStyle>().is_err());
+    }
+
+    #[test]
+    fn pane_frame_style_none_is_respected_when_pane_frames_is_true() {
+        // Regression test: `pane_frames true` + `pane_frame_style "none"` (the combination
+        // the KDL config comments suggest using to fully hide frames while keeping the
+        // top-level toggle on) used to silently fall back to the default `Titles` style,
+        // since `from_options` only special-cased `Full` and let everything else -
+        // including an explicit `None` - hit the `_ => Titles` wildcard.
+        let options = Options {
+            pane_frames: Some(true),
+            pane_frame_style: Some(PaneFrameStyle::None),
+            ..Default::default()
+        };
+        assert_eq!(PaneFrameStyle::from_options(&options), PaneFrameStyle::None);
     }
 
     #[test]
@@ -1302,43 +1087,6 @@ mod tests {
                 .merge(Options::default())
                 .host_notification_protocol,
             None
-        );
-        assert_eq!(
-            Options::default()
-                .merge_from_cli(Options::default())
-                .host_notification_protocol,
-            None
-        );
-    }
-
-    #[test]
-    fn a_host_notification_protocol_given_on_the_command_line_wins() {
-        let config = Options {
-            host_notification_protocol: Some(HostNotificationProtocol::Osc9),
-            ..Default::default()
-        };
-        let cli = Options {
-            host_notification_protocol: Some(HostNotificationProtocol::Off),
-            ..Default::default()
-        };
-        assert_eq!(
-            config.merge_from_cli(cli).host_notification_protocol,
-            Some(HostNotificationProtocol::Off)
-        );
-    }
-
-    #[test]
-    fn a_host_notification_protocol_absent_from_the_command_line_keeps_the_configured_one() {
-        let config = Options {
-            host_notification_protocol: Some(HostNotificationProtocol::Osc99),
-            ..Default::default()
-        };
-        assert_eq!(
-            config
-                .merge_from_cli(Options::default())
-                .host_notification_protocol,
-            Some(HostNotificationProtocol::Osc99),
-            "the option is carried over verbatim, not toggled like the boolean options are"
         );
     }
 }

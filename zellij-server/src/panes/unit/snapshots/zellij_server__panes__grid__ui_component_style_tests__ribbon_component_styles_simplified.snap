@@ -1,0 +1,107 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: "render_cases(&ribbon_cases(), 20, true)"
+---
+== rgb / unselected
+ 0 │ Tab #1             │
+   │aaaaaaaa............│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+
+== rgb / selected
+ 0 │ Tab #1             │
+   │aaaaaaaa............│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+
+== rgb / disabled
+ 0 │ Tab #1             │
+   │aaaaaaaa............│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) italic
+
+== rgb / emphasis
+ 0 │ Tab #1             │
+   │abbaaaaa............│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(79,26,34) bg=rgb(152,152,152) bold
+
+== rgb / selected_emphasis
+ 0 │ Tab #1             │
+   │abbaaaaa............│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+b: fg=rgb(99,11,20) bg=rgb(150,220,90) bold
+
+== rgb / italic
+ 0 │ Tab #1             │
+   │abbbaaaa............│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(11,11,11) bg=rgb(152,152,152) bold italic
+
+== rgb / two_in_a_row
+ 0 │ one  two           │
+   │aaaaabbbbb..........│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+b: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+
+== rgb / with_coordinates
+ 0 │    Tab #1          │
+   │...aaaaaaaaaaaaaa...│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+
+== eight_bit / unselected
+ 0 │ Tab #1             │
+   │aaaaaaaa............│
+
+a: fg=idx(16) bg=idx(145) bold
+
+== eight_bit / selected
+ 0 │ Tab #1             │
+   │aaaaaaaa............│
+
+a: fg=idx(16) bg=idx(156) bold
+
+== eight_bit / disabled
+ 0 │ Tab #1             │
+   │aaaaaaaa............│
+
+a: fg=idx(16) bg=idx(145) italic
+
+== eight_bit / emphasis
+ 0 │ Tab #1             │
+   │abbaaaaa............│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(52) bg=idx(145) bold
+
+== eight_bit / selected_emphasis
+ 0 │ Tab #1             │
+   │abbaaaaa............│
+
+a: fg=idx(16) bg=idx(156) bold
+b: fg=idx(88) bg=idx(156) bold
+
+== eight_bit / italic
+ 0 │ Tab #1             │
+   │abbbaaaa............│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(16) bg=idx(145) bold italic
+
+== eight_bit / two_in_a_row
+ 0 │ one  two           │
+   │aaaaabbbbb..........│
+
+a: fg=idx(16) bg=idx(156) bold
+b: fg=idx(16) bg=idx(145) bold
+
+== eight_bit / with_coordinates
+ 0 │    Tab #1          │
+   │...aaaaaaaaaaaaaa...│
+
+a: fg=idx(16) bg=idx(145) bold

@@ -1,19 +1,15 @@
+use crate::painting::{PaintStyle, Painted, PaintedLine};
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
 
+use crate::painting::Ink;
 use crate::status_bar::{action_key, style_key_with_modifier, LinePart};
 use zellij_tile::prelude::{actions::Action, *};
-use zellij_tile_utils::palette_match;
 
 macro_rules! strings {
-    ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+    ($PaintedLine:expr) => {{
+        let strings: &[Painted] = $PaintedLine;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = PaintedLine(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),
@@ -24,44 +20,44 @@ macro_rules! strings {
 }
 
 pub fn edit_scrollbuffer_full(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_0);
+    let green_color = Ink::Emphasis(0);
 
     let mut bits = vec![
-        Style::new().paint(" Tip: "),
-        Style::new().paint("Search through the scrollbuffer using your default "),
-        Style::new().fg(green_color).bold().paint("$EDITOR"),
-        Style::new().paint(" with "),
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().paint("Search through the scrollbuffer using your default "),
+        PaintStyle::new().fg(green_color).bold().paint("$EDITOR"),
+        PaintStyle::new().paint(" with "),
     ];
     bits.extend(add_keybinds(help));
     strings!(&bits)
 }
 
 pub fn edit_scrollbuffer_medium(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_0);
+    let green_color = Ink::Emphasis(0);
 
     let mut bits = vec![
-        Style::new().paint(" Tip: "),
-        Style::new().paint("Search the scrollbuffer using your "),
-        Style::new().fg(green_color).bold().paint("$EDITOR"),
-        Style::new().paint(" with "),
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().paint("Search the scrollbuffer using your "),
+        PaintStyle::new().fg(green_color).bold().paint("$EDITOR"),
+        PaintStyle::new().paint(" with "),
     ];
     bits.extend(add_keybinds(help));
     strings!(&bits)
 }
 
 pub fn edit_scrollbuffer_short(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_0);
+    let green_color = Ink::Emphasis(0);
 
     let mut bits = vec![
-        Style::new().paint(" Search using "),
-        Style::new().fg(green_color).bold().paint("$EDITOR"),
-        Style::new().paint(" with "),
+        PaintStyle::new().paint(" Search using "),
+        PaintStyle::new().fg(green_color).bold().paint("$EDITOR"),
+        PaintStyle::new().paint(" with "),
     ];
     bits.extend(add_keybinds(help));
     strings!(&bits)
 }
 
-fn add_keybinds<'a>(help: &'a ModeInfo) -> Vec<ANSIString<'a>> {
+fn add_keybinds<'a>(help: &'a ModeInfo) -> Vec<Painted<'a>> {
     let to_pane = action_key(
         &help.get_mode_keybinds(),
         &[Action::SwitchToMode {
@@ -79,16 +75,12 @@ fn add_keybinds<'a>(help: &'a ModeInfo) -> Vec<ANSIString<'a>> {
     );
 
     if edit_buffer.is_empty() {
-        return vec![Style::new().bold().paint("UNBOUND")];
+        return vec![PaintStyle::new().bold().paint("UNBOUND")];
     }
 
     let mut bits = vec![];
-    bits.extend(style_key_with_modifier(&to_pane, &help.style.colors, None));
-    bits.push(Style::new().paint(", "));
-    bits.extend(style_key_with_modifier(
-        &edit_buffer,
-        &help.style.colors,
-        None,
-    ));
+    bits.extend(style_key_with_modifier(&to_pane));
+    bits.push(PaintStyle::new().paint(", "));
+    bits.extend(style_key_with_modifier(&edit_buffer));
     bits
 }

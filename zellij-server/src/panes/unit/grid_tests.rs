@@ -6296,6 +6296,62 @@ fn row_without_scroll_has_no_bg_color() {
     );
 }
 
+// XTSAVE (CSI ? Pm s) and XTRESTORE (CSI ? Pm r) save and restore DEC private modes. Zellij
+// doesn't support them, so they must be ignored rather than run as SCOSC and DECSTBM (#6082).
+
+#[test]
+fn xtrestore_does_not_set_scroll_region_or_move_cursor() {
+    let content = b"one\r\ntwo\r\nthree\r\n\x1b[?1000;1006rAFTER";
+    let grid = create_grid_with_size_and_raw(10, 40, content);
+
+    assert_eq!(grid.scroll_region, (0, 9));
+    let vp = viewport_texts(&grid);
+    assert_eq!(vp[0], "one");
+    assert_eq!(vp[3], "AFTER");
+}
+
+#[test]
+fn xtrestore_keeps_pane_scrolling() {
+    let mut content = b"\x1b[?1000;1006r".to_vec();
+    for i in 1..=30 {
+        content.extend_from_slice(format!("line {}\r\n", i).as_bytes());
+    }
+    content.extend_from_slice(b"last");
+    let grid = create_grid_with_size_and_raw(10, 40, &content);
+
+    let vp = viewport_texts(&grid);
+    assert_eq!(vp[0], "line 22");
+    assert_eq!(vp[8], "line 30");
+    assert_eq!(vp[9], "last");
+    assert_eq!(scrollback_texts(&grid).len(), 21);
+}
+
+#[test]
+fn xtrestore_with_one_param_keeps_the_scroll_region() {
+    let grid = create_grid_with_size_and_raw(10, 40, b"\x1b[2;5r\x1b[?1000r");
+
+    assert_eq!(grid.scroll_region, (1, 4));
+}
+
+#[test]
+fn xtsave_does_not_overwrite_the_saved_cursor() {
+    // DECSC at row 3 col 5, XTSAVE somewhere else, then DECRC and a mark
+    let content = b"\x1b[3;5H\x1b7\x1b[10;20H\x1b[?1000s\x1b[1;1H\x1b8X";
+    let grid = create_grid_with_size_and_raw(10, 40, content);
+
+    assert_eq!(viewport_texts(&grid)[2], "    X");
+    assert_eq!((grid.cursor.x, grid.cursor.y), (5, 2));
+}
+
+#[test]
+fn csi_r_with_other_intermediates_is_not_decstbm() {
+    // DECCARA: CSI Pt;Pl;Pb;Pr;Ps $ r
+    let grid = create_grid_with_size_and_raw(10, 40, b"abc\x1b[1;1;5;5;1$r");
+
+    assert_eq!(grid.scroll_region, (0, 9));
+    assert_eq!((grid.cursor.x, grid.cursor.y), (3, 0));
+}
+
 fn new_grid_for_forwarding_test() -> Grid {
     Grid::new(
         10,
@@ -10062,6 +10118,39 @@ fn shrinking_keeps_cursor_on_its_own_line_when_it_sits_past_the_content() {
     assert_eq!(grid.viewport.len(), 2);
 }
 
+#[test]
+fn a_cursor_pulled_back_by_a_resize_returns_to_its_column_when_the_pane_widens_again() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    grid.change_size(6, 31);
+    assert_eq!(cursor_position(&grid), Some((24, 1)));
+}
+
+#[test]
+fn a_cursor_pulled_back_by_a_resize_returns_to_its_column_when_its_line_wraps_again() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    // "kay" wraps onto the next row, and the cursor belongs one blank after it
+    grid.change_size(6, 20);
+    assert_eq!(rendered_row(&grid, 2), "kay");
+    assert_eq!(cursor_position(&grid), Some((4, 2)));
+}
+
+#[test]
+fn a_cursor_the_program_moved_after_a_resize_pulled_it_back_stays_where_the_program_put_it() {
+    let mut grid = create_sized_grid_with_content(6, 31, "first\n\r> prompt text here okay \x1b[J");
+    grid.change_size(6, 23);
+    assert_eq!(cursor_position(&grid), Some((22, 1)));
+
+    feed(&mut grid, "\x1b[2;5H");
+    grid.change_size(6, 31);
+    assert_eq!(cursor_position(&grid), Some((4, 1)));
+}
+
 fn row_of(text: &str) -> super::super::Row {
     super::super::Row::from_columns(
         text.chars()
@@ -11576,4 +11665,91 @@ fn oversized_xtgettcap_request_is_dropped() {
     sequence.extend_from_slice(b"\x1b\\");
     vte_parser.feed(&mut grid, &sequence);
     assert!(grid.pending_messages_to_pty.is_empty());
+}
+
+#[test]
+pub fn diagnostics_count_history_kept_aside_by_the_alternate_screen() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let debug = false;
+    let arrow_fonts = true;
+    let styled_underlines = true;
+    let osc8_hyperlinks = true;
+    let explicitly_disable_kitty_keyboard_protocol = false;
+    let mut grid = Grid::new(
+        5,
+        20,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+    );
+    // 12 lines plus the cursor's empty line, in a 5-row viewport.
+    for line in 1..=12 {
+        vte_parser.feed(&mut grid, format!("line {line}\r\n").as_bytes());
+    }
+    let primary = grid.diagnostics();
+    assert_eq!((primary.viewport_rows, primary.viewport_cols), (5, 20));
+    assert_eq!(primary.scrollback_lines, 8);
+    assert_eq!(primary.scrollback_limit, 10_000);
+    // Lines 1 to 8 are in scrollback, six cells each ("line N"): trailing
+    // blanks are not stored.
+    assert_eq!(primary.scrollback_cells, 48);
+    assert_eq!(
+        primary.scrollback_bytes_estimate,
+        8 * std::mem::size_of::<super::Row>() as u64 + 48 * 16
+    );
+    assert_eq!(primary.lines_discarded, 0);
+    assert!(!primary.in_alternate_screen);
+
+    vte_parser.feed(&mut grid, b"\x1b[?1049h");
+    let alternate = grid.diagnostics();
+    assert!(alternate.in_alternate_screen);
+    assert_eq!(
+        alternate.scrollback_lines, 8,
+        "history held aside still counts"
+    );
+
+    vte_parser.feed(&mut grid, b"\x1b[?1049l");
+    assert_eq!(grid.diagnostics(), primary);
+}
+
+#[test]
+pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let debug = false;
+    let arrow_fonts = true;
+    let styled_underlines = true;
+    let osc8_hyperlinks = true;
+    let explicitly_disable_kitty_keyboard_protocol = false;
+    let mut grid = Grid::new(
+        5,
+        20,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+    );
+    // The limit is the default 10 000 lines in tests. 10 010 lines plus the
+    // cursor's line, minus the 5-row viewport, is 10 006 lines of history.
+    let output: String = (1..=10_010).map(|line| format!("{line}\r\n")).collect();
+    vte_parser.feed(&mut grid, output.as_bytes());
+    let diagnostics = grid.diagnostics();
+    assert_eq!(diagnostics.scrollback_lines, 10_000);
+    assert_eq!(diagnostics.lines_discarded, 6);
 }

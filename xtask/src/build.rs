@@ -119,7 +119,7 @@ fn plugin_asset_path(plugin_name: &str) -> PathBuf {
 
 fn newest_plugin_source_time() -> Option<std::time::SystemTime> {
     let root = crate::project_root();
-    ["default-plugins", "zellij-tile", "zellij-tile-utils"]
+    ["default-plugins", "zellij-tile"]
         .iter()
         .filter_map(|dir| newest_file_time(&root.join(dir)))
         .max()
@@ -249,6 +249,24 @@ pub fn proto(sh: &Shell) -> anyhow::Result<()> {
     println!("{}", msg);
 
     run_proto_codegen(sh, true);
+    Ok(())
+}
+
+pub fn manpage(sh: &Shell) -> anyhow::Result<()> {
+    let msg = ">> Generating man pages";
+    crate::status(msg);
+    println!("{}", msg);
+
+    let out_dir = crate::target_dir().join("man");
+    let cargo = crate::cargo()?;
+    let _pd = sh.push_dir(crate::project_root());
+    cmd!(
+        sh,
+        "{cargo} run --quiet --no-default-features --features disable_automatic_asset_installation -- setup --generate-man-pages {out_dir}"
+    )
+    .run()
+    .context("failed to generate man pages")?;
+    println!("Man pages written to {}", out_dir.display());
     Ok(())
 }
 

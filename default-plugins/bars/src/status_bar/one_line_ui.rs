@@ -1,12 +1,7 @@
-use ansi_term::{ANSIString, ANSIStrings};
-use ansi_term::{
-    Color::{Fixed, RGB},
-    Style,
-};
+use crate::painting::{Ink, PaintStyle, PaintedLine};
 use std::collections::HashMap;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::{palette_match, style};
 
 use crate::click_actions::{actions_for_key, ClickRegion};
 use crate::status_bar::first_line::{to_char, KeyAction, KeyMode, KeyShortcut};
@@ -40,7 +35,7 @@ pub fn one_line_ui(
         return text_copied_hint(text_copied_to_clipboard_destination);
     }
     if clipboard_failure {
-        return system_clipboard_error(&help.style.colors);
+        return system_clipboard_error();
     }
     let mut line_part_to_render = LinePart::default();
 
@@ -524,12 +519,7 @@ fn render_mode_key_indicators(
     base_mode_is_locked: bool,
 ) -> Option<LinePart> {
     let mut line_part_to_render = LinePart::default();
-    let supports_arrow_fonts = !help.capabilities.arrow_fonts;
-    let colored_elements = color_elements(
-        help.style.colors,
-        !supports_arrow_fonts,
-        help.session_dimmed.unwrap_or(false),
-    );
+    let colored_elements = color_elements(help.session_dimmed.unwrap_or(false));
     let default_keys = if base_mode_is_locked {
         base_mode_locked_mode_indicators(help)
     } else {
@@ -756,7 +746,8 @@ fn render_common_modifiers(
     } else {
         serialize_text(&Text::from(prefix_text).opaque())
     };
-    let suffix_separator = palette.superkey_suffix_separator.paint(separator);
+    let suffix_separator =
+        PaintedLine(&[palette.superkey_suffix_separator.paint(separator)]).opaque();
     line_part_to_render.part =
         format!("{}{}{}", line_part_to_render.part, prefix, suffix_separator);
     line_part_to_render.len += prefix_text_len + display_width(&separator);
@@ -775,21 +766,15 @@ fn render_session_hint(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
     if width > max_len {
         return None;
     }
-    let palette = help.style.colors;
-    let colored_elements = color_elements(palette, false, help.session_dimmed.unwrap_or(false));
+    let colored_elements = color_elements(help.session_dimmed.unwrap_or(false));
     let mut part = LinePart::default();
     let padding_len = max_len.saturating_sub(width).saturating_sub(1);
-    let padding = colored_elements
+    let padding = PaintedLine(&[colored_elements
         .superkey_prefix
-        .paint(" ".repeat(padding_len))
-        .to_string();
-    let styled = style!(
-        palette.text_unselected.emphasis_2,
-        palette.text_unselected.background
-    )
-    .italic()
-    .paint(text)
-    .to_string();
+        .paint(" ".repeat(padding_len))])
+    .opaque();
+    let styled =
+        PaintedLine(&[PaintStyle::new().fg(Ink::Emphasis(2)).italic().paint(text)]).opaque();
     part.part = format!("{}{}", padding, styled);
     part.len = padding_len + width;
     Some(part)
@@ -801,19 +786,14 @@ fn render_secondary_info(
     max_len: usize,
 ) -> Option<LinePart> {
     let mut secondary_info = LinePart::default();
-    let supports_arrow_fonts = !help.capabilities.arrow_fonts;
-    let colored_elements = color_elements(
-        help.style.colors,
-        !supports_arrow_fonts,
-        help.session_dimmed.unwrap_or(false),
-    );
+    let colored_elements = color_elements(help.session_dimmed.unwrap_or(false));
     let secondary_keybinds = secondary_keybinds(&help, tab_info, max_len);
     secondary_info.append(&secondary_keybinds);
     let remaining_space = max_len.saturating_sub(secondary_info.len).saturating_sub(1);
     let mut padding = String::new();
     let mut padding_len = 0;
     for _ in 0..remaining_space {
-        padding.push_str(&ANSIStrings(&[colored_elements.superkey_prefix.paint(" ")]).to_string());
+        padding.push_str(&PaintedLine(&[colored_elements.superkey_prefix.paint(" ")]).opaque());
         padding_len += 1;
     }
     secondary_info.prepend_padding(&padding, padding_len);
@@ -1107,19 +1087,6 @@ fn keybinds(help: &ModeInfo, max_width: usize) -> Option<LinePart> {
     Some(best_effort_shortcut_list(help, max_width))
 }
 
-fn hovered_ribbon_wrap(body: String, palette: Styling, supports_arrow_fonts: bool) -> String {
-    let ribbon_bg = palette.ribbon_hover_style().background;
-    let outer_bg = palette.text_unselected.background;
-    let arrow = if supports_arrow_fonts {
-        crate::status_bar::ARROW_SEPARATOR
-    } else {
-        ""
-    };
-    let left = style!(outer_bg, ribbon_bg).paint(arrow).to_string();
-    let right = style!(ribbon_bg, outer_bg).paint(arrow).to_string();
-    format!("{}{}{}", left, body, right)
-}
-
 fn key_targets(
     help: &ModeInfo,
     keys: &[KeyWithModifier],
@@ -1229,35 +1196,31 @@ fn ribbon_content_offset(help: &ModeInfo) -> usize {
 }
 
 fn hovered_inline_ribbon(
-    help: &ModeInfo,
     text: &str,
     labels: &[String],
     key_separator: &str,
     hovered_key: Option<usize>,
 ) -> String {
-    let palette = help.style.colors;
-    let supports_arrow_fonts = !help.capabilities.arrow_fonts;
-    let hover = palette.ribbon_hover_style();
-    let base = style!(hover.base, hover.background).bold();
-    let emph = style!(hover.emphasis_0, hover.background).bold();
-    let mut body = base.paint(" <").to_string();
+    let mut content = String::from("<");
+    let mut ribbon_ranges = vec![];
     for (index, label) in labels.iter().enumerate() {
         if index > 0 {
-            body.push_str(&base.paint(key_separator).to_string());
+            content.push_str(key_separator);
         }
-        let label_style = if hovered_key == Some(index) {
-            style!(
-                palette.ribbon_selected.base,
-                palette.ribbon_selected.background
-            )
-            .bold()
-        } else {
-            emph
-        };
-        body.push_str(&label_style.paint(label.clone()).to_string());
+        let start = content.chars().count();
+        content.push_str(label);
+        ribbon_ranges.push((index, start..content.chars().count()));
     }
-    body.push_str(&base.paint(format!("> {} ", text)).to_string());
-    hovered_ribbon_wrap(body, palette, supports_arrow_fonts)
+    content.push_str(&format!("> {}", text));
+    let mut ribbon = Text::from(content).hovered();
+    for (index, range) in ribbon_ranges {
+        ribbon = if hovered_key == Some(index) {
+            ribbon.select_range(range)
+        } else {
+            ribbon.color_range(0, range)
+        };
+    }
+    serialize_ribbon(&ribbon)
 }
 fn add_shortcut(
     help: &ModeInfo,
@@ -1278,13 +1241,7 @@ fn add_shortcut(
     ret.append(&key_part);
     let supports_arrow_fonts = !help.capabilities.arrow_fonts;
     let ribbon = if hover.any() {
-        let palette = help.style.colors;
-        let hover = palette.ribbon_hover_style();
-        let body = style!(hover.base, hover.background)
-            .bold()
-            .paint(format!(" {} ", text))
-            .to_string();
-        hovered_ribbon_wrap(body, palette, supports_arrow_fonts)
+        serialize_ribbon(&Text::from(format!("{}", text)).hovered())
     } else if dimmed {
         serialize_ribbon(&Text::from(format!("{}", text)).disabled())
     } else if selected {
@@ -1323,7 +1280,7 @@ fn add_shortcut_with_inline_key(
     let key_string = labels.join(key_separator);
 
     let ribbon = if hover.any() {
-        hovered_inline_ribbon(help, text, &labels, key_separator, hover.key)
+        hovered_inline_ribbon(text, &labels, key_separator, hover.key)
     } else if help.session_dimmed.unwrap_or(false) {
         serialize_ribbon(&Text::from(format!("<{}> {}", key_string, text)).disabled())
     } else if is_selected {
@@ -1373,13 +1330,11 @@ fn add_shortcut_with_key_only(
     let supports_arrow_fonts = !help.capabilities.arrow_fonts;
 
     let ribbon = if hover.any() {
-        let palette = help.style.colors;
-        let hover = palette.ribbon_hover_style();
-        let body = style!(hover.emphasis_0, hover.background)
-            .bold()
-            .paint(format!(" {} ", key_string))
-            .to_string();
-        hovered_ribbon_wrap(body, palette, supports_arrow_fonts)
+        serialize_ribbon(
+            &Text::from(format!("{}", key_string))
+                .color_range(0, ..)
+                .hovered(),
+        )
     } else if help.session_dimmed.unwrap_or(false) {
         serialize_ribbon(&Text::from(format!("{}", key_string)).disabled())
     } else if is_selected {
@@ -1403,51 +1358,6 @@ fn add_shortcut_with_key_only(
 }
 
 fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
-    let supports_arrow_fonts = !help.capabilities.arrow_fonts;
-    let separator = if supports_arrow_fonts {
-        crate::status_bar::ARROW_SEPARATOR
-    } else {
-        " "
-    };
-    let palette = help.style.colors;
-
-    if help.session_dimmed.unwrap_or(false) {
-        let mut ret = LinePart::default();
-        let dim_style = Style::new()
-            .fg(palette_match!(palette.text_unselected.base))
-            .on(palette_match!(palette.text_unselected.background))
-            .italic();
-        let mut bits: Vec<ANSIString> = vec![];
-        let mode_help_text = match help.mode {
-            InputMode::RenamePane => Some("RENAMING PANE"),
-            InputMode::RenameTab => Some("RENAMING TAB"),
-            InputMode::RenameSession => Some("RENAMING SESSION"),
-            InputMode::EnterSearch => Some("ENTERING SEARCH TERM"),
-            InputMode::Search => Some("SEARCHING"),
-            _ => None,
-        };
-        if let Some(mode_help_text) = mode_help_text {
-            bits.push(dim_style.paint(format!(" {} ", mode_help_text)));
-            ret.len += display_width(&mode_help_text) + 2;
-        }
-        bits.push(dim_style.paint(format!("{}", separator)));
-        bits.push(dim_style.paint(format!(" ")));
-        bits.push(dim_style.paint(format!("{}", separator)));
-        ret.part = format!("{}{}", ret.part, ANSIStrings(&bits));
-        ret.len += 3;
-
-        if ret.len <= max_len {
-            return Some(ret);
-        } else {
-            return None;
-        }
-    }
-
-    let mut ret = LinePart::default();
-
-    let separator_color = palette_match!(palette.text_unselected.emphasis_0);
-    let bg_color = palette_match!(palette.ribbon_selected.base);
-    let mut bits: Vec<ANSIString> = vec![];
     let mode_help_text = match help.mode {
         InputMode::RenamePane => Some("RENAMING PANE"),
         InputMode::RenameTab => Some("RENAMING TAB"),
@@ -1456,40 +1366,18 @@ fn add_keygroup_separator(help: &ModeInfo, max_len: usize) -> Option<LinePart> {
         InputMode::Search => Some("SEARCHING"),
         _ => None,
     };
-    if let Some(mode_help_text) = mode_help_text {
-        bits.push(
-            Style::new()
-                .fg(separator_color)
-                .on(bg_color)
-                .bold()
-                .paint(format!(" {} ", mode_help_text)),
-        );
-        ret.len += display_width(&mode_help_text) + 2;
+    let mut label = Text::from(mode_help_text.unwrap_or(""));
+    if help.session_dimmed.unwrap_or(false) {
+        label = label.disabled();
     }
-    bits.push(
-        Style::new()
-            .fg(bg_color)
-            .on(separator_color)
-            .bold()
-            .paint(format!("{}", separator)),
-    );
-    bits.push(
-        Style::new()
-            .fg(separator_color)
-            .on(separator_color)
-            .bold()
-            .paint(format!(" ")),
-    );
-    bits.push(
-        Style::new()
-            .fg(separator_color)
-            .on(bg_color)
-            .bold()
-            .paint(format!("{}", separator)),
-    );
-    ret.part = format!("{}{}", ret.part, ANSIStrings(&bits));
-    ret.len += 3;
-
+    let ret = LinePart {
+        part: serialize_mode_separator(Some(&label)),
+        len: mode_help_text
+            .map(|text| display_width(text) + 2)
+            .unwrap_or(0)
+            + 3,
+        ..Default::default()
+    };
     if ret.len <= max_len {
         Some(ret)
     } else {

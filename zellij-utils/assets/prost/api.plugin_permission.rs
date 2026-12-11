@@ -19,6 +19,8 @@ pub enum PermissionType {
     RunActionsAsUser = 14,
     WriteToClipboard = 15,
     ReadSessionEnvironmentVariables = 16,
+    ManageRemoteConnections = 17,
+    ReadDiagnostics = 18,
 }
 impl PermissionType {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -27,23 +29,25 @@ impl PermissionType {
     /// (if the ProtoBuf definition does not change) and safe for programmatic use.
     pub fn as_str_name(&self) -> &'static str {
         match self {
-            PermissionType::ReadApplicationState => "ReadApplicationState",
-            PermissionType::ChangeApplicationState => "ChangeApplicationState",
-            PermissionType::OpenFiles => "OpenFiles",
-            PermissionType::RunCommands => "RunCommands",
-            PermissionType::OpenTerminalsOrPlugins => "OpenTerminalsOrPlugins",
-            PermissionType::WriteToStdin => "WriteToStdin",
-            PermissionType::WebAccess => "WebAccess",
-            PermissionType::ReadCliPipes => "ReadCliPipes",
-            PermissionType::MessageAndLaunchOtherPlugins => "MessageAndLaunchOtherPlugins",
-            PermissionType::Reconfigure => "Reconfigure",
-            PermissionType::FullHdAccess => "FullHdAccess",
-            PermissionType::StartWebServer => "StartWebServer",
-            PermissionType::InterceptInput => "InterceptInput",
-            PermissionType::ReadPaneContents => "ReadPaneContents",
-            PermissionType::RunActionsAsUser => "RunActionsAsUser",
-            PermissionType::WriteToClipboard => "WriteToClipboard",
-            PermissionType::ReadSessionEnvironmentVariables => "ReadSessionEnvironmentVariables",
+            Self::ReadApplicationState => "ReadApplicationState",
+            Self::ChangeApplicationState => "ChangeApplicationState",
+            Self::OpenFiles => "OpenFiles",
+            Self::RunCommands => "RunCommands",
+            Self::OpenTerminalsOrPlugins => "OpenTerminalsOrPlugins",
+            Self::WriteToStdin => "WriteToStdin",
+            Self::WebAccess => "WebAccess",
+            Self::ReadCliPipes => "ReadCliPipes",
+            Self::MessageAndLaunchOtherPlugins => "MessageAndLaunchOtherPlugins",
+            Self::Reconfigure => "Reconfigure",
+            Self::FullHdAccess => "FullHdAccess",
+            Self::StartWebServer => "StartWebServer",
+            Self::InterceptInput => "InterceptInput",
+            Self::ReadPaneContents => "ReadPaneContents",
+            Self::RunActionsAsUser => "RunActionsAsUser",
+            Self::WriteToClipboard => "WriteToClipboard",
+            Self::ReadSessionEnvironmentVariables => "ReadSessionEnvironmentVariables",
+            Self::ManageRemoteConnections => "ManageRemoteConnections",
+            Self::ReadDiagnostics => "ReadDiagnostics",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -66,6 +70,8 @@ impl PermissionType {
             "RunActionsAsUser" => Some(Self::RunActionsAsUser),
             "WriteToClipboard" => Some(Self::WriteToClipboard),
             "ReadSessionEnvironmentVariables" => Some(Self::ReadSessionEnvironmentVariables),
+            "ManageRemoteConnections" => Some(Self::ManageRemoteConnections),
+            "ReadDiagnostics" => Some(Self::ReadDiagnostics),
             _ => None,
         }
     }

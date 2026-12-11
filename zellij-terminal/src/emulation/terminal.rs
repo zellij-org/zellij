@@ -656,6 +656,24 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_of_a_million_characters_reaches_the_clipboard_whole() {
+        use base64::engine::{general_purpose::STANDARD, Engine as _};
+        let text = "\u{1F600}".repeat(1_000_000);
+        let sequence = format!("\x1b]52;c;{}\x1b\\", STANDARD.encode(&text));
+        let mut state = TerminalState::new(2, 8);
+        state
+            .apply_frame(&frame_of(8, 2, 0, sequence.as_bytes()))
+            .unwrap();
+        let copied = state.take_copied_text();
+        assert!(
+            copied.as_deref() == Some(text.as_str()),
+            "a {} byte copy arrived as {:?} bytes",
+            text.len(),
+            copied.map(|copied| copied.len())
+        );
+    }
+
+    #[test]
     fn a_copy_carried_by_a_frame_the_viewport_moved_past_still_reaches_the_clipboard() {
         let mut state = TerminalState::new(2, 8);
         let mut reshaped = FrameBuilder::new(4, 1, 2);

@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/setup.rs
+assertion_line: 917
 expression: "format!(\"{:#?}\", options)"
 ---
 Options {
@@ -52,6 +53,7 @@ Options {
     stacked_pane_list: None,
     stacked_pane_list_orientation: None,
     show_startup_tips: None,
+    redact_diagnostics: None,
     show_release_notes: None,
     show_setup_screen: None,
     advanced_mouse_actions: None,

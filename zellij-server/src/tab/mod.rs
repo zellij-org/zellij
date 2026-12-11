@@ -567,6 +567,9 @@ pub trait Pane {
     fn is_mid_frame(&self) -> bool {
         false
     }
+    fn synchronized_render_deadline(&self) -> Option<std::time::Instant> {
+        None
+    }
     fn adjust_input_to_terminal(
         &mut self,
         _key_with_modifier: &Option<KeyWithModifier>,
@@ -996,6 +999,15 @@ pub trait Pane {
     fn is_alternate_mode_active(&self) -> bool {
         // False by default (only terminal-panes support alternate mode)
         false
+    }
+    /// Grid and scrollback state for diagnostics. `None` for panes without
+    /// a terminal grid of their own.
+    fn grid_diagnostics(&self) -> Option<zellij_utils::diagnostics::GridDiagnostics> {
+        None
+    }
+    /// How many grids the pane keeps, for diagnostics.
+    fn grid_count(&self) -> usize {
+        0
     }
     fn hold(&mut self, _exit_status: Option<i32>, _is_first_run: bool, _run_command: RunCommand) {
         // No-op by default, only terminal panes support holding

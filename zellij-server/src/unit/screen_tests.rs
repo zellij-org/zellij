@@ -7904,6 +7904,72 @@ pub fn send_cli_toggle_pane_pinned_with_pane_id() {
     );
 }
 
+fn render_requests(
+    background_jobs_receiver: &Receiver<(crate::background_jobs::BackgroundJob, ErrorContext)>,
+) -> usize {
+    background_jobs_receiver
+        .try_iter()
+        .filter(|(job, _)| {
+            matches!(
+                job,
+                crate::background_jobs::BackgroundJob::RenderToClients
+                    | crate::background_jobs::BackgroundJob::RenderToClientsNow
+            )
+        })
+        .count()
+}
+
+fn screen_with_one_pane_and_captured_background_jobs() -> (
+    Screen,
+    Receiver<(crate::background_jobs::BackgroundJob, ErrorContext)>,
+) {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    let background_jobs_receiver = capture_background_jobs(&mut screen);
+    (screen, background_jobs_receiver)
+}
+
+#[test]
+pub fn toggle_pane_pinned_requests_render() {
+    let (mut screen, background_jobs_receiver) =
+        screen_with_one_pane_and_captured_background_jobs();
+    screen.toggle_pane_pinned(1).unwrap();
+    assert_eq!(render_requests(&background_jobs_receiver), 1);
+}
+
+#[test]
+pub fn set_floating_pane_pinned_requests_render() {
+    let (mut screen, background_jobs_receiver) =
+        screen_with_one_pane_and_captured_background_jobs();
+    screen
+        .set_floating_pane_pinned(PaneId::Terminal(1), true)
+        .unwrap();
+    assert_eq!(render_requests(&background_jobs_receiver), 1);
+}
+
+#[test]
+pub fn toggle_pane_pinned_by_pane_id_requests_render() {
+    let (mut screen, background_jobs_receiver) =
+        screen_with_one_pane_and_captured_background_jobs();
+    assert!(screen
+        .toggle_pane_pinned_by_pane_id(PaneId::Terminal(1))
+        .unwrap());
+    assert_eq!(render_requests(&background_jobs_receiver), 1);
+}
+
+#[test]
+pub fn toggle_pane_pinned_by_pane_id_reports_missing_pane() {
+    let (mut screen, _background_jobs_receiver) =
+        screen_with_one_pane_and_captured_background_jobs();
+    assert!(!screen
+        .toggle_pane_pinned_by_pane_id(PaneId::Terminal(99))
+        .unwrap());
+}
+
 // TAB-TARGETING MockScreen tests
 
 #[test]
@@ -16161,7 +16227,104 @@ pub fn moving_a_plugin_to_the_tab_of_a_client_without_a_tab_keeps_the_plugin() {
 }
 
 #[test]
-pub fn breaking_panes_to_a_tab_that_cannot_be_found_returns_them() {
+pub fn breaking_panes_to_a_tab_index_uses_the_tab_position_not_the_tab_id() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    // Tab ids 0, 1, 2 at positions 0, 1, 2.
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    new_tab(&mut screen, 3, 2);
+    // Moving tab 0 to the end decouples ids from positions: tab 1 is at position 0,
+    // tab 2 at position 1 and tab 0 at position 2. Resolving the destination by id
+    // would pick the source tab instead of the tab at the requested position.
+    assert!(screen.move_tab_to_position(0, 2));
+    let pane_to_move = PaneId::Terminal(4);
+    screen
+        .tabs
+        .get_mut(&1)
+        .unwrap()
+        .new_pane(
+            pane_to_move,
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::default(),
+            None,
+            None,
+        )
+        .unwrap();
+    screen
+        .break_multiple_panes_to_tab_with_index(vec![pane_to_move], 1, false, 1)
+        .unwrap();
+    assert!(
+        screen
+            .tabs
+            .get(&2)
+            .unwrap()
+            .get_all_pane_ids()
+            .contains(&pane_to_move),
+        "the pane moved to the tab at position 1 (tab id 2)"
+    );
+    assert!(
+        !screen
+            .tabs
+            .get(&1)
+            .unwrap()
+            .get_all_pane_ids()
+            .contains(&pane_to_move),
+        "the pane did not stay in the tab whose id equals the position"
+    );
+}
+
+#[test]
+pub fn breaking_panes_to_a_tab_id_still_uses_the_tab_id() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    new_tab(&mut screen, 3, 2);
+    // After the move tab 0 is at position 2, so resolving the destination by
+    // position instead of by id would pick tab 2.
+    assert!(screen.move_tab_to_position(0, 2));
+    let pane_to_move = PaneId::Terminal(4);
+    screen
+        .tabs
+        .get_mut(&1)
+        .unwrap()
+        .new_pane(
+            pane_to_move,
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::default(),
+            None,
+            None,
+        )
+        .unwrap();
+    screen
+        .break_multiple_panes_to_tab_with_id(vec![pane_to_move], 0, false, 1)
+        .unwrap();
+    assert!(
+        screen
+            .tabs
+            .get(&0)
+            .unwrap()
+            .get_all_pane_ids()
+            .contains(&pane_to_move),
+        "the pane moved to the tab with id 0"
+    );
+}
+
+#[test]
+pub fn breaking_panes_to_a_tab_position_that_does_not_exist_leaves_them_in_place() {
     let size = Size {
         cols: 121,
         rows: 20,
@@ -16186,13 +16349,58 @@ pub fn breaking_panes_to_a_tab_that_cannot_be_found_returns_them() {
         )
         .unwrap();
     screen.close_tab_by_id(0).unwrap();
-    assert!(screen.get_indexed_tab_mut(0).is_none());
-    screen
-        .break_multiple_panes_to_tab_with_index(vec![PaneId::Terminal(4)], 0, false, 1)
+    let target_tab_id = screen
+        .break_multiple_panes_to_tab_with_index(vec![PaneId::Terminal(4)], 2, false, 1)
         .unwrap();
+    assert_eq!(target_tab_id, None, "no tab is at position 2");
     assert!(
-        screen.has_pane_with_pid(&PaneId::Terminal(4)),
-        "the pane is returned instead of being lost"
+        screen
+            .tabs
+            .get(&2)
+            .unwrap()
+            .get_all_pane_ids()
+            .contains(&PaneId::Terminal(4)),
+        "the pane stays in its original tab"
+    );
+}
+
+#[test]
+pub fn breaking_panes_to_a_tab_id_that_does_not_exist_leaves_them_in_place() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    screen
+        .tabs
+        .get_mut(&1)
+        .unwrap()
+        .new_pane(
+            PaneId::Terminal(4),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::default(),
+            None,
+            None,
+        )
+        .unwrap();
+    screen.close_tab_by_id(0).unwrap();
+    let target_tab_id = screen
+        .break_multiple_panes_to_tab_with_id(vec![PaneId::Terminal(4)], 0, false, 1)
+        .unwrap();
+    assert_eq!(target_tab_id, None, "tab id 0 was closed");
+    assert!(
+        screen
+            .tabs
+            .get(&1)
+            .unwrap()
+            .get_all_pane_ids()
+            .contains(&PaneId::Terminal(4)),
+        "the pane stays in its original tab"
     );
 }
 
@@ -21319,4 +21527,187 @@ fn pasting_into_a_held_pane_reports_its_closing() {
     );
     let names = event_names(&run.events);
     assert!(names.contains(&"pane_closed".to_owned()), "{:?}", names);
+}
+
+/// Sends `request` to a screen with two panes in its first tab and one in
+/// its second, and returns what the screen forwarded to the plugin thread.
+fn diagnostics_forwarded_for(
+    request: zellij_utils::diagnostics::DiagnosticsRequest,
+) -> (
+    zellij_utils::diagnostics::DiagnosticsReport,
+    crate::diagnostics::DiagnosticsReplyTo,
+) {
+    use crate::diagnostics::DiagnosticsReplyTo;
+    let size = Size { cols: 80, rows: 10 };
+    let mut initial_layout = TiledPaneLayout::default();
+    initial_layout.children_split_direction = SplitDirection::Vertical;
+    initial_layout.children = vec![TiledPaneLayout::default(), TiledPaneLayout::default()];
+    let mut mock_screen = MockScreen::new(size);
+    mock_screen.new_tab(TiledPaneLayout::default());
+    let screen_thread = mock_screen.run(Some(initial_layout), vec![]);
+    let received_plugin_instructions = Arc::new(Mutex::new(vec![]));
+    let plugin_receiver = mock_screen.plugin_receiver.take().unwrap();
+    let plugin_thread = log_actions_in_thread!(
+        received_plugin_instructions,
+        PluginInstruction::Exit,
+        plugin_receiver
+    );
+    let reply_to = DiagnosticsReplyTo::Plugin {
+        plugin_id: 7,
+        client_id: 1,
+    };
+    let _ = mock_screen
+        .to_screen
+        .send(ScreenInstruction::RequestDiagnostics(
+            request,
+            reply_to.clone(),
+        ));
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    mock_screen.teardown(vec![plugin_thread, screen_thread]);
+    let delivered = received_plugin_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .find_map(|instruction| match instruction {
+            PluginInstruction::DeliverDiagnostics(report, to) => Some((report.clone(), to.clone())),
+            _ => None,
+        });
+    let (report, to) = delivered.expect("the screen forwarded a diagnostics report");
+    assert!(
+        matches!(
+            to,
+            DiagnosticsReplyTo::Plugin {
+                plugin_id: 7,
+                client_id: 1
+            }
+        ),
+        "{to:?}"
+    );
+    (report, to)
+}
+
+#[test]
+pub fn a_request_for_only_unknown_diagnostics_sections_is_answered_with_what_was_unsupported() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Unknown(99)]));
+    assert!(report.sections.is_empty(), "{report:?}");
+    assert!(report.panes.is_empty(), "{report:?}");
+    assert_eq!(
+        report.unsupported_sections,
+        vec![DiagnosticsSection::Unknown(99)]
+    );
+}
+
+#[test]
+pub fn a_cap_on_error_rows_reaches_the_plugin_thread_that_fills_them_in() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) = diagnostics_forwarded_for(
+        DiagnosticsRequest::new(&[DiagnosticsSection::PluginErrors])
+            .with_error_records_per_plugin(1),
+    );
+    assert_eq!(report.error_records_per_plugin, Some(1));
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::PluginErrors]));
+    assert_eq!(report.error_records_per_plugin, None, "no cap asked");
+}
+
+#[test]
+pub fn a_diagnostics_request_reaches_the_plugin_thread_with_every_pane() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) = diagnostics_forwarded_for(DiagnosticsRequest::new(&[
+        DiagnosticsSection::Panes,
+        DiagnosticsSection::Unknown(99),
+    ]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Panes]);
+    assert_eq!(
+        report.unsupported_sections,
+        vec![DiagnosticsSection::Unknown(99)]
+    );
+    let panes: Vec<_> = report
+        .panes
+        .iter()
+        .map(|pane| (pane.tab_position, pane.pane_id, pane.grid.is_some()))
+        .collect();
+    assert_eq!(
+        panes.len(),
+        3,
+        "two panes in the first tab, one in the second: {panes:?}"
+    );
+    assert!(
+        panes.windows(2).all(|pair| pair[0].0 <= pair[1].0),
+        "ordered by tab: {panes:?}"
+    );
+    assert!(panes.iter().all(|(_, _, has_grid)| *has_grid), "{panes:?}");
+    assert!(
+        report.panes.iter().all(|pane| pane.grid_count == 1),
+        "a terminal pane keeps one grid"
+    );
+}
+
+#[test]
+pub fn the_memory_section_reports_the_shared_stores_against_their_limits() {
+    use crate::panes::cluster_table;
+    use crate::panes::kitty_graphics::store::DEFAULT_KITTY_STORE_QUOTA_BYTES;
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Memory]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Memory]);
+    assert!(
+        report.panes.is_empty(),
+        "the Panes section wasn't asked for"
+    );
+    let memory = report.memory.expect("the Memory section was filled in");
+    assert_eq!(
+        memory.grapheme_cluster_limit_bytes,
+        cluster_table::DEFAULT_BYTE_LIMIT as u64
+    );
+    assert_eq!(
+        memory.kitty_image_quota_bytes,
+        DEFAULT_KITTY_STORE_QUOTA_BYTES as u64
+    );
+    assert_eq!(memory.kitty_image_count, 0);
+    assert_eq!(
+        memory.process_rss_bytes, None,
+        "process memory is the plugin thread's to fill in"
+    );
+}
+
+#[test]
+pub fn the_clients_section_lists_attached_clients() {
+    use zellij_utils::diagnostics::{ClientKind, DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Clients]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Clients]);
+    let client = report
+        .clients
+        .iter()
+        .find(|client| client.client_id == 1)
+        .expect("the mock screen's client is listed");
+    assert_eq!(client.kind, ClientKind::Terminal);
+    assert!(!client.structured_frames);
+    assert_eq!(
+        client.output_backlog, None,
+        "the fake OS API keeps no client buffers"
+    );
+    assert_eq!(
+        client.output_backlog_limit,
+        crate::os_input_output::CLIENT_BUFFER_LIMIT as u64
+    );
+}
+
+#[test]
+pub fn the_queues_section_covers_the_screen_and_the_threads_it_sends_to() {
+    use zellij_utils::diagnostics::{DiagnosticsRequest, DiagnosticsSection};
+    let (report, _) =
+        diagnostics_forwarded_for(DiagnosticsRequest::new(&[DiagnosticsSection::Queues]));
+    assert_eq!(report.sections, vec![DiagnosticsSection::Queues]);
+    assert!(report.memory.is_none() && report.panes.is_empty());
+    let names: Vec<&str> = report
+        .queues
+        .iter()
+        .map(|queue| queue.name.as_str())
+        .collect();
+    assert_eq!(names.first(), Some(&"screen"));
+    assert!(names.contains(&"plugin"), "{names:?}");
 }

@@ -1,5 +1,6 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
+assertion_line: 10638
 expression: fake_document.to_string()
 ---
  
@@ -315,6 +316,17 @@ web_sharing "disabled"
 // Default: true
 // 
 // show_startup_tips false
+ 
+// Whether diagnostics (DevTools, zellij action dump-diagnostics) leave out
+// text from outside Zellij: plugins' arguments, paths, URLs, file names and
+// error details, which stay in Zellij's log, and in DevTools pane titles and
+// tab names. A plugin's own file name or alias remains: check it before
+// sharing a report publicly. Off, every diagnostics reader sees full details,
+// of errors logged earlier too: turn it off only to investigate locally. It
+// is the session's: on while any attached client turns it on.
+// Default: true
+// 
+// redact_diagnostics false
  
 // Whether to show release notes on first version run
 // Default: true
