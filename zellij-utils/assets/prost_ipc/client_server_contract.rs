@@ -977,11 +977,11 @@ pub struct NewTiledPaneAction {
     pub no_focus: bool,
     #[prost(message, optional, tag = "11")]
     pub border_style: ::core::option::Option<BorderStyleOverride>,
-    #[prost(message, optional, tag="12")]
+    #[prost(message, optional, tag = "12")]
     pub size: ::core::option::Option<SplitSize>,
-    #[prost(bool, tag="13")]
+    #[prost(bool, tag = "13")]
     pub flexible: bool,
-    #[prost(bool, tag="14")]
+    #[prost(bool, tag = "14")]
     pub force: bool,
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -1579,11 +1579,11 @@ pub struct TiledPlacement {
     pub borderless: ::core::option::Option<bool>,
     #[prost(message, optional, tag = "3")]
     pub border_style: ::core::option::Option<BorderStyleOverride>,
-    #[prost(message, optional, tag="4")]
+    #[prost(message, optional, tag = "4")]
     pub size: ::core::option::Option<SplitSize>,
-    #[prost(bool, tag="5")]
+    #[prost(bool, tag = "5")]
     pub flexible: bool,
-    #[prost(bool, tag="6")]
+    #[prost(bool, tag = "6")]
     pub force: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
