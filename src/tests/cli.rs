@@ -196,6 +196,21 @@ fn the_window_parses_attachs_flags_exactly_as_attach_does() {
 }
 
 #[test]
+fn the_window_can_ask_for_a_new_session_unless_it_names_one() {
+    assert!(terminal_args(&["--new-session"]).new_session);
+    assert!(terminal_args(&["--new-session", "--working-directory", "/tmp"]).new_session);
+    assert!(!terminal_args(&[]).new_session);
+    assert!(!terminal_args(&[]).from_double_click);
+    for argv in [
+        vec!["zellij", "terminal", "--new-session", "my-session"],
+        vec!["zellij", "terminal", "--new-session", "--index", "1"],
+        vec!["zellij", "terminal", "--new-session", "--watch"],
+    ] {
+        assert!(try_parse(&argv).is_err(), "{:?}", argv);
+    }
+}
+
+#[test]
 fn a_backgrounded_session_is_a_usage_error_on_the_window() {
     assert!(try_parse(&["zellij", "attach", "-b", "my-session"]).is_ok());
     assert!(try_parse(&["zellij", "terminal", "-b", "my-session"]).is_err());

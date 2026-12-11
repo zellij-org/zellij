@@ -96,12 +96,12 @@ fn workspace_members() -> &'static Vec<WorkspaceMember> {
                 extra_artifacts: &[],
             },
             WorkspaceMember {
-                crate_name: "zellij-utils",
-                build: false,
+                crate_name: "default-plugins/devtools",
+                build: true,
                 extra_artifacts: &[],
             },
             WorkspaceMember {
-                crate_name: "zellij-tile-utils",
+                crate_name: "zellij-utils",
                 build: false,
                 extra_artifacts: &[],
             },
@@ -147,6 +147,7 @@ fn main() -> anyhow::Result<()> {
         flags::XtaskCmd::Test(flags) => test::test(shell, flags),
         flags::XtaskCmd::IntegrationTest(flags) => integration_test::integration_test(shell, flags),
         flags::XtaskCmd::Proto(_flags) => build::proto(shell),
+        flags::XtaskCmd::Manpage(_flags) => build::manpage(shell),
         flags::XtaskCmd::Assets(flags) => assets::assets(shell, flags),
         // Pipelines
         // These are composite commands, made up of multiple "stages" defined above.

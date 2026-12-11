@@ -1,0 +1,9 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: hover_theme_cases()
+---
+ 0 │ fallback         │
+   │aaaaaaaaaaab........│
+
+a: fg=rgb(11,11,11) bg=rgb(60,20,70) bold
+b: fg=rgb(60,20,70) bg=rgb(11,11,11) bold

@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+* fix: render after toggling pane pin mode (https://github.com/zellij-org/zellij/pull/5978)
+* fix: break tabs by position rather than index (https://github.com/zellij-org/zellij/pull/5990)
+* fix: reload config when starting new sessions from the desktop (https://github.com/zellij-org/zellij/pull/6006)
+* fix: new pane cwd in resurrected sessions (https://github.com/zellij-org/zellij/pull/6007)
+* fix: let programs in the macOS app ask for microphone access (https://github.com/zellij-org/zellij/pull/6001)
+* feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
+* fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
+* feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
+* fix: `zellij pipe` hanging when its plugin fails to load (https://github.com/zellij-org/zellij/pull/6052)
+* refactor: make all built-in plugins use the built-in ui components (https://github.com/zellij-org/zellij/pull/6063)
+* fix(terminal): long copies not reaching the clipboard (https://github.com/zellij-org/zellij/pull/6062)
+* fix(link): open clicked paths with non-ASCII names (https://github.com/zellij-org/zellij/pull/5593)
+* fix(link): detect file paths with parentheses (https://github.com/zellij-org/zellij/pull/6071)
+* fix(link): leave punctuation around file paths out of links (https://github.com/zellij-org/zellij/pull/6074)
+* fix: keep the last row of panes visible when bars are stacked on one edge (https://github.com/zellij-org/zellij/pull/6077)
+* fix: keep the cursor from getting stuck on a line's last character after a resize (https://github.com/zellij-org/zellij/pull/6080)
+* fix: ignore XTSAVE (`CSI ? Pm s`) and XTRESTORE (`CSI ? Pm r`) instead of misinterpreting them (https://github.com/zellij-org/zellij/pull/6083)
+* fix: explicit boolean options given to `attach` no longer flip, and its options are applied once (https://github.com/zellij-org/zellij/pull/6108)
+* fix: honor session_name and attach_to_session in the zellij terminal (https://github.com/zellij-org/zellij/pull/6113)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)

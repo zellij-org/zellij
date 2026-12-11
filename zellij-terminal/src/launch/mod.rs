@@ -1,3 +1,4 @@
+mod configured_session;
 mod desktop_app;
 mod open;
 #[cfg(target_os = "macos")]
@@ -8,6 +9,7 @@ mod standalone;
 mod target;
 mod waited;
 
+pub(crate) use configured_session::{configured_client, configured_target, ConfiguredSession};
 pub(crate) use desktop_app::{describe, launch_app, run_app};
 pub(crate) use open::{
     hosted_by_the_app, load, open, panel_view, window_request, without_session_options, Loaded,
