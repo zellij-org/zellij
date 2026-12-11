@@ -1314,6 +1314,8 @@ pub struct MessageToPluginPayload {
     pub destination_plugin_id: ::core::option::Option<u32>,
     #[prost(message, optional, tag = "8")]
     pub floating_pane_coordinates: ::core::option::Option<FloatingPaneCoordinates>,
+    #[prost(bool, tag="9")]
+    pub client_local: bool,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NewPluginArgs {
