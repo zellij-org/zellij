@@ -18,6 +18,7 @@ use crate::window::uncloak;
 use crate::window::window_icon;
 use crate::window::with_activation_token;
 use crate::window::with_option_as_alt;
+use crate::window::without_decorations;
 use crate::window::App;
 use crate::window::Shell;
 use crate::window::Surfaces;
@@ -82,9 +83,10 @@ impl App {
         let base = created_hidden(base);
         let undecorated = self.appearance.look == WindowLook::Terminal && !self.options.decorations;
         let base = match self.appearance.look {
-            WindowLook::Terminal => {
-                startup_attributes(base, self.placement.startup.mode).with_decorations(!undecorated)
+            WindowLook::Terminal if undecorated => {
+                without_decorations(startup_attributes(base, self.placement.startup.mode))
             },
+            WindowLook::Terminal => startup_attributes(base, self.placement.startup.mode),
             WindowLook::Popup { position } => popup_attributes(base, position),
         };
         let base = base.with_theme(self.options.titlebar_theme);
