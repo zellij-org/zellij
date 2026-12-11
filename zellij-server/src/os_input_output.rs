@@ -714,7 +714,8 @@ pub trait ServerOsApi: Send + Sync {
     /// Write bytes to the standard input of the virtual terminal referred to by `terminal_id`.
     fn write_to_tty_stdin(&self, terminal_id: u32, buf: &[u8]) -> Result<usize>;
     /// Check whether an enabled terminal signal character is a byte a paste can
-    /// send: one the paste filter keeps, or one in the markers if `sends_markers`.
+    /// send: one the paste filter keeps, one in the markers if `sends_markers`, or
+    /// any byte when the terminal strips input to seven bits.
     fn has_unfiltered_signal_char(&self, _terminal_id: u32, _sends_markers: bool) -> bool {
         false
     }

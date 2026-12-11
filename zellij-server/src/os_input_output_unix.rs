@@ -905,6 +905,11 @@ impl UnixPtyBackend {
         if !settings.local_flags.contains(termios::LocalFlags::ISIG) {
             return false;
         }
+        // ISTRIP clears the high bit before the tty matches signal characters, so the
+        // UTF-8 for `ă` (C4 83) arrives as Ctrl+C. Treat every enabled signal
+        // character as reachable rather than model which values stripping, EXTPROC
+        // or flow control leave; this can refuse a safe paste in such a setup.
+        let strips = settings.input_flags.contains(termios::InputFlags::ISTRIP);
         [
             VINTR,
             VQUIT,
@@ -918,10 +923,11 @@ impl UnixPtyBackend {
             if index == VDSUSP && !settings.local_flags.contains(termios::LocalFlags::IEXTEN) {
                 return false;
             }
-            // The markers carry ESC even though the filter removes it from the body.
             let byte = settings.control_chars[index as usize];
+            // The markers carry ESC even though the filter removes it from the body.
             byte != libc::_POSIX_VDISABLE
-                && (!is_filtered_control_byte(byte)
+                && (strips
+                    || !is_filtered_control_byte(byte)
                     || sends_markers
                         && (BRACKETED_PASTE_BEGIN.contains(&byte)
                             || BRACKETED_PASTE_END.contains(&byte)))

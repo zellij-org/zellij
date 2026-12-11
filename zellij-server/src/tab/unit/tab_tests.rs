@@ -18666,7 +18666,7 @@ fn marked_paste_checks_remapped_signals_on_the_pty_master() {
                 let reported = caller.try_recv().expect("the caller receives the refusal");
                 assert_eq!(reported.exit_status, Some(1), "{index:?}, {body:?}");
                 assert_eq!(reported.error_message, Some(error.to_string()));
-                assert!(error.to_string().contains("signal character remapped"));
+                assert!(error.to_string().contains("trigger a signal"));
                 assert!(drain_pty_writer(&rx).is_empty(), "{index:?}, {body:?}");
             }
         }
@@ -18678,6 +18678,8 @@ fn marked_paste_checks_remapped_signals_on_the_pty_master() {
         settings.control_chars[VDSUSP as usize] = b'%';
         settings
     };
+    let mut stripping = signals_enabled.clone();
+    stripping.input_flags.insert(InputFlags::ISTRIP);
     let mut intr_escape = signals_enabled.clone();
     intr_escape.control_chars[VINTR as usize] = 0x1b;
     let mut remapped = signals_enabled;
@@ -18719,6 +18721,15 @@ fn marked_paste_checks_remapped_signals_on_the_pty_master() {
     let writes = drain_pty_writer(&rx);
     assert_eq!(writes.len(), 1);
     assert_eq!(pty_write_bytes(&writes[0]), Some((1, b"100%".as_slice())));
+
+    // ISTRIP clears the high bit before the tty checks signal characters, so the
+    // UTF-8 for `ă` (C4 83) arrives as Ctrl+C.
+    termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &stripping).unwrap();
+    let error = tab
+        .paste_to_active_terminal("a\u{103}b".as_bytes().to_vec(), 1, None)
+        .unwrap_err();
+    assert!(error.to_string().contains("trigger a signal"), "{error}");
+    assert!(drain_pty_writer(&rx).is_empty());
 
     termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &remapped).unwrap();
     tab.hold_pane(PaneId::Terminal(1), Some(0), false, RunCommand::default());

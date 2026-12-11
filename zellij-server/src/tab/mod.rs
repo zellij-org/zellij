@@ -6189,7 +6189,8 @@ impl Tab {
     /// permission prompt, or the nested-session overlay this client sees on
     /// the pane (without a client the paste never reaches the overlay).
     /// Also refuse a paste if the tty can treat a byte it writes as a signal: one the
-    /// filter keeps or, for a pane in bracketed paste mode, one in the markers.
+    /// filter keeps, one in the markers for a pane in bracketed paste mode, or any
+    /// byte when the tty strips input to seven bits.
     pub(crate) fn paste_refusal(
         &self,
         pane_id: PaneId,
@@ -6215,9 +6216,7 @@ impl Tab {
                     .os_api
                     .has_unfiltered_signal_char(terminal_id, sends_markers)
             {
-                return Some(
-                    "the terminal has a signal character remapped to a byte a paste would send to it",
-                );
+                return Some("the terminal settings allow pasted input to trigger a signal");
             }
         }
         None
