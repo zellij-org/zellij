@@ -156,6 +156,9 @@ pub fn inbound(wire: Inbound) -> std::result::Result<ServerToClientMsg, String> 
             WebServerToWebClientControlMessage::MobileState { .. } => {
                 Err("MobileState (a window is not a phone)".to_owned())
             },
+            WebServerToWebClientControlMessage::NestedSessionFrame { .. } => {
+                Err("NestedSessionFrame (a window is not inside another Zellij)".to_owned())
+            },
             WebServerToWebClientControlMessage::SwitchedSession { .. } => Err(
                 "SwitchedSession (a remote session switch is the web server's, and the window \
                  keeps rendering)"
@@ -244,12 +247,14 @@ pub fn connect(
     attach: &AttachArgs,
     geometry: Geometry,
     local_config: LocalConfig,
+    focus: Option<(u32, bool)>,
+    came_from: Option<String>,
 ) -> Result<Connection> {
     let url = attach
         .remote_url()
         .ok_or_else(|| anyhow!("a remote target without a URL"))?
         .to_owned();
-    open(&url, attach, geometry, local_config)
+    open(&url, attach, geometry, local_config, focus, came_from)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +297,8 @@ pub fn open(
     attach: &AttachArgs,
     geometry: Geometry,
     local_config: Option<WatchedConfig>,
+    focus: Option<(u32, bool)>,
+    came_from: Option<String>,
 ) -> Result<Connection> {
     let server_url = extract_server_url(url).map_err(|e| anyhow!("{:?}", e))?;
     refuse_without_a_token(attach, &server_url)?;
@@ -303,22 +310,62 @@ pub fn open(
         .build()
         .map_err(|e| anyhow!("failed to start the remote transport's runtime: {}", e))?;
 
-    let connections = remote_attach::attach_to_remote_session(
-        runtime.handle().clone(),
-        url,
-        attach.token.clone(),
-        attach.remember,
-        attach.forget,
-        attach.ca_cert.as_deref(),
-        attach.insecure,
-        ClientDeclaration {
-            size: Some(geometry.size()),
-            cell: geometry.pixel_dimensions().character_cell_size,
-            structured: true,
+    let declaration = ClientDeclaration {
+        size: Some(geometry.size()),
+        cell: geometry.pixel_dimensions().character_cell_size,
+        structured: true,
+        focus,
+        came_from,
+    };
+    let saved =
+        if attach.token.is_none() && !attach.forget && attach.ca_cert.is_none() && !attach.insecure
+        {
+            zellij_utils::remote_http::saved_login(url).filter(|(server, _)| {
+                zellij_utils::remote_servers::get_server(&server.url)
+                    .ok()
+                    .flatten()
+                    .is_some()
+            })
+        } else {
+            None
+        };
+    let connections = match saved {
+        Some((server, session_token)) => {
+            let session = session_name_of(url);
+            let trust = server.trust();
+            let (web_client_id, _) = zellij_utils::remote_http::create_web_client(
+                &server.url,
+                &trust,
+                &session_token,
+                &session,
+                false,
+                "app",
+            )
+            .map_err(|e| anyhow!("The remote session could not be opened: {}", e))?;
+            runtime
+                .block_on(remote_attach::websockets::connect_with_trust(
+                    &web_client_id,
+                    &session_token,
+                    &server.url,
+                    &session,
+                    &trust,
+                    declaration,
+                ))
+                .map_err(|e| anyhow!("The remote session could not be opened: {}", e))?
         },
-        Prompting::Never,
-    )
-    .map_err(|e| anyhow!("{}", describe(e)))?;
+        None => remote_attach::attach_to_remote_session(
+            runtime.handle().clone(),
+            url,
+            attach.token.clone(),
+            attach.remember,
+            attach.forget,
+            attach.ca_cert.as_deref(),
+            attach.insecure,
+            declaration,
+            Prompting::Never,
+        )
+        .map_err(|e| anyhow!("{}", describe(e)))?,
+    };
 
     let session_name = session_name_of(url);
     let (outbound_tx, outbound_rx) = unbounded_channel();

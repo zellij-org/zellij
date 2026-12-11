@@ -1386,7 +1386,6 @@ fn nothing_spreads_past_the_last_column_or_into_a_neighbour_with_text() {
                     occupancy,
                     paint: paint_of(cell, occupancy, &paints, None),
                     explicit_background: false,
-                    on_cursor: false,
                     inverted_by_cursor: false,
                     composing: false,
                     held: false,
@@ -1418,6 +1417,145 @@ fn a_cjk_character_is_drawn_once_across_two_cells() {
     assert!(quad.entry.width > 8, "{:?}", quad.entry);
     assert!(quad.entry.width <= 16, "{:?}", quad.entry);
     assert!(quad.x >= 0 && quad.x + quad.entry.width as i32 <= 16);
+}
+
+fn filled_columns(scene: &Scene, color: Srgb) -> Vec<i32> {
+    let metrics = cache().metrics();
+    scene
+        .rects
+        .iter()
+        .filter(|rect| {
+            rect.width == metrics.width && rect.height == metrics.height && rect.color == color
+        })
+        .map(|rect| rect.x)
+        .collect()
+}
+
+#[test]
+fn a_block_cursor_on_a_wide_character_inverts_both_of_its_cells() {
+    let scene = scene_of(1, 6, |painter| {
+        painter.wide(0, 0, '\u{4f60}');
+        painter.cursor(0, 0, CursorShape::Block);
+    });
+    assert_eq!(
+        filled_columns(&scene, DEFAULT_FOREGROUND),
+        vec![0, 8],
+        "{:?}",
+        scene.rects
+    );
+    assert_eq!(scene.glyphs.len(), 1);
+    assert_eq!(scene.glyphs[0].color, DEFAULT_BACKGROUND);
+}
+
+#[test]
+fn a_block_cursor_on_a_grouped_unit_inverts_every_member() {
+    let scene = scene_of(1, 6, |painter| {
+        painter.group(0, 0, &[("a", 1), ("b", 1)]);
+        painter.text(0, 2, "c");
+        painter.cursor(0, 0, CursorShape::Block);
+    });
+    assert_eq!(
+        filled_columns(&scene, DEFAULT_FOREGROUND),
+        vec![0, 8],
+        "{:?}",
+        scene.rects
+    );
+}
+
+#[test]
+fn a_hollow_cursor_on_a_wide_character_outlines_both_cells_above_their_background() {
+    let scene = scene_with_cursor(
+        1,
+        6,
+        |painter| {
+            painter.wide_styled(0, 0, '\u{4f60}', |cell| {
+                cell.bg = WireColor::Named(1).pack();
+            });
+            painter.cursor(0, 0, CursorShape::Block);
+        },
+        CursorOptions {
+            shape: None,
+            blink: None,
+            hollow: true,
+        },
+        BlinkPhase::On,
+    );
+    let edges: Vec<(i32, i32, u32, u32)> = scene
+        .rects
+        .iter()
+        .filter(|rect| rect.color == DEFAULT_FOREGROUND)
+        .map(|rect| (rect.x, rect.y, rect.width, rect.height))
+        .collect();
+    assert_eq!(
+        edges,
+        vec![(0, 0, 16, 1), (0, 19, 16, 1), (0, 0, 1, 20), (15, 0, 1, 20)],
+        "{:?}",
+        scene.rects
+    );
+    let last_fill = scene
+        .rects
+        .iter()
+        .rposition(|rect| rect.color == color::ANSI_16[1])
+        .expect("the background is filled");
+    let first_edge = scene
+        .rects
+        .iter()
+        .position(|rect| rect.color == DEFAULT_FOREGROUND)
+        .unwrap();
+    assert!(
+        first_edge > last_fill,
+        "a background was drawn over the outline: {:?}",
+        scene.rects
+    );
+}
+
+#[test]
+fn an_underline_cursor_on_a_wide_character_spans_both_cells() {
+    let scene = scene_of(1, 6, |painter| {
+        painter.wide(0, 0, '\u{4f60}');
+        painter.cursor(0, 0, CursorShape::Underline);
+    });
+    let metrics = cache().metrics();
+    let rect = scene.rects.first().expect("no cursor rectangle");
+    assert_eq!(rect.x, 0);
+    assert_eq!(rect.width, 2 * metrics.width);
+    assert_eq!(rect.height, metrics.stroke);
+}
+
+#[test]
+fn a_blinking_wide_character_under_the_cursor_stays_inverted_through_the_off_phase() {
+    let off = scene_at(
+        1,
+        6,
+        |painter| {
+            painter.wide_styled(0, 0, '\u{4f60}', |cell| {
+                cell.fg = WireColor::Named(1).pack();
+                cell.attrs |= zellij_utils::structured_render::ATTR_SLOW_BLINK;
+            });
+            painter.cursor(0, 0, CursorShape::Block);
+        },
+        BlinkPhase::Off,
+    );
+    assert_eq!(
+        filled_columns(&off, color::ANSI_16[1]),
+        vec![0, 8],
+        "{:?}",
+        off.rects
+    );
+}
+
+#[test]
+fn a_block_cursor_on_a_wide_composed_character_inverts_both_of_its_cells() {
+    let state = composing_state();
+    let mut cache = cache();
+    let preedit = Preedit::new("\u{4f60}", Some((0, 0)));
+    let scene = composing(&state, &mut cache, Some(&preedit));
+    assert_eq!(
+        filled_columns(&scene, DEFAULT_FOREGROUND),
+        vec![16, 24],
+        "{:?}",
+        scene.rects
+    );
 }
 
 #[test]

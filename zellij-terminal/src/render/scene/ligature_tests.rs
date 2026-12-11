@@ -90,7 +90,6 @@ fn uniform_cells(count: usize, character: char) -> Vec<RowCell> {
             occupancy: Occupancy::Single,
             paint: paint_of(cell, Occupancy::Single, &Paints::default(), None),
             explicit_background: false,
-            on_cursor: false,
             inverted_by_cursor: false,
             composing: false,
             held: false,

@@ -173,6 +173,7 @@ pub fn server_command(
         (SESSION_NAME_ENV_KEY.to_owned(), session_name.to_owned()),
     ]);
     launch.cwd = Some(cwd.to_owned());
+    launch.without_terminal = true;
     launch
 }
 
@@ -249,6 +250,7 @@ mod tests {
             ]
         );
         assert_eq!(command.cwd, Some(PathBuf::from("/tmp/project")));
+        assert!(command.without_terminal);
     }
 
     #[test]

@@ -1,0 +1,25 @@
+---
+source: zellij-server/src/panes/plugin_pane.rs
+expression: "permission_prompt(60, 8, eight_bit_style())"
+---
+ 0 │Plugin my-plugin asks permission to:                        │
+   │aaaaaa.bbbbbbbbb.aaaaaaaaaaaaaaaaaaa........................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │1. Access Zellij state (Panes, Tabs and UI)                 │
+   │a..cccccccccccccccccccccccccccccccccccccccc.................│
+ 3 │2. Change Zellij state (Panes, Tabs and UI) and run commands│
+   │a..ccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 4 │3. Run commands                                             │
+   │a..cccccccccccc.............................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │Allow? (y/n)                                                │
+   │aaaaaa.ddddd................................................│
+ 7 │                                                            │
+   │............................................................│
+
+a: fg=idx(231) bold
+b: fg=idx(81) bold
+c: fg=idx(215) bold
+d: fg=idx(156) bold
