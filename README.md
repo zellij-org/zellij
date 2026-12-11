@@ -1,111 +1,72 @@
-<h1 align="center">
-  <br>
-  <img src="https://raw.githubusercontent.com/zellij-org/zellij/main/assets/logo.png" alt="logo" width="200">
-  <br>
-  Zellij
-  <br>
-  <br>
-</h1>
+# Zellij — integrity fork
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/zellij-org/zellij/main/assets/demo.gif" alt="demo">
-</p>
-<h4 align="center">
-  [<a href="https://zellij.dev/documentation/installation">Installation</a>]
-  [<a href="https://zellij.dev/screencasts/">Screencasts & Tutorials</a>]
-  [<a href="https://zellij.dev/documentation/configuration">Configuration</a>]
-  [<a href="https://zellij.dev/documentation/layouts">Layouts</a>]
-  [<a href="https://zellij.dev/documentation/faq">FAQ</a>]
-</h4>
-<p align="center">
-  <a href="https://discord.gg/CrUAFH3"><img alt="Discord Chat" src="https://img.shields.io/discord/771367133715628073?color=5865F2&label=discord&style=flat-square"></a>
-  <a href="https://matrix.to/#/#zellij_general:matrix.org"><img alt="Matrix Chat" src="https://img.shields.io/matrix/zellij_general:matrix.org?color=1d7e64&label=matrix%20chat&style=flat-square&logo=matrix"></a>
-  <a href="https://zellij.dev/documentation/"><img alt="Zellij documentation" src="https://img.shields.io/badge/zellij-documentation-fc0060?style=flat-square"></a>
-</p>
+Zellij is a terminal multiplexer, like tmux or GNU Screen: it splits one terminal window into panes and tabs and keeps your sessions running after you disconnect. This is a fork of [Zellij](https://github.com/zellij-org/zellij) that fixes correctness problems throughout the program, following [integrity engineering](https://github.com/eliask/integrity): an operation keeps its meaning and its target until it finishes, and reports what actually happened.
 
-<br>
-<p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/bc5daac4-140a-4b83-8729-71c944ee1100"><img src="https://github.com/user-attachments/assets/55156624-a71a-46b5-939e-f562e3b2dd7f" alt="Sponsored by"></picture>
-  &nbsp;&nbsp;
-  <a href="https://www.gresearch.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/d609936a-abf8-4406-8cfc-889f76a09d74"><img src="https://github.com/user-attachments/assets/742ae902-fe9d-41c6-baf2-4bc143061da3" alt="G-Research logo"></picture></a>
-  &nbsp;&nbsp;
-  <a href="https://www.codo.tech/"><picture><source media="(prefers-color-scheme: dark)" srcset="https://github.com/user-attachments/assets/7887429c-f299-4a1f-9b61-2ea5e8cd512f"><img height="30" src="https://github.com/user-attachments/assets/d92b43d1-e009-4c73-a238-e96ffee3a9e0" alt="codo.tech logo"></picture></a>
-</p>
+In this fork, a paste inserts text and cannot approve a permission prompt. Input queued for a pane's old process does not reach the process that replaced it. A failed save does not leave a layout pointing to missing contents. An action that did not finish does not report success.
 
-# What is this?
+Panes, tabs, layouts, plugins and the web client work as in Zellij, and [Zellij's documentation](https://zellij.dev/documentation/) applies.
 
-[Zellij](#origin-of-the-name) is a workspace aimed at developers, ops-oriented people and anyone who loves the terminal. Similar programs are sometimes called "Terminal Multiplexers".
+## What the fork changes
 
-Zellij is designed around the philosophy that one must not sacrifice simplicity for power, taking pride in its great experience out of the box as well as the advanced features it places at its users' fingertips.
+| Area | Behavior | Code and tests |
+| --- | --- | --- |
+| Paste | Pasted text stays separate from typing. It cannot answer a plugin's permission prompt, pick a nested-session action or rerun a command that has exited. A paste is queued as one unit, so a refused paste never leaves an opening paste marker behind. | [Routing](zellij-server/src/tab/mod.rs) · [Tests](zellij-server/src/tab/unit/tab_tests.rs) |
+| Pane processes | Each run of a pane's command has its own identity. Input and events queued for an earlier run are dropped instead of reaching the new one. A program exiting and its output ending are tracked separately. | [Process handling](zellij-server/src/pty.rs) · [Tests](zellij-server/src/unit/pty_tests.rs) |
+| Input delivery | Writes to a pane keep their order when the program reads slowly, and a slow pane does not hold up the others. A failed write reports how much was already written. An action whose outcome is not known is reported as unknown, and a timeout is not reported as a cancellation. | [Writer](zellij-server/src/pty_writer.rs) · [Writer tests](zellij-server/src/unit/pty_writer_tests.rs) · [Completion handling](zellij-server/src/route.rs) |
+| Plugins | A permission grant covers the exact plugin file that was approved. Answers and results meant for a plugin instance that has since been replaced are discarded. Plugin queues and background work have limits, and work counts against them until its result is delivered. | [Permission tests](zellij-server/src/plugins/unit/permission_grant_tests.rs) · [Executor](zellij-server/src/plugins/pinned_executor.rs) · [Background work](zellij-server/src/plugins/background_operations.rs) |
+| Saving and restoring sessions | Pane contents are saved before the layout that refers to them, and a failed save keeps the previous layout. A deleted or replaced session's pending saves cannot overwrite its successor. A pane restores the command its layout declared rather than whatever program happened to be running in it. | [Saving and tests](zellij-server/src/background_jobs.rs) · [Restoring](zellij-server/src/pty.rs) |
+| Finding sessions | A session is reported as responsive, absent or unknown. A session that does not answer is not deleted, and its name is not reused, on that basis alone. | [Discovery and tests](zellij-utils/src/sessions.rs) · [Name claims](zellij-utils/src/session_socket_claim.rs) |
+| Scrollback and rendering | Reflowing, searching and saving long histories work in bounded steps, so the interface stays responsive. When output must be dropped under overload, the pane title shows `[output cut off]` or `[history cut off]`, and a half-received escape sequence is discarded instead of being completed by later output. | [Grid tests](zellij-server/src/panes/unit/grid_tests.rs) · [Search tests](zellij-server/src/panes/unit/search_in_pane_tests.rs) · [Overload recovery](zellij-server/src/panes/terminal_pane.rs) |
+| Images and links | Image decoding and caches have size limits. Kitty image transfers that name files on the host are refused before any file is opened. Link identifiers are not reused, so an existing hyperlink cannot be redirected. | [Image parser](zellij-server/src/panes/kitty_graphics/parser.rs) · [Image store tests](zellij-server/src/panes/kitty_graphics/unit/store_tests.rs) · [Links and tests](zellij-server/src/panes/link_handler.rs) |
 
-Zellij is geared toward beginner and power users alike - allowing deep customizability, personal automation through [layouts](https://zellij.dev/documentation/layouts.html), true multiplayer collaboration, unique UX features such as floating and stacked panes, and a [plugin system](https://zellij.dev/documentation/plugins.html) allowing one to create plugins in any language that compiles to WebAssembly.
+Other changes bound clipboard helpers, downloads and browser connections, fix web input and terminal-mode recovery, and check builds and dependencies. [Commit history](https://github.com/eliask/zellij/commits/main/) · [CI workflows](.github/workflows)
 
-Zellij includes a built-in [web-client](https://zellij.dev/tutorials/web-client/), making a terminal optional.
+## Paste
 
-You can get started by [installing](https://zellij.dev/documentation/installation.html) Zellij and checking out the [Screencasts & Tutorials](https://zellij.dev/screencasts/).
+For pastes it recognizes, the fork removes control characters other than tab, line feed and carriage return, and removes paste markers inside the pasted text, with bracketed paste on or off. A pasted Ctrl+C can then no longer interrupt the program reading the paste and hand the rest to the shell. On Linux and macOS, the fork also reads the pane's terminal settings and refuses the whole paste if they would let pasted input trigger an interrupt, quit or suspend, for example after `stty intr %` or when the terminal strips input to 7 bits. If the settings cannot be read, only the filter applies. [Filter](zellij-utils/src/input/paste.rs) · [Settings check](zellij-server/src/os_input_output_unix.rs)
 
-For more details about our future plans, read about upcoming features in our [roadmap](#roadmap).
+On upstream Zellij, a later pasted line ran without Enter in 320 of 360 pastes into a running `cat` and in 54 of 160 at a shell prompt. On this fork (measured at `0c60b55fb`), it ran in none. [Measurements](https://github.com/eliask/integrity/blob/master/paste/evidence/2026-12-10-filtering-sender.md) · [Results across multiplexers](https://github.com/eliask/integrity/blob/master/paste/evidence/2026-12-11-conformance.md)
 
-## How do I install it?
+The web client filters a paste in the browser, while it still knows the input is a paste. The fork does not yet show which characters it removed. Line breaks are kept, because multiline paste needs them; at a shell prompt without bracketed paste they can still submit commands.
 
-The easiest way to install Zellij is through a [package for your OS](./docs/THIRD_PARTY_INSTALL.md).
+What remains:
 
-If one is not available for your OS, you could download a prebuilt binary from the [latest release](https://github.com/zellij-org/zellij/releases/latest) and place it in your `$PATH`. If you'd like, we could [automatically choose one for you](#try-zellij-without-installing).
+- Input that arrives without paste markers looks like typing and is not filtered. A closing paste marker inside the copied text can end the paste before Zellij receives all of it.
+- If the program reading a paste exits before reading all of it, the next program in that pane, usually the shell, can receive the rest.
+- Terminal settings can change between the check and the write, and other special characters, such as end-of-file, can still be remapped.
+- A completed write means the operating system accepted the bytes, not that the program inserted or ran them.
 
-You can also install (compile) with `cargo`:
+The full fix, a paste delivered only to the program it was meant for, is described in the [paste model](https://github.com/eliask/integrity/blob/master/paste/docs/model.md).
 
-```
-cargo install --locked zellij
+## Other limits
+
+Limits have visible effects: work can be refused, output can be cut off, and saved history follows retention limits. A saved session is not a full recording.
+
+Plugins have instruction budgets, but some blocking host calls can still run past a callback's time budget. Built-in plugins are trusted. [Plugin execution](zellij-server/src/plugins/shared.rs)
+
+With `scroll_mode_sync` enabled, returning from deep scrollback can leave the client in Scroll mode at the live prompt. [Known limitation](zellij-server/src/screen.rs)
+
+## Build and install
+
+Build from this repository; upstream packages and `cargo install zellij` give you upstream Zellij. You need Rust through rustup, which picks the version from the [toolchain file](rust-toolchain.toml), and [`protoc`](https://github.com/protocolbuffers/protobuf#protobuf-compiler-installation).
+
+```sh
+git clone https://github.com/eliask/zellij.git
+cd zellij
+cargo xtask install ~/.local/bin/zellij
 ```
 
-#### Try Zellij without installing
+This builds the plugins and a release binary and copies it to the path you give. The fork keeps upstream's executable name, version number and data directories, so run the same build for a session's server and all its clients, and identify a build by its commit (`git rev-parse HEAD`). Report fork-specific problems [here](https://github.com/eliask/zellij/issues).
 
-bash/zsh:
-```bash
-bash <(curl -L https://zellij.dev/launch)
-```
-fish/xonsh:
-```bash
-bash -c 'bash <(curl -L https://zellij.dev/launch)'
+## Tests
+
+```sh
+cargo xtask test
+node --test zellij-client/assets/soft-keyboard-contract.test.mjs
 ```
 
-#### Installing from `main`
-Installing Zellij from the `main` branch is not recommended. This branch represents pre-release code, is constantly being worked on and may contain broken or unusable features. In addition, using it may corrupt the cache for future versions, forcing users to clear it before they can use the officially released version.
+The [workflows](.github/workflows) cover the supported platforms and features, including integration and end-to-end tests. The longer [hostile-output test](zellij-server/src/panes/unit/hostile_output_tests.rs) is opt-in. A useful report names the build, platform, expected and observed behavior, and how to reproduce it. A useful change states what it makes true, keeps ordinary use working, and tests the failure it fixes as well as success.
 
-That being said - no-one will stop you from using it (and bug reports involving new features are greatly appreciated), but please consider using the latest release instead as detailed at the top of this section.
+## Upstream and license
 
-## How do I start a development environment?
-
-* Clone the project
-* In the project folder, for debug builds run: `cargo xtask run`
-* To run all tests: `cargo xtask test`
-
-For more build commands, see [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Configuration
-For configuring Zellij, please see the [Configuration Documentation](https://zellij.dev/documentation/configuration.html).
-
-## About issues in this repository
-Issues in this repository, whether open or closed, do not necessarily indicate a problem or a bug in the software. They only indicate that the reporter wanted to communicate their experiences or thoughts to the maintainers. The Zellij maintainers do their best to go over and reply to all issue reports, but unfortunately cannot promise these will always be dealt with or even read. Your understanding is appreciated.
-
-## Roadmap
-Presented here is the project roadmap, divided into three main sections.
-
-These are issues that are either being actively worked on or are planned for the near future.
-
-***If you'll click on the image, you'll be led to an SVG version of it on the website where you can directly click on every issue***
-
-[![roadmap](https://github.com/user-attachments/assets/bb55d213-4a68-4c84-ae72-7db5c9bf94fb)](https://zellij.dev/roadmap)
-
-## Origin of the Name
-[From Wikipedia, the free encyclopedia](https://en.wikipedia.org/wiki/Zellij)
-
-Zellij (Arabic: الزليج, romanized: zillīj; also spelled zillij or zellige) is a style of mosaic tilework made from individually hand-chiseled tile pieces. The pieces were typically of different colours and fitted together to form various patterns on the basis of tessellations, most notably elaborate Islamic geometric motifs such as radiating star patterns composed of various polygons. This form of Islamic art is one of the main characteristics of architecture in the western Islamic world. It is found in the architecture of Morocco, the architecture of Algeria, early Islamic sites in Tunisia, and in the historic monuments of al-Andalus (in the Iberian Peninsula).
-
-## License
-
-MIT
-
-## Sponsored by
-<a href="https://terminaltrove.com/"><img src="https://avatars.githubusercontent.com/u/121595180?s=200&v=4" width="80px"></a>
-<a href="https://github.com/redcathode"><img src="https://avatars.githubusercontent.com/u/75963592?s=200&v=4" width="80px"></a>
+Maintained by [Elias Kunnas](https://github.com/eliask), building on the work of the Zellij contributors. [MIT license](LICENSE.md).
