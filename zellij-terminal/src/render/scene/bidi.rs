@@ -1397,6 +1397,75 @@ mod tests {
     }
 
     #[test]
+    fn calt_spacer_font_renders_arabic_at_base_scale_without_shrinking() {
+        use crate::render::atlas::{GlyphCache, Lookup};
+        use crate::render::scene::test_helpers::build;
+        use crate::testing::painter::Painter;
+        use crate::text::font::{FaceStyle, FontOptions, FontStack};
+
+        let font = FontStack::with_test_fallback(
+            &FontOptions::default(),
+            include_bytes!("../../../fixtures/fonts/ArabicCaltTest.ttf"),
+            "Arabic calt spacer test subset",
+        )
+        .unwrap();
+        let mut cache = GlyphCache::new(font);
+        let metrics = cache.metrics();
+        let cell_w = metrics.width as i32;
+        let face = cache.face_of(FaceStyle::Regular, 'ب').unwrap();
+        let (base_scale, _) = cache.rtl_fit(face);
+
+        for word in ["ب", "صق", "ابحرم", "مرحبا"] {
+            let letter_count = word.chars().count();
+            let word_text = word
+                .chars()
+                .map(|c| c.to_string())
+                .collect::<Vec<_>>()
+                .join("\u{1e}");
+            let shaped = cache.shape_rtl(face, &word_text);
+            assert_eq!(
+                shaped.len(),
+                letter_count,
+                "calt must not insert spacer glyphs for '{word}': {:?}",
+                shaped
+            );
+            let base_advance = shaped.iter().map(|g| g.dx + g.advance).max().unwrap_or(0);
+            assert!(
+                base_advance <= letter_count as i32 * cell_w,
+                "'{word}' ({base_advance}px) must fit its {letter_count} cells ({}px) at base scale {base_scale}",
+                letter_count as i32 * cell_w
+            );
+
+            let state = Painter::state(1, 8, |painter| painter.text(0, 0, word));
+            let scene = build(&state, &mut cache);
+            assert!(scene.rects.is_empty(), "must not emit tofu for '{word}'");
+            assert_eq!(
+                scene.glyphs.len(),
+                letter_count,
+                "all {letter_count} letters of '{word}' must render without spacer quads"
+            );
+            for (quad, shaped_glyph) in scene.glyphs.iter().zip(shaped.iter()) {
+                let Lookup::Rendered(expected) =
+                    cache.raw_glyph_scaled(face, shaped_glyph.glyph, base_scale)
+                else {
+                    panic!("expected glyph of '{word}' at base scale {base_scale}");
+                };
+                assert_eq!(
+                    (quad.entry.y, quad.entry.height),
+                    (expected.entry.y, expected.entry.height),
+                    "'{word}' must render at normal base scale {base_scale}, not shrunk"
+                );
+                assert!(
+                    quad.entry.x >= expected.entry.x
+                        && quad.entry.x + quad.entry.width
+                            <= expected.entry.x + expected.entry.width,
+                    "'{word}' quad came from a different scale than base scale {base_scale}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn headless_draws_ink_for_the_arabic_ligature() {
         use crate::render::atlas::GlyphCache;
         use crate::render::scene::test_helpers::build;

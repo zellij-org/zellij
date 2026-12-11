@@ -256,6 +256,13 @@ impl FontStack {
             .script(script)
             .direction(Direction::RightToLeft)
             .size(scaled_size)
+            .features(
+                std::iter::once((tag_from_bytes(b"calt"), 0)).chain(
+                    self.features
+                        .iter()
+                        .map(|feature| (tag_from_bytes(&feature.tag), feature.value)),
+                ),
+            )
             .normalized_coords(coords.iter())
             .build();
 
@@ -283,22 +290,21 @@ impl FontStack {
         }
 
         struct RawGlyph {
+            cell: usize,
+            span: usize,
             id: u16,
             x: f32,
             y: f32,
             advance: f32,
-        }
-        struct RawCluster {
-            cell: usize,
-            span: usize,
-            glyphs: Vec<RawGlyph>,
+            is_mark: bool,
         }
 
         // swash shapes RTL clusters in logical order (first letter at index 0), while
-        // mark offsets inside each cluster are relative to that cluster's left-to-right
-        // pen progression. Reversing at cluster granularity yields visual left-to-right
-        // order while keeping GPOS mark anchors aligned with their base glyph.
-        let mut clusters: Vec<RawCluster> = Vec::new();
+        // GPOS mark offsets are relative to the preceding base glyph's pen progression.
+        // Keeping mark-only clusters (such as mark-attached lam-alef halves across two
+        // cells) attached to their preceding base cluster before reversing yields visual
+        // left-to-right order with every mark anchor aligned to its base glyph.
+        let mut clusters: Vec<Vec<RawGlyph>> = Vec::new();
         shaper.shape_with(|shaped| {
             let cell = shaped.source.start as usize;
             let span = (shaped.source.end as usize).saturating_sub(cell).max(1);
@@ -311,34 +317,36 @@ impl FontStack {
                 // into glyph flags, giving attached marks a full monospace advance in
                 // monospace fallback fonts (e.g. DejaVu Sans Mono). Attached marks must
                 // not advance the pen.
-                let advance = if glyph.info.is_mark() {
-                    0.0
-                } else {
-                    glyph.advance
-                };
+                let is_mark = glyph.info.is_mark();
+                let advance = if is_mark { 0.0 } else { glyph.advance };
                 items.push(RawGlyph {
+                    cell,
+                    span,
                     id: glyph.id,
                     x: glyph.x,
                     y: glyph.y,
                     advance,
+                    is_mark,
                 });
             }
             if !items.is_empty() {
-                clusters.push(RawCluster {
-                    cell,
-                    span,
-                    glyphs: items,
-                });
+                if items[0].is_mark {
+                    if let Some(prev) = clusters.last_mut() {
+                        prev.extend(items);
+                        return;
+                    }
+                }
+                clusters.push(items);
             }
         });
 
         let mut glyphs = Vec::new();
         let mut pen = 0.0f32;
         for cluster in clusters.into_iter().rev() {
-            for glyph in cluster.glyphs {
+            for glyph in cluster {
                 glyphs.push(ShapedGlyph {
-                    cell: cluster.cell,
-                    span: cluster.span,
+                    cell: glyph.cell,
+                    span: glyph.span,
                     glyph: glyph.id,
                     dx: (pen + glyph.x).round() as i32,
                     dy: glyph.y.round() as i32,
@@ -467,6 +475,145 @@ mod tests {
         assert_ne!(
             initial_meem, isolated_meem,
             "tatweel must keep neighboring Arabic letters joined"
+        );
+    }
+
+    #[test]
+    fn shape_rtl_disables_calt_spacers_while_keeping_rlig_and_joining() {
+        const CALT_SPACER_FONT: &[u8] =
+            include_bytes!("../../../fixtures/fonts/ArabicCaltTest.ttf");
+        let mut stack = FontStack::with_test_fallback(
+            &FontOptions::default(),
+            CALT_SPACER_FONT,
+            "Arabic calt spacer test subset",
+        )
+        .unwrap();
+        let font = stack.lookup(FaceStyle::Regular, 'ب').unwrap().font;
+        let isolated_beh = stack.lookup(FaceStyle::Regular, 'ب').unwrap().glyph;
+
+        // Lone 'ب' and 'صق' must produce one glyph per letter without calt LIG spacers.
+        let lone_beh = stack.shape_rtl(font, "ب");
+        assert_eq!(
+            lone_beh.len(),
+            1,
+            "calt must not insert a spacer glyph for lone 'ب': {:?}",
+            lone_beh
+        );
+        assert_eq!(lone_beh[0].glyph, isolated_beh);
+
+        let sad_qaf = stack.shape_rtl(font, &rtl_run(&["ص", "ق"]));
+        assert_eq!(
+            sad_qaf.len(),
+            2,
+            "calt must not insert a spacer glyph for 'صق': {:?}",
+            sad_qaf
+        );
+
+        // 'ابحرم' and 'مرحبا' must shape one glyph per letter with joined contextual 'ب'.
+        for (word, cells, beh_cell) in [
+            ("ابحرم", &["ا", "ب", "ح", "ر", "م"][..], 1usize),
+            ("مرحبا", &["م", "ر", "ح", "ب", "ا"][..], 3usize),
+        ] {
+            let shaped = stack.shape_rtl(font, &rtl_run(cells));
+            assert_eq!(
+                shaped.len(),
+                5,
+                "calt must not insert spacer glyphs in '{word}': {:?}",
+                shaped
+            );
+            let shaped_beh = shaped
+                .iter()
+                .find(|g| g.cell == beh_cell)
+                .expect("expected glyph for 'ب'")
+                .glyph;
+            assert_ne!(
+                shaped_beh, isolated_beh,
+                "'ب' in '{word}' must use its joined contextual form, not isolated"
+            );
+        }
+
+        // Required ligatures (rlig) must remain enabled when calt is disabled, and
+        // mark-attached lam-alef halves across two cells must align on the same dx.
+        let isolated_alef = stack.lookup(FaceStyle::Regular, 'ا').unwrap().glyph;
+        let lam_alef = stack.shape_rtl(font, &rtl_run(&["ل", "ا"]));
+        let lam = lam_alef.iter().find(|g| g.cell == 0).expect("lam glyph");
+        let alef = lam_alef.iter().find(|g| g.cell == 1).expect("alef glyph");
+        assert_ne!(
+            alef.glyph, isolated_alef,
+            "rlig lam-alef must remain active with calt disabled: {:?}",
+            lam_alef
+        );
+        assert_eq!(
+            alef.dx, lam.dx,
+            "mark-attached alef half of 'لا' must align with its lam base: {:?}",
+            lam_alef
+        );
+
+        let salam = stack.shape_rtl(font, &rtl_run(&["س", "ل", "ا", "م"]));
+        let salam_lam = salam.iter().find(|g| g.cell == 1).expect("lam in سلام");
+        let salam_alef = salam.iter().find(|g| g.cell == 2).expect("alef in سلام");
+        assert_eq!(
+            salam_alef.dx, salam_lam.dx,
+            "mark-attached alef in 'سلام' must stay aligned with lam, not shift onto meem: {:?}",
+            salam
+        );
+    }
+
+    #[test]
+    fn shape_rtl_applies_user_font_features() {
+        const CALT_SPACER_FONT: &[u8] =
+            include_bytes!("../../../fixtures/fonts/ArabicCaltTest.ttf");
+
+        // Explicit '+calt' overrides the RTL calt=0 default and triggers the font's spacer lookup,
+        // proving both that the fixture exercises calt spacers and that user features apply.
+        let mut with_calt = FontStack::with_test_fallback(
+            &FontOptions {
+                features: vec![FontFeature::parse("+calt").unwrap()],
+                ..FontOptions::default()
+            },
+            CALT_SPACER_FONT,
+            "Arabic calt spacer test subset",
+        )
+        .unwrap();
+        let calt_font = with_calt.lookup(FaceStyle::Regular, 'ب').unwrap().font;
+        let beh_with_calt = with_calt.shape_rtl(calt_font, "ب");
+        assert_eq!(
+            beh_with_calt.len(),
+            2,
+            "fixture must insert a LIG spacer glyph when +calt is enabled: {:?}",
+            beh_with_calt
+        );
+
+        // User '-liga' disables optional liga ('لأ') while keeping required rlig ('لا').
+        let mut default_mono = FontStack::with_arabic_test_face(&FontOptions::default()).unwrap();
+        let mono_font = default_mono.lookup(FaceStyle::Regular, 'ل').unwrap().font;
+        assert_eq!(
+            default_mono
+                .shape_rtl(mono_font, &rtl_run(&["ل", "أ"]))
+                .len(),
+            1,
+            "default mono font should ligate 'لأ' via liga"
+        );
+
+        let mut no_liga_mono = FontStack::with_arabic_test_face(&FontOptions {
+            features: vec![FontFeature::parse("-liga").unwrap()],
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let no_liga_font = no_liga_mono.lookup(FaceStyle::Regular, 'ل').unwrap().font;
+        assert_eq!(
+            no_liga_mono
+                .shape_rtl(no_liga_font, &rtl_run(&["ل", "أ"]))
+                .len(),
+            2,
+            "user '-liga' must apply to RTL shaping"
+        );
+        assert_eq!(
+            no_liga_mono
+                .shape_rtl(no_liga_font, &rtl_run(&["ل", "ا"]))
+                .len(),
+            1,
+            "required rlig ('لا') must stay enabled when '-liga' is set"
         );
     }
 }
