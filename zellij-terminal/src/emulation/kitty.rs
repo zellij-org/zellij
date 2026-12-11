@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::Path;
 use std::rc::Rc;
+use zellij_utils::shared_memory;
 
 use base64::alphabet::STANDARD as STANDARD_ALPHABET;
 use base64::engine::general_purpose::{GeneralPurpose, GeneralPurposeConfig};
@@ -22,7 +23,6 @@ const MAX_CLIPBOARD_BYTES: usize = 4 * 1024 * 1024;
 const MAX_CLIPBOARD_OSC_LEN: usize = 64 + MAX_CLIPBOARD_BYTES.div_ceil(3) * 4;
 const CLIPBOARD_PREFIX: &[u8] = b"52;";
 const MAX_IMAGE_BYTES: usize = 104_857_600;
-const SHM_DIR: &str = "/dev/shm";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FilterState {
@@ -434,7 +434,8 @@ pub fn read_shared_media(path: &str, expected: usize) -> Option<Vec<u8>> {
         return None;
     }
     let path = Path::new(path);
-    let inside = path.starts_with(SHM_DIR) || path.starts_with(std::env::temp_dir());
+    let inside = shared_memory::dir().is_some_and(|dir| path.starts_with(dir))
+        || path.starts_with(std::env::temp_dir());
     let climbs = path
         .components()
         .any(|component| matches!(component, std::path::Component::ParentDir));
@@ -583,7 +584,7 @@ mod tests {
 
     #[test]
     fn shared_media_paths_that_climb_out_of_the_media_directory_are_refused() {
-        let climbing = format!("{}/../etc/passwd", SHM_DIR);
+        let climbing = format!("{}/../etc/passwd", shared_memory::DIR);
         assert_eq!(read_shared_media(&climbing, 4), None);
         let climbing = std::env::temp_dir().join("..").join("etc").join("passwd");
         assert_eq!(read_shared_media(&climbing.to_string_lossy(), 4), None);

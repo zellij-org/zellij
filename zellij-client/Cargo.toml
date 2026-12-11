@@ -20,6 +20,7 @@ time = { version = "0.3", optional = true }
 tower-http = { version = "0.6.4", features = ["cors"], optional = true }
 
 anyhow = { workspace = true }
+base64 = { version = "0.22", default-features = false, features = ["std"] }
 async-trait = { workspace = true }
 crossterm = { workspace = true, features = ["events", "bracketed-paste"] }
 dialoguer = { workspace = true }

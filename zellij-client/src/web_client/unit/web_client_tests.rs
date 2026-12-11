@@ -3683,7 +3683,8 @@ mod web_client_tests {
         assert!(
             declarations.contains(&ClientToServerMsg::KittyGraphicsSupport {
                 supported: true,
-                local_media: false
+                local_media: false,
+                shm_dir: None
             }),
             "a remote structured client gets inline kitty graphics and no shared-file media, got {:?}",
             declarations

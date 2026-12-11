@@ -6,6 +6,7 @@ use crate::stdin_ansi_parser::{HostReply, PendingPartial, StdinAnsiParser};
 #[cfg(windows)]
 use crate::stdin_handler_windows::enable_vt_input;
 use crate::InputInstruction;
+use base64::{prelude::BASE64_STANDARD, Engine};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -13,6 +14,7 @@ const LONE_ESC_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 const PARTIAL_REPLY_FLUSH_GUARD: Duration = Duration::from_millis(1000);
 use zellij_utils::{
     channels::SenderWithContext,
+    shared_memory,
     vendored::termwiz::input::{InputEvent, InputParser},
 };
 
@@ -36,6 +38,8 @@ pub(crate) fn stdin_loop(
     // palette registers. These replies will be classified by the
     // continuous parser as they arrive and routed via `InputInstruction::
     // AnsiStdinInstructions` — no deadline, no cache, no loading gate.
+    // Removed from shared memory once the probe is answered, or when this loop ends.
+    let mut shared_memory_probe: Option<SharedMemoryProbe> = None;
     {
         // On Windows native console, the crossterm event::read() loop
         // reads INPUT_RECORDs via ReadConsoleInput — not raw bytes — so
@@ -46,8 +50,16 @@ pub(crate) fn stdin_loop(
         let can_query_terminal = true;
 
         if can_query_terminal {
-            let query_string =
-                build_startup_query_string(support_kitty_graphics_protocol, query_host_theme);
+            shared_memory_probe = support_kitty_graphics_protocol
+                .then(SharedMemoryProbe::create)
+                .flatten();
+            let query_string = build_startup_query_string(
+                support_kitty_graphics_protocol,
+                query_host_theme,
+                shared_memory_probe
+                    .as_ref()
+                    .map(|probe| probe.name.as_str()),
+            );
             {
                 let mut stdin_ansi_parser = stdin_ansi_parser.lock().unwrap();
                 stdin_ansi_parser.open_own_query_batch();
@@ -55,6 +67,8 @@ pub(crate) fn stdin_loop(
                 if support_kitty_graphics_protocol {
                     stdin_ansi_parser.expect_kitty_probe_reply();
                     stdin_ansi_parser.expect_kitty_zlib_probe_reply();
+                    // without a probe in the batch the Primary DA resolves this negatively
+                    stdin_ansi_parser.expect_shared_memory_probe_reply();
                 }
                 let mut stdout = os_input.get_stdout_writer();
                 let _ = stdout.write_all(query_string.as_bytes());
@@ -141,10 +155,24 @@ pub(crate) fn stdin_loop(
                             (parse_output, p.is_exit_draining())
                         };
                         if exit_draining {
+                            // the process may end without this loop being unwound
+                            shared_memory_probe.take();
                             current_buffer.clear();
                             needs_finalization = false;
                             reply_in_progress_since = None;
                             continue;
+                        }
+                        let mut parse_output = parse_output;
+                        if parse_output
+                            .replies
+                            .iter()
+                            .any(|reply| matches!(reply, HostReply::SharedMemorySupport(_)))
+                        {
+                            confirm_shared_memory_replies(
+                                &mut parse_output.replies,
+                                shared_memory_probe.as_ref(),
+                            );
+                            shared_memory_probe.take();
                         }
                         if !parse_output.replies.is_empty() {
                             let _ = send_input_instructions.send(
@@ -408,12 +436,56 @@ fn realign_current_buffer(current_buffer: &mut Vec<u8>, input_parser: &InputPars
     }
 }
 
+/// A one pixel image in shared memory that the host terminal is asked to load. Only a terminal
+/// running on this machine, looking at the same shared memory folder as we do, can, which tells
+/// us that images can be handed to it through shared memory rather than serialized into the
+/// terminal stream. The object has an unguessable name so that nothing else can pre-create or swap
+/// it, and is removed when this is dropped (a terminal that loaded it has removed it already).
+struct SharedMemoryProbe {
+    name: String,
+    path: std::path::PathBuf,
+}
+
+impl SharedMemoryProbe {
+    fn create() -> Option<Self> {
+        let name = shared_memory::random_name("zellij-probe");
+        let path = shared_memory::path_for(&name)?;
+        shared_memory::create_private(&path, &[0, 0, 0]).ok()?;
+        Some(SharedMemoryProbe { name, path })
+    }
+}
+
+impl SharedMemoryProbe {
+    /// Whether the terminal has taken the object away, as it has to once it has read it.
+    fn consumed(&self) -> bool {
+        !self.path.exists()
+    }
+}
+
+/// A terminal answering the probe with OK has not necessarily read the object (one that is
+/// elsewhere, reached over SSH, may answer OK without loading anything). Only trust the answer if
+/// the object is gone by then. Without a probe object there is nothing to trust.
+fn confirm_shared_memory_replies(replies: &mut [HostReply], probe: Option<&SharedMemoryProbe>) {
+    for reply in replies {
+        if let HostReply::SharedMemorySupport(local) = reply {
+            *local = *local && probe.is_some_and(SharedMemoryProbe::consumed);
+        }
+    }
+}
+
+impl Drop for SharedMemoryProbe {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
 /// Build the fire-and-forget host-query batch sent at client startup.
 /// The host's replies refine `Screen`'s cached state asynchronously as
 /// they arrive; the UI does not block on them.
 fn build_startup_query_string(
     support_kitty_graphics_protocol: bool,
     query_host_theme: bool,
+    shared_memory_probe_name: Option<&str>,
 ) -> String {
     // <ESC>[14t => get text area size in pixels,
     // <ESC>[16t => get character cell size in pixels
@@ -424,19 +496,33 @@ fn build_startup_query_string(
     // protocol is disabled), answered by capable terminals only; the trailing
     // Primary DA is the barrier that resolves the probe negatively when it
     // goes unanswered
+    // <ESC>_Ga=q,i=33,...t=s...<ESC>\\ => probe whether the host terminal reads the shared
+    // memory object of that name, ie. runs on this machine (answered as above)
     let kitty_graphics_probe = if support_kitty_graphics_protocol {
         "\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}"
     } else {
         ""
     };
+    let shared_memory_probe = shared_memory_probe_name
+        .map(|name| {
+            format!(
+                "\u{1b}_Ga=q,i=33,s=1,v=1,t=s,f=24,S=3;{}\u{1b}\u{5c}",
+                BASE64_STANDARD.encode(format!("/{}", name))
+            )
+        })
+        .unwrap_or_default();
     let host_theme_query = if query_host_theme {
         crate::QUERY_HOST_THEME
     } else {
         ""
     };
     format!(
-        "{}{}\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p{}{}\u{1b}[?2027$p\u{1b}[c",
-        host_theme_query, PIXEL_SIZE_QUERY, kitty_graphics_probe, PROGRAM_STATUS_QUERY
+        "{}{}\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p{}{}{}\u{1b}[?2027$p\u{1b}[c",
+        host_theme_query,
+        PIXEL_SIZE_QUERY,
+        kitty_graphics_probe,
+        shared_memory_probe,
+        PROGRAM_STATUS_QUERY
     )
 }
 
@@ -446,9 +532,10 @@ pub(crate) const PROGRAM_STATUS_QUERY: &str = "\u{1b}]7501;?\u{1b}\u{5c}";
 #[cfg(test)]
 mod tests {
     use super::{
-        build_startup_query_string, extract_focus_reports, realign_current_buffer, InputParser,
-        PIXEL_SIZE_QUERY,
+        build_startup_query_string, confirm_shared_memory_replies, extract_focus_reports,
+        realign_current_buffer, InputParser, SharedMemoryProbe, PIXEL_SIZE_QUERY,
     };
+    use crate::stdin_ansi_parser::HostReply;
 
     #[test]
     fn realign_after_lone_paste_start_empties_the_buffer() {
@@ -500,7 +587,7 @@ mod tests {
 
     #[test]
     fn startup_query_has_no_palette_register_loop() {
-        let query = build_startup_query_string(true, false);
+        let query = build_startup_query_string(true, false, None);
         assert_eq!(
             query,
             "\u{1b}[14t\u{1b}[16t\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}\u{1b}]7501;?\u{1b}\u{5c}\u{1b}[?2027$p\u{1b}[c"
@@ -510,6 +597,47 @@ mod tests {
             "startup query must not contain OSC 4 palette-register probes: {:?}",
             query
         );
+    }
+
+    #[test]
+    fn startup_query_contains_shared_memory_probe_before_barrier() {
+        let query = build_startup_query_string(true, false, Some("zellij-probe-1"));
+        let probe = "\u{1b}_Ga=q,i=33,s=1,v=1,t=s,f=24,S=3;L3plbGxpai1wcm9iZS0x\u{1b}\u{5c}";
+        let probe_pos = query.find(probe).expect("the probe is in the query");
+        assert!(query.find("\u{1b}_Ga=q,i=32,").unwrap() < probe_pos);
+        assert!(probe_pos < query.find("\u{1b}[c").unwrap());
+        assert!(query.ends_with("\u{1b}[c"));
+    }
+
+    #[test]
+    fn shared_memory_probe_is_removed_when_dropped() {
+        let Some(probe) = SharedMemoryProbe::create() else {
+            return;
+        };
+        let path = probe.path.clone();
+        assert!(path.exists());
+        drop(probe);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_ok_answer_is_only_trusted_once_the_probe_object_is_gone() {
+        let Some(probe) = SharedMemoryProbe::create() else {
+            return;
+        };
+        let mut replies = vec![HostReply::SharedMemorySupport(true)];
+        // answered OK but the object is still there: the terminal did not read it
+        confirm_shared_memory_replies(&mut replies, Some(&probe));
+        assert!(matches!(replies[0], HostReply::SharedMemorySupport(false)));
+        // the terminal read and removed it
+        std::fs::remove_file(&probe.path).unwrap();
+        let mut replies = vec![HostReply::SharedMemorySupport(true)];
+        confirm_shared_memory_replies(&mut replies, Some(&probe));
+        assert!(matches!(replies[0], HostReply::SharedMemorySupport(true)));
+        // no probe object, nothing to trust
+        let mut replies = vec![HostReply::SharedMemorySupport(true)];
+        confirm_shared_memory_replies(&mut replies, None);
+        assert!(matches!(replies[0], HostReply::SharedMemorySupport(false)));
     }
 
     #[test]
@@ -528,14 +656,14 @@ mod tests {
 
     #[test]
     fn startup_query_leads_with_the_host_theme_query_when_requested() {
-        let query = build_startup_query_string(false, true);
+        let query = build_startup_query_string(false, true, None);
         assert!(query.starts_with("\u{1b}[?996n\u{1b}[14t\u{1b}[16t"));
         assert!(query.ends_with("\u{1b}[c"));
     }
 
     #[test]
     fn startup_query_contains_kitty_probe_before_barrier() {
-        let query = build_startup_query_string(true, false);
+        let query = build_startup_query_string(true, false, None);
         assert!(query.contains("\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}"));
         let probe_pos = query.find("\u{1b}_Ga=q,i=31,").unwrap();
         let barrier_pos = query.find("\u{1b}[c").unwrap();
@@ -544,7 +672,7 @@ mod tests {
 
     #[test]
     fn startup_query_contains_zlib_probe_between_kitty_probe_and_barrier() {
-        let query = build_startup_query_string(true, false);
+        let query = build_startup_query_string(true, false, None);
         let probe_pos = query.find("\u{1b}_Ga=q,i=31,").unwrap();
         let zlib_probe_pos = query
             .find("\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}")
@@ -557,7 +685,7 @@ mod tests {
     #[test]
     fn startup_query_asks_for_grapheme_cluster_mode_right_before_the_barrier() {
         for (kitty, theme) in [(true, true), (false, false)] {
-            let query = build_startup_query_string(kitty, theme);
+            let query = build_startup_query_string(kitty, theme, None);
             assert!(query.ends_with("\u{1b}[?2027$p\u{1b}[c"), "{:?}", query);
             assert_eq!(query.matches("\u{1b}[?2027$p").count(), 1);
         }
@@ -565,7 +693,7 @@ mod tests {
 
     #[test]
     fn startup_query_omits_kitty_probe_when_the_protocol_is_disabled() {
-        let query = build_startup_query_string(false, false);
+        let query = build_startup_query_string(false, false, None);
         assert!(!query.contains("\u{1b}_G"));
         assert!(query.ends_with("\u{1b}[c"));
         assert!(query.starts_with("\u{1b}[14t\u{1b}[16t"));

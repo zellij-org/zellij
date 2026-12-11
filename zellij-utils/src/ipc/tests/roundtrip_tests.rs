@@ -376,15 +376,18 @@ fn test_client_messages() {
     });
     test_client_roundtrip!(ClientToServerMsg::KittyGraphicsSupport {
         supported: true,
-        local_media: false
+        local_media: false,
+        shm_dir: None
     });
     test_client_roundtrip!(ClientToServerMsg::KittyGraphicsSupport {
         supported: true,
-        local_media: true
+        local_media: true,
+        shm_dir: Some((1, 2))
     });
     test_client_roundtrip!(ClientToServerMsg::KittyGraphicsSupport {
         supported: false,
-        local_media: false
+        local_media: false,
+        shm_dir: None
     });
     test_client_roundtrip!(ClientToServerMsg::KittyZlibSupport { supported: true });
     test_client_roundtrip!(ClientToServerMsg::KittyZlibSupport { supported: false });

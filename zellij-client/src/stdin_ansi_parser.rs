@@ -66,6 +66,8 @@ pub enum HostReply {
     HostTerminalThemeChanged(HostTerminalThemeMode),
     KittyGraphicsSupport(bool),
     KittyZlibSupport(bool),
+    /// Whether the host terminal can read images from shared memory, ie. it runs on this machine
+    SharedMemorySupport(bool),
     SixelSupport(bool),
     GraphemeClusterMode(u8),
     ProgramStatusSupport,
@@ -352,6 +354,7 @@ pub struct StdinAnsiParser {
     in_bracketed_paste: bool,
     startup_kitty_probe: StartupKittyProbe,
     startup_kitty_zlib_probe: StartupKittyProbe,
+    startup_shared_memory_probe: StartupKittyProbe,
     startup_grapheme_cluster_probe: StartupKittyProbe,
     partial_apc: Vec<u8>,
     primary_da_answered: bool,
@@ -381,6 +384,7 @@ impl StdinAnsiParser {
             in_bracketed_paste: false,
             startup_kitty_probe: StartupKittyProbe::NotSent,
             startup_kitty_zlib_probe: StartupKittyProbe::NotSent,
+            startup_shared_memory_probe: StartupKittyProbe::NotSent,
             startup_grapheme_cluster_probe: StartupKittyProbe::NotSent,
             partial_apc: Vec::new(),
             primary_da_answered: false,
@@ -398,6 +402,10 @@ impl StdinAnsiParser {
 
     pub fn expect_kitty_zlib_probe_reply(&mut self) {
         self.startup_kitty_zlib_probe = StartupKittyProbe::AwaitingReply;
+    }
+
+    pub fn expect_shared_memory_probe_reply(&mut self) {
+        self.startup_shared_memory_probe = StartupKittyProbe::AwaitingReply;
     }
 
     /// Open a forwarding window for `token`. Subsequent reply events that
@@ -637,6 +645,11 @@ impl StdinAnsiParser {
                                 self.startup_kitty_zlib_probe = StartupKittyProbe::Resolved;
                                 out.replies.push(HostReply::KittyZlibSupport(false));
                             }
+                            if self.startup_shared_memory_probe == StartupKittyProbe::AwaitingReply
+                            {
+                                self.startup_shared_memory_probe = StartupKittyProbe::Resolved;
+                                out.replies.push(HostReply::SharedMemorySupport(false));
+                            }
                             if let Some(reply) = HostReply::sixel_support_from_primary_da(&raw) {
                                 out.replies.push(reply);
                             }
@@ -853,6 +866,15 @@ impl StdinAnsiParser {
                             )));
                             self.startup_kitty_zlib_probe = StartupKittyProbe::Resolved;
                         }
+                        if self.startup_shared_memory_probe == StartupKittyProbe::AwaitingReply
+                            && payload.first() == Some(&b'G')
+                            && apc_reply_has_image_id(payload, b"33")
+                        {
+                            replies.push(HostReply::SharedMemorySupport(
+                                payload.split(|b| *b == b';').nth(1) == Some(b"OK".as_slice()),
+                            ));
+                            self.startup_shared_memory_probe = StartupKittyProbe::Resolved;
+                        }
                         i += len;
                         continue;
                     },
@@ -1047,6 +1069,15 @@ fn apc_status(buf: &[u8]) -> SeqStatus {
         }
     }
     SeqStatus::NeedMore
+}
+
+/// Whether the key/value list of a graphics reply (`Gi=33,p=1;OK`) has exactly the image id `id`,
+/// ie. `i=33` and not `i=330`.
+fn apc_reply_has_image_id(payload: &[u8], id: &[u8]) -> bool {
+    let keys = payload.split(|b| *b == b';').next().unwrap_or(&[]);
+    let keys = keys.strip_prefix(b"G").unwrap_or(keys);
+    keys.split(|b| *b == b',')
+        .any(|pair| pair.strip_prefix(b"i=") == Some(id))
 }
 
 fn contains_subslice(haystack: &[u8], needle: &[u8]) -> bool {

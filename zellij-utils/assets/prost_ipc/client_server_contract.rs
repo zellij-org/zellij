@@ -4216,6 +4216,17 @@ pub struct KittyGraphicsSupportMsg {
     pub supported: bool,
     #[prost(bool, tag = "2")]
     pub local_media: bool,
+    /// identity of the client's shared memory folder; absent (old clients) means
+    /// the server cannot tell whether it is the same one, so media is not local
+    #[prost(message, optional, tag = "3")]
+    pub shm_dir: ::core::option::Option<ShmDirId>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ShmDirId {
+    #[prost(uint64, tag = "1")]
+    pub dev: u64,
+    #[prost(uint64, tag = "2")]
+    pub ino: u64,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct KittyZlibSupportMsg {

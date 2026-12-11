@@ -23,11 +23,11 @@ use crate::{
         RenderFrameMsg, RenderMsg, RequestSessionAttentionMsg, RequestSessionListMsg,
         RequestSessionPreviewMsg, ServerPaneMirrorMsg, ServerToClientMsg as ProtoServerToClientMsg,
         SessionAttentionMsg, SessionEventMsg, SessionPreviewMsg, SetMobileRenderPreferencesMsg,
-        SetSoftKeyboardMsg, SetWebSharingMsg, SixelSupportMsg, SoftKeyboardVisibilityChangedMsg,
-        StructuredRenderSupportMsg, SubscribeToEventsMsg, SubscribeToPaneRendersMsg,
-        SubscribedPaneClosedMsg, SwitchSessionMsg, TabMetadata as ProtoTabMetadata,
-        TerminalPixelDimensionsMsg, TerminalResizeMsg, TerminalSettingsMsg, UnblockCliPipeInputMsg,
-        UnblockInputThreadMsg,
+        SetSoftKeyboardMsg, SetWebSharingMsg, ShmDirId, SixelSupportMsg,
+        SoftKeyboardVisibilityChangedMsg, StructuredRenderSupportMsg, SubscribeToEventsMsg,
+        SubscribeToPaneRendersMsg, SubscribedPaneClosedMsg, SwitchSessionMsg,
+        TabMetadata as ProtoTabMetadata, TerminalPixelDimensionsMsg, TerminalResizeMsg,
+        TerminalSettingsMsg, UnblockCliPipeInputMsg, UnblockInputThreadMsg,
     },
     data::{HostTerminalThemeMode, InputMode, PaneId},
     errors::prelude::*,
@@ -167,9 +167,11 @@ impl From<ClientToServerMsg> for ProtoClientToServerMsg {
             ClientToServerMsg::KittyGraphicsSupport {
                 supported,
                 local_media,
+                shm_dir,
             } => client_to_server_msg::Message::KittyGraphicsSupport(KittyGraphicsSupportMsg {
                 supported,
                 local_media,
+                shm_dir: shm_dir.map(|(dev, ino)| ShmDirId { dev, ino }),
             }),
             ClientToServerMsg::KittyZlibSupport { supported } => {
                 client_to_server_msg::Message::KittyZlibSupport(KittyZlibSupportMsg { supported })
@@ -409,6 +411,7 @@ impl TryFrom<ProtoClientToServerMsg> for ClientToServerMsg {
                 Ok(ClientToServerMsg::KittyGraphicsSupport {
                     supported: msg.supported,
                     local_media: msg.local_media,
+                    shm_dir: msg.shm_dir.map(|id| (id.dev, id.ino)),
                 })
             },
             Some(client_to_server_msg::Message::KittyZlibSupport(msg)) => {
