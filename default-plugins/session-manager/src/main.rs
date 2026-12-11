@@ -79,6 +79,7 @@ pub(crate) struct State {
     is_web_client: bool,
     current_session_last_saved_time: Option<u64>,
     is_visible: bool,
+    session_list_timer_armed: bool,
     pub(crate) panel: Panel,
     current_panes: PaneManifest,
     last_tab_count: Option<usize>,
@@ -134,6 +135,7 @@ fn reminder_context(mode_info: &ModeInfo) -> desktop_integration::ReminderContex
     }
 }
 
+const SESSION_LIST_REFRESH_SECONDS: f64 = 1.0;
 const WELCOME_TEXT: &str = "Enter a session name to create it, attach to it if it's running or resurrect it if it's exited.";
 
 register_plugin!(State);
@@ -165,26 +167,14 @@ fn wrap_words(text: &str, width: usize) -> Vec<String> {
 
 impl ZellijPlugin for State {
     fn load(&mut self, configuration: BTreeMap<String, String>) {
-        self.is_welcome_screen = configuration
-            .get("welcome_screen")
-            .map(|v| v == "true")
-            .unwrap_or(false);
-        if self.is_welcome_screen {
-            self.active_screen = ActiveScreen::NewSession;
+        let use_panel = self.apply_configuration(&configuration);
+        if use_panel && configuration.get("role").map(|r| r.as_str()) == Some(app_panel::ROLE) {
+            app_panel::enable();
         }
-        self.new_session_info.is_welcome_screen = self.is_welcome_screen;
-        self.is_multi_screen = configuration
-            .get("multi_screen")
-            .map(|v| v == "true")
-            .unwrap_or(false);
-        if !self.is_multi_screen {
-            self.active_screen = ActiveScreen::SingleScreen;
-        }
-        self.single_screen_state.is_welcome_screen = self.is_welcome_screen;
-        self.is_visible = true;
         subscribe(&[
             EventType::ModeUpdate,
             EventType::SessionUpdate,
+            EventType::AvailableLayoutInfo,
             EventType::Key,
             EventType::RunCommandResult,
             EventType::Timer,
@@ -195,56 +185,12 @@ impl ZellijPlugin for State {
         request_desktop_integration(&desktop_integration::Request::GetState);
         let plugin_id = get_plugin_ids().plugin_id;
         rename_plugin_pane(plugin_id, "Session Manager");
-        {
+        if use_panel {
             self.panel.own_plugin_id = Some(plugin_id);
-            self.single_screen_state.ordered_names = Some(vec![]);
-            let role = configuration.get("role").map(|r| r.as_str());
-            match role {
-                Some(app_panel::ROLE) => {
-                    app_panel::enable();
-                    self.app_panel_initial_view = Some(
-                        configuration
-                            .get("view")
-                            .cloned()
-                            .unwrap_or_else(|| "auto".to_owned()),
-                    );
-                    self.panel.popup_focused = true;
-                    self.panel.is_popup = false;
-                    self.panel.size = Some(PanelSize::Manager);
-                    self.panel.needs_initial_layout = false;
-                    self.inbox.tab = BrowserTab::Sessions;
-                    self.inbox.tab_chosen = true;
-                },
-                Some("card_startup") => {
-                    self.panel.opened_at_startup = true;
-                    self.panel.popup_focused = false;
-                    self.panel.is_popup = true;
-                    self.panel.needs_initial_layout = false;
-                    self.panel.size = Some(PanelSize::Card);
-                    self.inbox.away_since_ms = configuration
-                        .get("away_since_ms")
-                        .and_then(|v| v.parse::<u64>().ok());
-                },
-                Some("manager_focused") => {
-                    self.panel.popup_focused = true;
-                    self.panel.is_popup = false;
-                    self.panel.size = Some(PanelSize::Manager);
-                    self.panel.needs_initial_layout = false;
-                    self.inbox.tab = BrowserTab::Sessions;
-                    self.inbox.tab_chosen = true;
-                    self.inbox.select_newest_on_arrival = true;
-                },
-                _ => {
-                    self.panel.size = Some(PanelSize::Manager);
-                    self.panel.needs_initial_layout = !self.is_welcome_screen;
-                    self.inbox.tab = BrowserTab::Sessions;
-                },
-            }
             subscribe(&[
                 EventType::Mouse,
                 EventType::TabUpdate,
                 EventType::PaneUpdate,
-                EventType::AvailableLayoutInfo,
                 EventType::SessionSuggestions,
                 EventType::SessionCountsUpdate,
                 EventType::TerminalCommandSubmitted,
@@ -263,6 +209,9 @@ impl ZellijPlugin for State {
             ]);
             self.panel.request_suggestions();
             self.panel.report_size();
+        }
+        if self.is_multi_screen {
+            self.refresh_session_list();
         }
     }
 
@@ -303,6 +252,32 @@ impl ZellijPlugin for State {
 }
 
 impl State {
+    fn arm_session_list_timer(&mut self) {
+        if !self.is_multi_screen || !self.is_visible || self.session_list_timer_armed {
+            return;
+        }
+        timers::start(
+            timers::TimerOwner::SessionList,
+            SESSION_LIST_REFRESH_SECONDS,
+        );
+        self.session_list_timer_armed = true;
+    }
+    fn refresh_session_list(&mut self) -> bool {
+        if !self.is_multi_screen || !self.is_visible {
+            return false;
+        }
+        self.arm_session_list_timer();
+        match get_session_list() {
+            Ok(snapshot) => self.handle_event(Event::SessionUpdate(
+                snapshot.live_sessions,
+                snapshot.resurrectable_sessions,
+            )),
+            Err(e) => {
+                eprintln!("Failed to get session list: {}", e);
+                false
+            },
+        }
+    }
     fn settle_inbox_hold(&mut self) -> bool {
         if self.is_visible && self.browser_is_open() {
             return self.forget_closed_inbox_panes();
@@ -375,6 +350,10 @@ impl State {
                     self.inbox.spinner_armed = false;
                     return self.is_visible && self.inbox_is_shown();
                 },
+                Some(timers::TimerOwner::SessionList) => {
+                    self.session_list_timer_armed = false;
+                    return self.refresh_session_list();
+                },
                 None => return self.remote.handle_timer(),
             },
             Event::BeforeClose => {
@@ -391,7 +370,11 @@ impl State {
                     self.app_panel_view_shown = false;
                 }
                 if is_visible && !was_visible {
-                    self.panel.request_suggestions();
+                    if self.panel.size.is_some() {
+                        self.panel.request_suggestions();
+                    } else if self.is_multi_screen {
+                        self.refresh_session_list();
+                    }
                     should_render = true;
                     if !app_panel::is_enabled()
                         && self.panel.size == Some(PanelSize::Manager)
@@ -427,7 +410,10 @@ impl State {
                 let was_web_client = self.is_web_client;
                 self.is_web_client = mode_info.is_web_client.unwrap_or(false);
                 self.remote_client = mode_info.remote_client.clone();
-                if was_web_client != self.is_web_client && self.is_welcome_screen {
+                if was_web_client != self.is_web_client
+                    && self.is_welcome_screen
+                    && self.panel.size.is_some()
+                {
                     self.panel.request_suggestions();
                 }
                 should_render = true;
@@ -543,7 +529,7 @@ impl State {
             Event::SessionSuggestions(suggestions) => {
                 self.panel.command_submitted |= suggestions.command_submitted;
                 self.panel.suggestions = Some(suggestions);
-                if self.panel.size != Some(PanelSize::Card) {
+                if self.panel.size == Some(PanelSize::Manager) {
                     self.apply_suggestions_to_list();
                 }
                 if self.panel.size == Some(PanelSize::Card) {
@@ -873,6 +859,76 @@ impl State {
 }
 
 impl State {
+    fn apply_configuration(&mut self, configuration: &BTreeMap<String, String>) -> bool {
+        self.is_welcome_screen = configuration
+            .get("welcome_screen")
+            .map(|v| v == "true")
+            .unwrap_or(false);
+        if self.is_welcome_screen {
+            self.active_screen = ActiveScreen::NewSession;
+        }
+        self.new_session_info.is_welcome_screen = self.is_welcome_screen;
+        let role = configuration.get("role").map(|r| r.as_str());
+        let is_panel_role = matches!(
+            role,
+            Some(app_panel::ROLE) | Some("card_startup") | Some("manager_focused")
+        );
+        self.is_multi_screen = !is_panel_role
+            && configuration
+                .get("multi_screen")
+                .map(|v| v == "true")
+                .unwrap_or(false);
+        if !self.is_multi_screen {
+            self.active_screen = ActiveScreen::SingleScreen;
+        }
+        self.single_screen_state.is_welcome_screen = self.is_welcome_screen;
+        self.is_visible = true;
+        if self.is_multi_screen {
+            return false;
+        }
+        self.single_screen_state.ordered_names = Some(vec![]);
+        match role {
+            Some(app_panel::ROLE) => {
+                self.app_panel_initial_view = Some(
+                    configuration
+                        .get("view")
+                        .cloned()
+                        .unwrap_or_else(|| "auto".to_owned()),
+                );
+                self.panel.popup_focused = true;
+                self.panel.is_popup = false;
+                self.panel.size = Some(PanelSize::Manager);
+                self.panel.needs_initial_layout = false;
+                self.inbox.tab = BrowserTab::Sessions;
+                self.inbox.tab_chosen = true;
+            },
+            Some("card_startup") => {
+                self.panel.opened_at_startup = true;
+                self.panel.popup_focused = false;
+                self.panel.is_popup = true;
+                self.panel.needs_initial_layout = false;
+                self.panel.size = Some(PanelSize::Card);
+                self.inbox.away_since_ms = configuration
+                    .get("away_since_ms")
+                    .and_then(|v| v.parse::<u64>().ok());
+            },
+            Some("manager_focused") => {
+                self.panel.popup_focused = true;
+                self.panel.is_popup = false;
+                self.panel.size = Some(PanelSize::Manager);
+                self.panel.needs_initial_layout = false;
+                self.inbox.tab = BrowserTab::Sessions;
+                self.inbox.tab_chosen = true;
+                self.inbox.select_newest_on_arrival = true;
+            },
+            _ => {
+                self.panel.size = Some(PanelSize::Manager);
+                self.panel.needs_initial_layout = !self.is_welcome_screen;
+                self.inbox.tab = BrowserTab::Sessions;
+            },
+        }
+        true
+    }
     fn render_welcome_text(&mut self, list_cols: usize) {
         self.top_offset =
             if self.panel.size == Some(PanelSize::Manager) && self.shows_browser_tabs() {
@@ -1221,7 +1277,7 @@ impl State {
             if !self.footer_deferred {
                 self.render_footer(x, width, rows, true);
             }
-        } else {
+        } else if !self.footer_deferred {
             let _ = render_controls_line(self.active_screen, width, self.colors, x, rows, false);
         }
     }
@@ -3608,7 +3664,8 @@ impl State {
     }
     fn handle_panel_key(&mut self, key: &KeyWithModifier) -> Option<bool> {
         let size = self.panel.size?;
-        if self.renaming_session_name.is_some()
+        if self.is_multi_screen
+            || self.renaming_session_name.is_some()
             || self.show_kill_all_sessions_warning
             || self.pending_delete_exited
             || self.pending_session_stop.is_some()
@@ -5546,5 +5603,168 @@ mod sessions_live_view_tests {
             .rows
             .iter()
             .any(|row| row.session == "here"));
+    }
+}
+
+#[cfg(test)]
+mod multi_screen_tests {
+    use super::*;
+
+    fn layouts() -> Vec<LayoutInfo> {
+        vec![
+            LayoutInfo::BuiltIn("default".to_owned()),
+            LayoutInfo::BuiltIn("compact".to_owned()),
+            LayoutInfo::BuiltIn("strider".to_owned()),
+        ]
+    }
+
+    fn config(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    }
+
+    #[test]
+    fn multi_screen_welcome_screen_arrow_keys_move_layout_selection() {
+        let mut state = State::default();
+        let use_panel = state.apply_configuration(&config(&[
+            ("welcome_screen", "true"),
+            ("multi_screen", "true"),
+        ]));
+        assert!(!use_panel);
+        assert_eq!(state.panel.size, None);
+        assert_eq!(state.active_screen, ActiveScreen::NewSession);
+
+        let mut current = SessionInfo::new("welcome".to_owned());
+        current.is_current_session = true;
+        current.available_layouts = layouts();
+        assert!(state.handle_event(Event::SessionUpdate(vec![current], vec![])));
+
+        assert_eq!(
+            state.new_session_info.selected_layout_info(),
+            Some(LayoutInfo::BuiltIn("default".to_owned()))
+        );
+
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Down)));
+        assert_eq!(
+            state.new_session_info.selected_layout_info(),
+            Some(LayoutInfo::BuiltIn("compact".to_owned()))
+        );
+
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Up)));
+        assert_eq!(
+            state.new_session_info.selected_layout_info(),
+            Some(LayoutInfo::BuiltIn("default".to_owned()))
+        );
+    }
+
+    #[test]
+    fn multi_screen_welcome_screen_does_not_render_manager_panel_split_or_welcome_text() {
+        let mut state = State::default();
+        state.apply_configuration(&config(&[
+            ("welcome_screen", "true"),
+            ("multi_screen", "true"),
+        ]));
+        state.handle_event(Event::AvailableLayoutInfo(layouts(), vec![]));
+
+        state.render_plugin(24, 100);
+        assert_eq!(state.top_offset, 0);
+        assert_eq!(state.panel.preview_area, None);
+    }
+
+    #[test]
+    fn multi_screen_tabs_and_session_updates_work_without_panel() {
+        let mut state = State::default();
+        let use_panel = state.apply_configuration(&config(&[("multi_screen", "true")]));
+        assert!(!use_panel);
+        assert_eq!(state.panel.size, None);
+        assert_eq!(state.active_screen, ActiveScreen::AttachToSession);
+
+        let mut current = SessionInfo::new("here".to_owned());
+        current.is_current_session = true;
+        current.available_layouts = layouts();
+        let other = SessionInfo::new("other".to_owned());
+        let exited = vec![("old".to_owned(), std::time::Duration::from_secs(60))];
+        assert!(state.handle_event(Event::SessionUpdate(vec![current, other], exited)));
+        assert!(state.sessions.has_session("other"));
+        assert!(state.resurrectable_sessions.has_session("old"));
+
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert_eq!(state.active_screen, ActiveScreen::ResurrectSession);
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert_eq!(state.active_screen, ActiveScreen::NewSession);
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Tab)));
+        assert_eq!(state.active_screen, ActiveScreen::AttachToSession);
+    }
+
+    #[test]
+    fn panel_roles_stay_in_single_screen_panel_mode_even_with_multi_screen_config() {
+        for (role, expected_size) in [
+            ("card_startup", PanelSize::Card),
+            ("manager_focused", PanelSize::Manager),
+            (app_panel::ROLE, PanelSize::Manager),
+        ] {
+            let mut state = State::default();
+            let use_panel =
+                state.apply_configuration(&config(&[("multi_screen", "true"), ("role", role)]));
+            assert!(use_panel, "role {role} must keep panel mode active");
+            assert!(!state.is_multi_screen);
+            assert_eq!(state.active_screen, ActiveScreen::SingleScreen);
+            assert_eq!(state.panel.size, Some(expected_size));
+        }
+
+        let mut default_state = State::default();
+        assert!(default_state.apply_configuration(&config(&[])));
+        assert_eq!(default_state.active_screen, ActiveScreen::SingleScreen);
+        assert_eq!(default_state.panel.size, Some(PanelSize::Manager));
+    }
+
+    #[test]
+    fn multi_screen_welcome_screen_resurrect_tab_handles_arrows_and_ctrl_d() {
+        let mut state = State::default();
+        state.apply_configuration(&config(&[
+            ("welcome_screen", "true"),
+            ("multi_screen", "true"),
+        ]));
+        let mut current = SessionInfo::new("welcome".to_owned());
+        current.is_current_session = true;
+        current.available_layouts = layouts();
+        let exited = vec![
+            ("old-1".to_owned(), std::time::Duration::from_secs(60)),
+            ("old-2".to_owned(), std::time::Duration::from_secs(120)),
+        ];
+        state.handle_event(Event::SessionUpdate(vec![current], exited));
+        assert!(state.resurrectable_sessions.has_session("old-1"));
+
+        state.active_screen = ActiveScreen::ResurrectSession;
+        let before = state.resurrectable_sessions.get_selected_session_name();
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Down)));
+        assert_ne!(
+            state.resurrectable_sessions.get_selected_session_name(),
+            before
+        );
+
+        assert!(state.handle_key(KeyWithModifier::new(BareKey::Char('d')).with_ctrl_modifier()));
+        assert!(
+            state
+                .resurrectable_sessions
+                .delete_all_dead_sessions_warning
+        );
+    }
+
+    #[test]
+    fn multi_screen_session_list_timer_pauses_while_hidden_and_deduplicates() {
+        let mut state = State::default();
+        state.apply_configuration(&config(&[("multi_screen", "true")]));
+
+        state.arm_session_list_timer();
+        state.arm_session_list_timer();
+        assert!(state.session_list_timer_armed);
+
+        state.handle_event(Event::Visible(false));
+        assert!(!state.handle_event(Event::Timer(SESSION_LIST_REFRESH_SECONDS)));
+        assert!(!state.session_list_timer_armed);
+        assert_eq!(timers::fired(), None);
     }
 }
