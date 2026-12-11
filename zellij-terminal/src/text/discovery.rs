@@ -53,6 +53,14 @@ impl Discovery {
         }
     }
 
+    pub fn refresh(&self) {
+        #[cfg(not(any(target_os = "macos", windows)))]
+        match self.0.lock() {
+            Ok(mut backend) => backend.refresh(),
+            Err(_) => report!("the font discovery mutex was poisoned"),
+        }
+    }
+
     pub fn match_emoji(&self, character: char) -> Option<(PathBuf, u32)> {
         match self.0.lock() {
             Ok(backend) => backend.match_emoji(character),
@@ -155,6 +163,8 @@ mod fontconfig {
 
     struct Api {
         init_load_config_and_fonts: unsafe extern "C" fn() -> *mut Config,
+        config_up_to_date: unsafe extern "C" fn(*mut Config) -> c_int,
+        config_destroy: unsafe extern "C" fn(*mut Config),
         pattern_create: unsafe extern "C" fn() -> *mut Pattern,
         pattern_destroy: unsafe extern "C" fn(*mut Pattern),
         pattern_add_string: unsafe extern "C" fn(*mut Pattern, *const c_char, *const u8) -> c_int,
@@ -232,6 +242,21 @@ mod fontconfig {
             }
 
             Some(Mutex::new(Self { api, config }))
+        }
+
+        pub(super) fn refresh(&mut self) {
+            unsafe {
+                if (self.api.config_up_to_date)(self.config) != 0 {
+                    return;
+                }
+                let config = (self.api.init_load_config_and_fonts)();
+                if config.is_null() {
+                    report!("fontconfig could not reload the installed fonts");
+                    return;
+                }
+                (self.api.config_destroy)(self.config);
+                self.config = config;
+            }
         }
 
         #[cfg(test)]
@@ -591,6 +616,8 @@ mod fontconfig {
 
         Ok(Api {
             init_load_config_and_fonts: symbol!(b"FcInitLoadConfigAndFonts\0"),
+            config_up_to_date: symbol!(b"FcConfigUptoDate\0"),
+            config_destroy: symbol!(b"FcConfigDestroy\0"),
             pattern_create: symbol!(b"FcPatternCreate\0"),
             pattern_destroy: symbol!(b"FcPatternDestroy\0"),
             pattern_add_string: symbol!(b"FcPatternAddString\0"),

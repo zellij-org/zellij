@@ -38,6 +38,7 @@ url = { workspace = true, optional = true }
 
 [features]
 test-support = []
+system_fonts = []
 web_server_capability = [
     "dep:futures-util",
     "dep:tokio",

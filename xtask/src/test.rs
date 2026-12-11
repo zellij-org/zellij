@@ -94,25 +94,32 @@ pub fn test(sh: &Shell, flags: flags::Test) -> anyhow::Result<()> {
     }
 
     if !flags.no_terminal {
-        check_feature_is_optional(sh, &cargo, &excluded, metadata::TERMINAL_FEATURE)
+        check_features_are_optional(sh, &cargo, &excluded, &[metadata::TERMINAL_FEATURE])
             .context(err_context)?;
     }
     if !flags.no_web {
-        check_feature_is_optional(sh, &cargo, &excluded, metadata::WEB_FEATURE)
+        check_features_are_optional(sh, &cargo, &excluded, &[metadata::WEB_FEATURE])
             .context(err_context)?;
     }
+    check_features_are_optional(sh, &cargo, &excluded, metadata::PACKAGING_FEATURES)
+        .context(err_context)?;
 
     Ok(())
 }
 
-fn check_feature_is_optional(
+fn check_features_are_optional(
     sh: &Shell,
     cargo: &std::path::PathBuf,
     already_excluded: &[&str],
-    feature: &str,
+    features_to_drop: &[&str],
 ) -> anyhow::Result<()> {
     let mut excluded = already_excluded.to_vec();
-    excluded.push(feature);
+    excluded.extend_from_slice(features_to_drop);
+    let names = features_to_drop
+        .iter()
+        .map(|feature| format!("'{}'", feature))
+        .collect::<Vec<_>>()
+        .join(", ");
 
     let Some(features) =
         metadata::get_features_without(sh, ".", &excluded).context("Failed to check features")?
@@ -122,7 +129,7 @@ fn check_feature_is_optional(
 
     let _pd = sh.push_dir(crate::project_root());
     println!();
-    let msg = format!(">> Checking the build without '{}'", feature);
+    let msg = format!(">> Checking the build without {}", names);
     crate::status(&msg);
     println!("{}", msg);
 
@@ -137,7 +144,7 @@ fn check_feature_is_optional(
     };
 
     cmd.run()
-        .with_context(|| format!("The build without '{}' does not compile", feature))
+        .with_context(|| format!("The build without {} does not compile", names))
 }
 
 pub fn host_target_triple(sh: &Shell) -> anyhow::Result<String> {

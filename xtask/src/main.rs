@@ -14,7 +14,11 @@ mod format;
 mod integration_test;
 mod metadata;
 mod pipelines;
+#[path = "../../zellij-utils/codegen/protobuf.rs"]
+mod protobuf_codegen;
 mod test;
+#[path = "../../zellij-client/codegen/web_assets.rs"]
+mod web_assets;
 
 use anyhow::Context;
 use std::{
