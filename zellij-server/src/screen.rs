@@ -15095,16 +15095,22 @@ pub(crate) fn screen_thread_main(
                         }
                     },
                     None => {
+                        screen.record_client_input(client_id);
                         screen.release_live_view_if_unreachable(client_id);
                         active_tab_and_connected_client_id!(
                             screen,
                             client_id,
                             |tab: &mut Tab, _client_id: ClientId| {
-                                should_update_ui = ui_update_needed(tab.paste_to_active_terminal(
-                                    bytes,
-                                    client_id,
-                                    _completion,
-                                ));
+                                let paste_result = if tab.is_sync_panes_active() {
+                                    tab.paste_to_terminals_on_current_tab(
+                                        bytes,
+                                        client_id,
+                                        _completion,
+                                    )
+                                } else {
+                                    tab.paste_to_active_terminal(bytes, client_id, _completion)
+                                };
+                                should_update_ui = ui_update_needed(paste_result);
                             }
                         );
                     },

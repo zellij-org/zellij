@@ -21530,6 +21530,140 @@ fn paste_markers_inside_pasted_text_are_removed() {
     );
 }
 
+#[test]
+fn paste_markers_removal_is_linear_time() {
+    use super::without_paste_markers;
+    let mut paste = Vec::new();
+    for i in 0..(256 * 1024 / 12) {
+        paste.extend_from_slice(b"\x1b[200~\x1b[201~");
+        if i % 1000 == 0 {
+            paste.push(b'x');
+        }
+    }
+    let started = std::time::Instant::now();
+    let cleaned = without_paste_markers(paste);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "took {:?}",
+        started.elapsed()
+    );
+    assert_eq!(cleaned, vec![b'x'; 22]);
+}
+
+#[test]
+fn paste_strips_control_bytes_with_and_without_bracketed_paste() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    let rx = install_pty_writer_capture(&mut tab);
+
+    // Without bracketed paste mode enabled on the pane:
+    tab.paste_to_pane_id(
+        b"echo one\x03\x13\necho two\x1a\x1c\x7f\t\r".to_vec(),
+        PaneId::Terminal(1),
+        None,
+    )
+    .unwrap();
+    let written: Vec<u8> = drain_pty_writer(&rx)
+        .into_iter()
+        .filter_map(|msg| match msg {
+            PtyWriteInstruction::Write(bytes, 1, _) => Some(bytes),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(written, b"echo one\necho two\t\r".to_vec());
+
+    // With bracketed paste mode enabled on the pane:
+    tab.handle_pty_bytes(1, b"\x1b[?2004h".to_vec()).unwrap();
+    let _ = drain_pty_writer(&rx);
+    tab.paste_to_pane_id(
+        b"echo one\x03\necho PWN\"\"ED\n".to_vec(),
+        PaneId::Terminal(1),
+        None,
+    )
+    .unwrap();
+    let written: Vec<u8> = drain_pty_writer(&rx)
+        .into_iter()
+        .filter_map(|msg| match msg {
+            PtyWriteInstruction::Write(bytes, 1, _) => Some(bytes),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    assert_eq!(
+        written,
+        b"\x1b[200~echo one\necho PWN\"\"ED\n\x1b[201~".to_vec()
+    );
+}
+
+#[test]
+fn paste_into_held_pane_is_refused() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.hold_pane(PaneId::Terminal(1), Some(0), false, RunCommand::default());
+    let rx = install_pty_writer_capture(&mut tab);
+
+    for body in [&b" "[..], b"\r", b"\n", b"\x1b", b"\x03"] {
+        let (tx, mut completion_rx) = tokio::sync::oneshot::channel();
+        let completion = crate::route::NotificationEnd::new(tx);
+        let result = tab.paste_to_pane_id(body.to_vec(), PaneId::Terminal(1), Some(completion));
+        assert!(result.is_err(), "pasting {body:?} into held pane must fail");
+        assert!(
+            tab.get_pane_with_id(PaneId::Terminal(1)).unwrap().is_held(),
+            "pasting {body:?} must leave the pane held"
+        );
+        let reported = completion_rx.try_recv().expect("caller is notified");
+        assert_eq!(reported.exit_status, Some(1));
+    }
+    let written: Vec<_> = drain_pty_writer(&rx)
+        .into_iter()
+        .filter(|msg| matches!(msg, PtyWriteInstruction::Write(..)))
+        .collect();
+    assert!(written.is_empty());
+}
+
+#[test]
+fn synchronized_paste_skips_held_pane() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    tab.hold_pane(PaneId::Terminal(2), Some(0), false, RunCommand::default());
+    tab.synchronize_is_active = true;
+    let rx = install_pty_writer_capture(&mut tab);
+
+    tab.paste_to_terminals_on_current_tab(b" \x03ok".to_vec(), 1, None)
+        .unwrap();
+
+    assert!(tab.get_pane_with_id(PaneId::Terminal(2)).unwrap().is_held());
+    let written: Vec<(u32, Vec<u8>)> = drain_pty_writer(&rx)
+        .into_iter()
+        .filter_map(|msg| match msg {
+            PtyWriteInstruction::Write(bytes, id, _) if !bytes.is_empty() => Some((id, bytes)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(written, vec![(1, b" ok".to_vec())]);
+}
+
 fn set_bar_hidden(tab: &mut Tab, bar: PaneId, hidden: bool) {
     tab.tiled_panes.set_bar_hidden(bar, hidden);
     let size = tab.size;
