@@ -18,7 +18,9 @@ mod lookup;
 mod raster;
 mod shaping;
 
-use files::{face, font_file, has_weight_axis, is_color_capable, weight_coords, STATIC_FACE};
+#[cfg(any(test, not(feature = "system_fonts")))]
+use files::face;
+use files::{font_file, has_weight_axis, is_color_capable, weight_coords, STATIC_FACE};
 use lookup::is_private_use;
 use raster::{as_drawn, crop_to_cell, Fit};
 use shaping::effective_features;
@@ -53,16 +55,30 @@ const FALLBACK_SOURCES: &[Source] = &[
     Source::Outline,
 ];
 
+#[cfg(any(test, not(feature = "system_fonts")))]
 const REGULAR: &[u8] = include_bytes!("../../assets/fonts/IosevkaTerm-Regular.ttf");
+#[cfg(any(test, not(feature = "system_fonts")))]
 const BOLD: &[u8] = include_bytes!("../../assets/fonts/IosevkaTerm-Bold.ttf");
+#[cfg(any(test, not(feature = "system_fonts")))]
 const ITALIC: &[u8] = include_bytes!("../../assets/fonts/IosevkaTerm-Italic.ttf");
+#[cfg(any(test, not(feature = "system_fonts")))]
 const BOLD_ITALIC: &[u8] = include_bytes!("../../assets/fonts/IosevkaTerm-BoldItalic.ttf");
+#[cfg(any(test, not(feature = "system_fonts")))]
 const CJK: &[u8] = include_bytes!("../../assets/fonts/NotoSansMonoCJK-Regular.otf");
-#[cfg(bundled_emoji)]
+#[cfg(all(bundled_emoji, any(test, not(feature = "system_fonts"))))]
 const EMOJI: Option<&[u8]> = Some(include_bytes!("../../assets/fonts/NotoColorEmoji.ttf"));
-#[cfg(not(bundled_emoji))]
+#[cfg(not(all(bundled_emoji, any(test, not(feature = "system_fonts")))))]
 const EMOJI: Option<&[u8]> = None;
+#[cfg(any(test, not(feature = "system_fonts")))]
 const SYMBOLS: &[u8] = include_bytes!("../../assets/fonts/SymbolsNerdFontMono-Regular.ttf");
+const SYSTEM_FONTS_ONLY: bool = cfg!(all(feature = "system_fonts", not(test)));
+#[cfg(feature = "system_fonts")]
+const SYSTEM_TEXT_FAMILIES: &[&str] = &["Iosevka Term", "Iosevka"];
+#[cfg(feature = "system_fonts")]
+const SYSTEM_FALLBACK_FAMILIES: &[&str] = &["Noto Sans Mono CJK SC", "Symbols Nerd Font Mono"];
+#[cfg(feature = "system_fonts")]
+const NO_SYSTEM_FONT: &str = "no monospace font was found on this system; \
+     install one, for example Iosevka (the fonts-iosevka package on Debian)";
 const SYMBOLS_FONT: FontId = FontId(6);
 const EMOJI_FONT: FontId = FontId(5);
 const EMOJI_PROBE: char = '\u{1f600}';
@@ -414,11 +430,14 @@ pub struct FontStack {
 
 impl FontStack {
     pub fn build(options: &FontOptions) -> Result<Self> {
-        let discovery = if options.system_fonts || options.names_a_family() {
+        let discovery = if SYSTEM_FONTS_ONLY || options.system_fonts || options.names_a_family() {
             Discovery::open()
         } else {
             None
         };
+        if let Some(discovery) = &discovery {
+            discovery.refresh();
+        }
         Self::assemble(options, discovery)
     }
 
@@ -431,23 +450,22 @@ impl FontStack {
         discovery: Option<Discovery>,
         emoji: Option<&'static [u8]>,
     ) -> Result<Self> {
+        let base = base_faces(options, discovery.as_ref(), emoji)?;
+        Self::assemble_from(options, discovery, base)
+    }
+
+    fn assemble_from(
+        options: &FontOptions,
+        discovery: Option<Discovery>,
+        base: BaseFaces,
+    ) -> Result<Self> {
         let size = options.size;
         if !(size.is_finite() && (MIN_FONT_SIZE..=MAX_FONT_SIZE).contains(&size)) {
             return Err(anyhow!("font size {} is out of range", size));
         }
 
-        let faces = vec![
-            face(REGULAR, "IosevkaTerm-Regular")?,
-            face(BOLD, "IosevkaTerm-Bold")?,
-            face(ITALIC, "IosevkaTerm-Italic")?,
-            face(BOLD_ITALIC, "IosevkaTerm-BoldItalic")?,
-            face(CJK, "NotoSansMonoCJK-Regular")?,
-            match emoji {
-                Some(emoji) => face(emoji, "NotoColorEmoji")?,
-                None => face(SYMBOLS, "SymbolsNerdFontMono-Regular")?,
-            },
-            face(SYMBOLS, "SymbolsNerdFontMono-Regular")?,
-        ];
+        #[cfg_attr(not(feature = "system_fonts"), allow(unused_variables))]
+        let (faces, fallbacks, system_family) = base;
         let color_capable: Vec<bool> = faces.iter().map(is_color_capable).collect();
         let coords = vec![Vec::new(); faces.len()];
         let embedded_primary = embedded_faces_for(options.weight);
@@ -460,10 +478,7 @@ impl FontStack {
             color_capable,
             primary: embedded_primary,
             styled: [None; 4],
-            fallbacks: match emoji {
-                Some(_) => vec![FontId(4), EMOJI_FONT, SYMBOLS_FONT],
-                None => vec![FontId(4), SYMBOLS_FONT],
-            },
+            fallbacks,
             size,
             weight: options.weight,
             shapes: options.ligatures || !features.is_empty(),
@@ -479,8 +494,13 @@ impl FontStack {
             cluster_fonts: HashMap::new(),
             shaped: HashMap::new(),
             discovery_queries: 0,
-            system_fallbacks: options.system_fonts,
+            system_fallbacks: options.system_fonts || SYSTEM_FONTS_ONLY,
         };
+
+        #[cfg(feature = "system_fonts")]
+        if let Some(family) = &system_family {
+            stack.adopt_system_fonts(family);
+        }
 
         if let Some(family) = &options.family {
             match stack.requested_family(family) {
@@ -535,6 +555,103 @@ impl FontStack {
         match self.styled[style.index()] {
             Some(styled) if styled.in_cell => styled.font,
             _ => self.primary[style.index()],
+        }
+    }
+}
+
+type BaseFaces = (Vec<FontRef<'static>>, Vec<FontId>, Option<String>);
+
+#[cfg(any(test, not(feature = "system_fonts")))]
+fn base_faces(
+    _options: &FontOptions,
+    _discovery: Option<&Discovery>,
+    emoji: Option<&'static [u8]>,
+) -> Result<BaseFaces> {
+    embedded_base_faces(emoji)
+}
+
+#[cfg(all(feature = "system_fonts", not(test)))]
+fn base_faces(
+    options: &FontOptions,
+    discovery: Option<&Discovery>,
+    _emoji: Option<&'static [u8]>,
+) -> Result<BaseFaces> {
+    system_base_faces(options, discovery)
+}
+
+#[cfg(any(test, not(feature = "system_fonts")))]
+fn embedded_base_faces(emoji: Option<&'static [u8]>) -> Result<BaseFaces> {
+    let faces = vec![
+        face(REGULAR, "IosevkaTerm-Regular")?,
+        face(BOLD, "IosevkaTerm-Bold")?,
+        face(ITALIC, "IosevkaTerm-Italic")?,
+        face(BOLD_ITALIC, "IosevkaTerm-BoldItalic")?,
+        face(CJK, "NotoSansMonoCJK-Regular")?,
+        match emoji {
+            Some(emoji) => face(emoji, "NotoColorEmoji")?,
+            None => face(SYMBOLS, "SymbolsNerdFontMono-Regular")?,
+        },
+        face(SYMBOLS, "SymbolsNerdFontMono-Regular")?,
+    ];
+    let fallbacks = match emoji {
+        Some(_) => vec![FontId(4), EMOJI_FONT, SYMBOLS_FONT],
+        None => vec![FontId(4), SYMBOLS_FONT],
+    };
+    Ok((faces, fallbacks, None))
+}
+
+#[cfg(feature = "system_fonts")]
+fn system_base_faces(options: &FontOptions, discovery: Option<&Discovery>) -> Result<BaseFaces> {
+    let discovery = discovery.ok_or_else(|| anyhow!(NO_SYSTEM_FONT))?;
+    let request = FaceRequest::weighted(FaceStyle::Regular, options.weight);
+    let load = |family: &str| -> Option<FontRef<'static>> {
+        let (path, index) = discovery.match_family(family, request)?;
+        FontRef::from_index(font_file(&path)?, index as usize)
+    };
+    let preferred = SYSTEM_TEXT_FAMILIES
+        .iter()
+        .find_map(|family| load(family).map(|face| (family.to_string(), face)));
+    let (family, regular) = match preferred {
+        Some(found) => found,
+        None => {
+            let found = discovery
+                .monospace_families()
+                .into_iter()
+                .find_map(|family| load(&family).map(|face| (family, face)))
+                .ok_or_else(|| anyhow!(NO_SYSTEM_FONT))?;
+            report!(
+                "the font {:?} is not installed; using {:?} instead",
+                SYSTEM_TEXT_FAMILIES[0],
+                found.0
+            );
+            found
+        },
+    };
+    Ok((vec![regular; 7], Vec::new(), Some(family)))
+}
+
+#[cfg(feature = "system_fonts")]
+impl FontStack {
+    fn adopt_system_fonts(&mut self, family: &str) {
+        if let Some(primary) = self.requested_family(family) {
+            self.primary = primary;
+        }
+        let Some(discovery) = self.discovery else {
+            return;
+        };
+        let request = self.request(FaceStyle::Regular);
+        for fallback in SYSTEM_FALLBACK_FAMILIES {
+            let adopted = discovery
+                .match_family(fallback, request)
+                .and_then(|(path, index)| self.adopt(path, index, request.weight));
+            match adopted {
+                Some(font) => self.fallbacks.push(font),
+                None => report!(
+                    "the font {:?} is not installed; the characters it covers use other \
+                     system fonts",
+                    fallback
+                ),
+            }
         }
     }
 }

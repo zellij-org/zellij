@@ -19,14 +19,42 @@ use zellij_utils::{
     web_authentication_tokens::create_session_token,
 };
 
-const ASSETS_DIR: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/assets");
+static ASSETS_DIR: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/assets");
+
+#[cfg(feature = "regenerate_web_assets")]
+fn generated_asset(path: &str) -> Option<&'static [u8]> {
+    match path {
+        "app.js" => Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/web_assets/app.js"
+        ))),
+        "integrity.json" => Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/web_assets/integrity.json"
+        ))),
+        "index.html" => Some(include_bytes!(concat!(
+            env!("OUT_DIR"),
+            "/web_assets/index.html"
+        ))),
+        _ => None,
+    }
+}
+
+#[cfg(not(feature = "regenerate_web_assets"))]
+fn generated_asset(_path: &str) -> Option<&'static [u8]> {
+    None
+}
+
+fn asset(path: &str) -> Option<&'static [u8]> {
+    generated_asset(path).or_else(|| ASSETS_DIR.get_file(path).map(|file| file.contents()))
+}
 
 pub async fn serve_html() -> impl IntoResponse {
-    match ASSETS_DIR.get_file("index.html") {
-        Some(file) => (
+    match asset("index.html") {
+        Some(contents) => (
             StatusCode::OK,
             [(header::CONTENT_TYPE, "text/html")],
-            file.contents(),
+            contents,
         ),
         None => (
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -324,15 +352,17 @@ pub async fn attention_action_handler(
 pub async fn get_static_asset(AxumPath(path): AxumPath<String>) -> impl IntoResponse {
     let path = path.trim_start_matches('/');
 
-    match ASSETS_DIR.get_file(path) {
+    match asset(path) {
         None => (
             [(header::CONTENT_TYPE, "text/html")],
             "Not Found".as_bytes(),
         ),
-        Some(file) => {
-            let ext = file.path().extension().and_then(|ext| ext.to_str());
+        Some(contents) => {
+            let ext = std::path::Path::new(path)
+                .extension()
+                .and_then(|ext| ext.to_str());
             let mime_type = get_mime_type(ext);
-            ([(header::CONTENT_TYPE, mime_type)], file.contents())
+            ([(header::CONTENT_TYPE, mime_type)], contents)
         },
     }
 }

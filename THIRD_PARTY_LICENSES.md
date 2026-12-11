@@ -80,13 +80,13 @@ These files are generated from sources in this repository and are covered by the
 
 | Path | Generated from | Command |
 | --- | --- | --- |
-| `zellij-utils/assets/prost/` | `zellij-utils/src/plugin_api/*.proto` | `cargo x proto` |
-| `zellij-utils/assets/prost_ipc/` | `zellij-utils/src/client_server_contract/*.proto` | `cargo x proto` |
-| `zellij-utils/assets/prost_web_server/` | `zellij-utils/src/web_server_contract/*.proto` | `cargo x proto` |
-| `zellij-utils/assets/prost_nested_session/` | `zellij-utils/src/nested_session_contract/*.proto` | `cargo x proto` |
+| `zellij-utils/assets/prost/` | `zellij-utils/src/plugin_api/*.proto` | `cargo x proto`, or build with the `regenerate_protobuf` feature |
+| `zellij-utils/assets/prost_ipc/` | `zellij-utils/src/client_server_contract/*.proto` | `cargo x proto`, or build with the `regenerate_protobuf` feature |
+| `zellij-utils/assets/prost_web_server/` | `zellij-utils/src/web_server_contract/*.proto` | `cargo x proto`, or build with the `regenerate_protobuf` feature |
+| `zellij-utils/assets/prost_nested_session/` | `zellij-utils/src/nested_session_contract/*.proto` | `cargo x proto`, or build with the `regenerate_protobuf` feature |
 | `zellij-utils/assets/plugins/*.wasm` | `default-plugins/*` | `cargo x build --release --plugins-only` |
-| `zellij-client/assets/app.js` | the other `.js` files in `zellij-client/assets/` | `cargo x assets` |
-| `zellij-client/assets/integrity.json` and the `integrity` values in `zellij-client/assets/index.html` | the files in `zellij-client/assets/` | `cargo x assets` |
+| `zellij-client/assets/app.js` | the other `.js` files in `zellij-client/assets/` | `cargo x assets`, or build with the `regenerate_web_assets` feature |
+| `zellij-client/assets/integrity.json` and the `integrity` values in `zellij-client/assets/index.html` | the files in `zellij-client/assets/` | `cargo x assets`, or build with the `regenerate_web_assets` feature |
 | `zellij-terminal/fixtures/goldens/` and `zellij-server/src/unit/goldens/` | test output | the tests in those crates |
 | `**/snapshots/*.snap` | test output | `cargo x test` |
 | `zellij.1` and `zellij-*.1` man pages | the command-line definitions | `zellij setup --generate-man-pages DIR` or `cargo x manpage` |
