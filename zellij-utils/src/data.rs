@@ -403,6 +403,10 @@ impl BareKey {
             _ => None,
         }
     }
+
+    pub fn eq_char_ignore_case(&self, expected: char) -> bool {
+        matches!(self, BareKey::Char(c) if c.eq_ignore_ascii_case(&expected))
+    }
 }
 
 bitflags::bitflags! {
@@ -715,6 +719,14 @@ impl KeyWithModifier {
             return false;
         }
         true
+    }
+    pub fn has_secondary_leader(&self, selection: &KeybindsSelectionSnapshot) -> bool {
+        let expected = selection.secondary_leader();
+        let mut modifiers = self.key_modifiers.clone();
+        if matches!(self.bare_key, BareKey::Char(c) if c.is_ascii_uppercase()) {
+            modifiers.insert(KeyModifier::Shift);
+        }
+        modifiers == expected
     }
 }
 
@@ -3107,6 +3119,37 @@ pub struct KeybindsSelectionSnapshot {
     pub set_by_layout: bool,
     pub default_mode: Option<InputMode>,
     pub set_on_command_line: bool,
+}
+
+impl KeybindsSelectionSnapshot {
+    fn parse_leader(value: &str) -> Option<BTreeSet<KeyModifier>> {
+        let modifiers: BTreeSet<KeyModifier> = value
+            .split_whitespace()
+            .map(KeyModifier::from_str)
+            .collect::<Result<_, _>>()
+            .ok()?;
+        (!modifiers.is_empty()).then_some(modifiers)
+    }
+
+    pub fn secondary_leader(&self) -> BTreeSet<KeyModifier> {
+        self.active_values
+            .get("secondary")
+            .or(self.secondary.as_ref())
+            .and_then(|value| Self::parse_leader(value))
+            .unwrap_or_else(|| {
+                let primary_is_alt = self
+                    .active_values
+                    .get("primary")
+                    .or(self.primary.as_ref())
+                    .and_then(|value| Self::parse_leader(value))
+                    .is_some_and(|mods| mods.len() == 1 && mods.contains(&KeyModifier::Alt));
+                BTreeSet::from([if primary_is_alt {
+                    KeyModifier::Ctrl
+                } else {
+                    KeyModifier::Alt
+                }])
+            })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -6712,5 +6755,76 @@ mod hidden_bars_tests {
         assert!(!bar_shows_mode(TAB_BAR));
         assert_eq!(bar_role_label(STATUS_BAR), Some("status bar"));
         assert_eq!(bar_role_label("my-bar"), None);
+    }
+}
+
+#[cfg(test)]
+mod secondary_leader_tests {
+    use super::*;
+
+    #[test]
+    fn bare_key_eq_char_ignore_case_matches_ascii_letters_regardless_of_case() {
+        assert!(BareKey::Char('a').eq_char_ignore_case('a'));
+        assert!(BareKey::Char('A').eq_char_ignore_case('a'));
+        assert!(!BareKey::Char('b').eq_char_ignore_case('a'));
+        assert!(!BareKey::Enter.eq_char_ignore_case('a'));
+    }
+
+    #[test]
+    fn secondary_leader_defaults_to_alt_when_unset() {
+        let selection = KeybindsSelectionSnapshot::default();
+        assert_eq!(
+            selection.secondary_leader(),
+            BTreeSet::from([KeyModifier::Alt])
+        );
+        assert!(KeyWithModifier::new(BareKey::Char('a'))
+            .with_alt_modifier()
+            .has_secondary_leader(&selection));
+        assert!(!KeyWithModifier::new(BareKey::Char('a'))
+            .with_ctrl_modifier()
+            .has_secondary_leader(&selection));
+        assert!(!KeyWithModifier::new(BareKey::Char('a')).has_secondary_leader(&selection));
+    }
+
+    #[test]
+    fn secondary_leader_falls_back_to_ctrl_when_primary_is_alt() {
+        let mut selection = KeybindsSelectionSnapshot::default();
+        selection
+            .active_values
+            .insert("primary".to_owned(), "Alt".to_owned());
+        assert_eq!(
+            selection.secondary_leader(),
+            BTreeSet::from([KeyModifier::Ctrl])
+        );
+        assert!(KeyWithModifier::new(BareKey::Char('a'))
+            .with_ctrl_modifier()
+            .has_secondary_leader(&selection));
+    }
+
+    #[test]
+    fn has_secondary_leader_matches_configured_compound_modifier() {
+        let mut selection = KeybindsSelectionSnapshot::default();
+        selection
+            .active_values
+            .insert("secondary".to_owned(), "Ctrl Alt".to_owned());
+        assert_eq!(
+            selection.secondary_leader(),
+            BTreeSet::from([KeyModifier::Ctrl, KeyModifier::Alt])
+        );
+        assert!(KeyWithModifier::new(BareKey::Char('w'))
+            .with_ctrl_modifier()
+            .with_alt_modifier()
+            .has_secondary_leader(&selection));
+    }
+
+    #[test]
+    fn has_secondary_leader_matches_shift_with_uppercase_char() {
+        let mut selection = KeybindsSelectionSnapshot::default();
+        selection
+            .active_values
+            .insert("secondary".to_owned(), "Alt Shift".to_owned());
+        assert!(KeyWithModifier::new(BareKey::Char('A'))
+            .with_alt_modifier()
+            .has_secondary_leader(&selection));
     }
 }
