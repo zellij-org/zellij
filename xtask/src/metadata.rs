@@ -15,6 +15,11 @@ pub fn get_cargo_metadata(sh: &Shell) -> anyhow::Result<Value> {
 
 pub const WEB_FEATURE: &str = "web_server_capability";
 pub const TERMINAL_FEATURE: &str = "terminal";
+pub const PACKAGING_FEATURES: &[&str] = &[
+    "system_fonts",
+    "regenerate_protobuf",
+    "regenerate_web_assets",
+];
 
 /// Get the appropriate features string for a crate when --no-web is enabled
 /// Returns Some(features_string) if the crate has web_server_capability and should use --no-default-features

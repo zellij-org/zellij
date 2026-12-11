@@ -1310,7 +1310,7 @@ const SECOND: &str = "zzz-second";
 const DECOY: &str = "0-decoy";
 
 impl Desktop {
-    fn clients_of(&self, session: &str) -> Option<Vec<(u32, String)>> {
+    fn clients_of(&self, session: &str, deadline: Instant) -> Option<Vec<(u32, String)>> {
         let mut link = SessionLink::open_path(&self.socket_of(session)).ok()?;
         link.send(ClientToServerMsg::Action {
             action: Action::ListClients,
@@ -1320,7 +1320,10 @@ impl Desktop {
         })
         .ok()?;
         loop {
-            match link.recv(Duration::from_secs(2)).ok()? {
+            let patience = deadline
+                .saturating_duration_since(Instant::now())
+                .max(Duration::from_millis(100));
+            match link.recv(patience).ok()? {
                 ServerToClientMsg::Log { lines } => {
                     return Some(
                         lines
@@ -1351,7 +1354,7 @@ impl Desktop {
     ) -> Vec<(u32, String)> {
         let deadline = Instant::now() + LIMIT;
         loop {
-            let clients = self.clients_of(session);
+            let clients = self.clients_of(session, deadline);
             if let Some(clients) = clients.as_ref().filter(|clients| check(clients)) {
                 return clients.clone();
             }

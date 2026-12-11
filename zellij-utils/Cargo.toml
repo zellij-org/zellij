@@ -5,7 +5,7 @@ authors = ["Kunal Mohan <kunalmohan99@gmail.com>"]
 edition.workspace = true
 description = "A utility library for Zellij client and server"
 license.workspace = true
-include = ["src/**/*", "assets/"]
+include = ["src/**/*", "assets/", "build.rs", "codegen/"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -88,7 +88,11 @@ dunce = "1.0"
 insta = "1.48"
 expect-test = "1.4.1"
 
+[build-dependencies]
+prost-build = { version = "0.14", default-features = false, optional = true }
+
 [features]
+regenerate_protobuf = ["dep:prost-build"]
 # If this feature is NOT set (default):
 #   - builtin plugins (status-bar, tab-bar, ...) are loaded directly from the application binary
 # If this feature is set:
