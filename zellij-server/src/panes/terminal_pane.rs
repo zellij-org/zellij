@@ -1630,6 +1630,9 @@ impl Pane for TerminalPane {
     fn is_held(&self) -> bool {
         self.is_held.is_some()
     }
+    fn bracketed_paste_mode(&self) -> bool {
+        self.grid.bracketed_paste_mode
+    }
     fn exited(&self) -> bool {
         match self.is_held {
             Some((_, is_first_run, _)) => !is_first_run,

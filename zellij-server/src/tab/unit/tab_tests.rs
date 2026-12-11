@@ -18646,25 +18646,29 @@ fn marked_paste_checks_remapped_signals_on_the_pty_master() {
         #[cfg(target_os = "macos")]
         VDSUSP,
     ] {
-        let mut settings = signals_enabled.clone();
-        #[cfg(target_os = "macos")]
-        settings
-            .local_flags
-            .set(LocalFlags::IEXTEN, index == VDSUSP);
-        settings.control_chars[index as usize] = b'%';
-        termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &settings).unwrap();
+        // `%` survives the filter. The filter removes ESC from the body, but the
+        // paste markers carry it.
+        for signal in [b'%', 0x1b] {
+            let mut settings = signals_enabled.clone();
+            #[cfg(target_os = "macos")]
+            settings
+                .local_flags
+                .set(LocalFlags::IEXTEN, index == VDSUSP);
+            settings.control_chars[index as usize] = signal;
+            termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &settings).unwrap();
 
-        for body in [body.as_slice(), b"plain text"] {
-            let (completion, mut caller) = completion_and_receiver();
-            let Err(error) = tab.paste_to_active_terminal(body.to_vec(), 1, Some(completion))
-            else {
-                panic!("remapped {index:?} must refuse {body:?}");
-            };
-            let reported = caller.try_recv().expect("the caller receives the refusal");
-            assert_eq!(reported.exit_status, Some(1), "{index:?}, {body:?}");
-            assert_eq!(reported.error_message, Some(error.to_string()));
-            assert!(error.to_string().contains("signal character remapped"));
-            assert!(drain_pty_writer(&rx).is_empty(), "{index:?}, {body:?}");
+            for body in [body.as_slice(), b"plain text"] {
+                let (completion, mut caller) = completion_and_receiver();
+                let Err(error) = tab.paste_to_active_terminal(body.to_vec(), 1, Some(completion))
+                else {
+                    panic!("{index:?} as {signal:#04x} must refuse {body:?}");
+                };
+                let reported = caller.try_recv().expect("the caller receives the refusal");
+                assert_eq!(reported.exit_status, Some(1), "{index:?}, {body:?}");
+                assert_eq!(reported.error_message, Some(error.to_string()));
+                assert!(error.to_string().contains("signal character remapped"));
+                assert!(drain_pty_writer(&rx).is_empty(), "{index:?}, {body:?}");
+            }
         }
     }
 
@@ -18674,6 +18678,8 @@ fn marked_paste_checks_remapped_signals_on_the_pty_master() {
         settings.control_chars[VDSUSP as usize] = b'%';
         settings
     };
+    let mut intr_escape = signals_enabled.clone();
+    intr_escape.control_chars[VINTR as usize] = 0x1b;
     let mut remapped = signals_enabled;
     remapped.control_chars[VINTR as usize] = b'%';
     let mut signals_off = remapped.clone();
@@ -18704,6 +18710,15 @@ fn marked_paste_checks_remapped_signals_on_the_pty_master() {
             "{scenario}"
         );
     }
+
+    // With bracketed paste off, no markers are sent, so an ESC interrupt cannot fire.
+    tab.handle_pty_bytes(1, b"\x1b[?2004l".to_vec()).unwrap();
+    termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &intr_escape).unwrap();
+    tab.paste_to_active_terminal(body.clone(), 1, None)
+        .unwrap_or_else(|error| panic!("ESC interrupt without markers: {error}"));
+    let writes = drain_pty_writer(&rx);
+    assert_eq!(writes.len(), 1);
+    assert_eq!(pty_write_bytes(&writes[0]), Some((1, b"100%".as_slice())));
 
     termios::tcsetattr(&pty.slave, SetArg::TCSANOW, &remapped).unwrap();
     tab.hold_pane(PaneId::Terminal(1), Some(0), false, RunCommand::default());

@@ -891,7 +891,8 @@ impl UnixPtyBackend {
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub fn has_unfiltered_signal_char(&self, terminal_id: u32) -> bool {
+    pub fn has_unfiltered_signal_char(&self, terminal_id: u32, sends_markers: bool) -> bool {
+        use crate::panes::terminal_pane::{BRACKETED_PASTE_BEGIN, BRACKETED_PASTE_END};
         use termios::SpecialCharacterIndices::*;
         use zellij_utils::input::paste::is_filtered_control_byte;
 
@@ -917,8 +918,13 @@ impl UnixPtyBackend {
             if index == VDSUSP && !settings.local_flags.contains(termios::LocalFlags::IEXTEN) {
                 return false;
             }
+            // The markers carry ESC even though the filter removes it from the body.
             let byte = settings.control_chars[index as usize];
-            byte != libc::_POSIX_VDISABLE && !is_filtered_control_byte(byte)
+            byte != libc::_POSIX_VDISABLE
+                && (!is_filtered_control_byte(byte)
+                    || sends_markers
+                        && (BRACKETED_PASTE_BEGIN.contains(&byte)
+                            || BRACKETED_PASTE_END.contains(&byte)))
         })
     }
 

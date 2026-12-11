@@ -1251,6 +1251,11 @@ pub trait Pane {
     fn is_held(&self) -> bool {
         false
     }
+    /// Whether the program in this pane enabled bracketed paste, so a paste
+    /// to it carries the markers.
+    fn bracketed_paste_mode(&self) -> bool {
+        false
+    }
     fn exited(&self) -> bool {
         false
     }
@@ -6183,7 +6188,8 @@ impl Tab {
     /// before the marker protocol can read a one-byte body as a keypress: a
     /// permission prompt, or the nested-session overlay this client sees on
     /// the pane (without a client the paste never reaches the overlay).
-    /// Also refuse a paste if the tty can treat a byte kept by the filter as a signal.
+    /// Also refuse a paste if the tty can treat a byte it writes as a signal: one the
+    /// filter keeps or, for a pane in bracketed paste mode, one in the markers.
     pub(crate) fn paste_refusal(
         &self,
         pane_id: PaneId,
@@ -6201,12 +6207,16 @@ impl Tab {
             return Some("the pane is waiting for a nested-session choice");
         }
         if let PaneId::Terminal(terminal_id) = pane_id {
-            let running = self
-                .get_pane_with_id(pane_id)
-                .is_some_and(|pane| !pane.is_held());
-            if running && self.os_api.has_unfiltered_signal_char(terminal_id) {
+            let pane = self.get_pane_with_id(pane_id);
+            let running = pane.is_some_and(|pane| !pane.is_held());
+            let sends_markers = pane.is_some_and(|pane| pane.bracketed_paste_mode());
+            if running
+                && self
+                    .os_api
+                    .has_unfiltered_signal_char(terminal_id, sends_markers)
+            {
                 return Some(
-                    "the terminal has a signal character remapped to a byte allowed in pastes",
+                    "the terminal has a signal character remapped to a byte a paste would send to it",
                 );
             }
         }

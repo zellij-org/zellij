@@ -713,8 +713,9 @@ pub trait ServerOsApi: Send + Sync {
     }
     /// Write bytes to the standard input of the virtual terminal referred to by `terminal_id`.
     fn write_to_tty_stdin(&self, terminal_id: u32, buf: &[u8]) -> Result<usize>;
-    /// Check whether an enabled terminal signal character survives the paste filter.
-    fn has_unfiltered_signal_char(&self, _terminal_id: u32) -> bool {
+    /// Check whether an enabled terminal signal character is a byte a paste can
+    /// send: one the paste filter keeps, or one in the markers if `sends_markers`.
+    fn has_unfiltered_signal_char(&self, _terminal_id: u32, _sends_markers: bool) -> bool {
         false
     }
     /// Write `buf` only if `terminal_id` still has `generation`.
@@ -926,8 +927,9 @@ impl ServerOsApi for ServerOsInputOutput {
             .write_to_tty_stdin_for_run(terminal_id, None, buf)
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    fn has_unfiltered_signal_char(&self, terminal_id: u32) -> bool {
-        self.pty_backend.has_unfiltered_signal_char(terminal_id)
+    fn has_unfiltered_signal_char(&self, terminal_id: u32, sends_markers: bool) -> bool {
+        self.pty_backend
+            .has_unfiltered_signal_char(terminal_id, sends_markers)
     }
     fn write_to_tty_stdin_for_run(
         &self,
