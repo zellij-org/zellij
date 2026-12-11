@@ -108,6 +108,7 @@ fn dispatch_termwiz_event(
             });
         },
         InputEvent::Paste(pasted_text) => {
+            let bytes = zellij_utils::input::paste::sanitize_paste_bytes(pasted_text.into_bytes());
             os_input.send_to_server(ClientToServerMsg::Action {
                 action: Action::Write {
                     key_with_modifier: None,
@@ -121,7 +122,7 @@ fn dispatch_termwiz_event(
             os_input.send_to_server(ClientToServerMsg::Action {
                 action: Action::Write {
                     key_with_modifier: None,
-                    bytes: pasted_text.as_bytes().to_vec(),
+                    bytes,
                     is_kitty_keyboard_protocol: false,
                 },
                 terminal_id: None,

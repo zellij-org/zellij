@@ -161,8 +161,6 @@ impl InputHandler {
     fn handle_input(&mut self) {
         let mut err_ctx = OPENCALLS.with(|ctx| *ctx.borrow());
         err_ctx.add_call(ContextType::StdinHandler);
-        let bracketed_paste_start = vec![27, 91, 50, 48, 48, 126]; // \u{1b}[200~
-        let bracketed_paste_end = vec![27, 91, 50, 48, 49, 126]; // \u{1b}[201~
         if self.options.mouse_mode.unwrap_or(true) {
             self.os_input.enable_mouse().non_fatal();
             self.mouse_mode_active = true;
@@ -199,29 +197,13 @@ impl InputHandler {
                         InputEvent::Paste(pasted_text) => {
                             if self.mode == InputMode::Normal || self.mode == InputMode::Locked {
                                 self.dispatch_action(
-                                    Action::Write {
-                                        key_with_modifier: None,
-                                        bytes: bracketed_paste_start.clone(),
-                                        is_kitty_keyboard_protocol: false,
+                                    Action::Paste {
+                                        chars: pasted_text,
+                                        pane_id: None,
                                     },
                                     None,
                                 );
-                                self.dispatch_action(
-                                    Action::Write {
-                                        key_with_modifier: None,
-                                        bytes: pasted_text.as_bytes().to_vec(),
-                                        is_kitty_keyboard_protocol: false,
-                                    },
-                                    None,
-                                );
-                                self.dispatch_action(
-                                    Action::Write {
-                                        key_with_modifier: None,
-                                        bytes: bracketed_paste_end.clone(),
-                                        is_kitty_keyboard_protocol: false,
-                                    },
-                                    None,
-                                );
+                                continue;
                             }
                             if self.mode == InputMode::EnterSearch {
                                 self.dispatch_action(
