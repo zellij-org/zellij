@@ -25,7 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: explicit boolean options given to `attach` no longer flip, and its options are applied once (https://github.com/zellij-org/zellij/pull/6108)
 * fix: honor session_name and attach_to_session in the zellij terminal (https://github.com/zellij-org/zellij/pull/6113)
 * fix(terminal): render Arabic text right-to-left with contextual shaping (https://github.com/zellij-org/zellij/pull/6115)
-* fix: a Zellij installed by mise is no longer offered a copy to a permanent folder, and its Start menu and desktop entries keep working after `mise upgrade` (https://github.com/zellij-org/zellij/pull/6138)
+* fix: a Zellij installed by mise is no longer offered a copy to a permanent folder, and its Start menu and desktop entries keep working after `mise upgrade` (https://github.com/zellij-org/zellij/pull/6139)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
