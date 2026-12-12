@@ -2814,6 +2814,27 @@ fn a_plain_click_on_a_link_in_a_pane_watching_the_mouse_goes_to_the_pane_only() 
     assert_eq!(harness.actions().len(), 3);
 }
 
+#[test]
+fn a_shift_middle_click_pastes_into_a_pane_that_is_watching_the_mouse() {
+    let mut harness = Harness::new(2, true, "");
+    harness.set_primary("selected");
+    with_a_link_in_a_pane_watching_the_mouse(&mut harness);
+    harness.app.modifiers = ModifiersState::SHIFT;
+    harness
+        .app
+        .on_mouse_input(MouseButton::Middle, ElementState::Pressed);
+    harness
+        .app
+        .on_mouse_input(MouseButton::Middle, ElementState::Released);
+    assert_eq!(
+        harness.actions().last(),
+        Some(&Action::Paste {
+            chars: "selected".to_owned(),
+            pane_id: None
+        })
+    );
+}
+
 fn with_a_link_under_a_popup(harness: &mut Harness) {
     use zellij_utils::structured_render::{
         GeometryRecord, PaneRect, PANE_FOCUSED, PANE_POPUP, PANE_SELECTABLE,
