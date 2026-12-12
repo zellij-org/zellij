@@ -1298,6 +1298,20 @@ fn a_frame_carrying_osc_52_in_its_sideband_reaches_the_clipboard() {
 }
 
 #[test]
+#[cfg(freedesktop)]
+fn an_osc_52_copy_to_primary_reaches_the_primary_selection_not_the_clipboard() {
+    let mut harness = Harness::new(1, true, "before");
+    let size = harness.app.state.size();
+    let frame = frame_with_sideband(size.rows, size.cols, 0, b"\x1b]52;p;Y29waWVk\x1b\\");
+    harness.app.on_frame(&frame);
+    assert_eq!(harness.clipboard_text().as_deref(), Some("before"));
+    assert_eq!(
+        harness.clipboard.lock().unwrap().get_primary().as_deref(),
+        Some("copied")
+    );
+}
+
+#[test]
 fn a_frame_without_osc_52_leaves_the_clipboard_alone() {
     let mut harness = Harness::new(1, true, "kept");
     let size = harness.app.state.size();

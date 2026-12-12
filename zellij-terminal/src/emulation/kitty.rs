@@ -37,7 +37,8 @@ enum FilterState {
 pub enum OscSignal {
     Notification(NotificationChunk),
     Title(Option<String>),
-    Clipboard(String),
+    /// The copied text, and whether it targets the primary selection (`p`).
+    Clipboard(String, bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +103,7 @@ fn title_body(osc: &[u8]) -> Option<&[u8]> {
     None
 }
 
-fn clipboard_body(osc: &[u8]) -> Option<String> {
+fn clipboard_body(osc: &[u8]) -> Option<(String, bool)> {
     let rest = osc.strip_prefix(CLIPBOARD_PREFIX)?;
     let separator = rest.iter().position(|byte| *byte == b';')?;
     let encoded = &rest[separator + 1..];
@@ -110,7 +111,8 @@ fn clipboard_body(osc: &[u8]) -> Option<String> {
         return None;
     }
     let decoded = BASE64.decode(encoded).ok()?;
-    String::from_utf8(decoded).ok()
+    let primary = rest[..separator].contains(&b'p');
+    String::from_utf8(decoded).ok().map(|text| (text, primary))
 }
 
 fn osc_signal(osc: &[u8]) -> Option<OscSignal> {
@@ -124,7 +126,7 @@ fn osc_signal(osc: &[u8]) -> Option<OscSignal> {
             Err(_) => None,
         };
     }
-    clipboard_body(osc).map(OscSignal::Clipboard)
+    clipboard_body(osc).map(|(text, primary)| OscSignal::Clipboard(text, primary))
 }
 
 pub struct Forwarded {
@@ -527,7 +529,7 @@ mod tests {
         signals(stream)
             .into_iter()
             .filter_map(|signal| match signal {
-                OscSignal::Clipboard(text) => Some(text),
+                OscSignal::Clipboard(text, _) => Some(text),
                 _ => None,
             })
             .collect()
