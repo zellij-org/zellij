@@ -588,6 +588,7 @@ impl Conductor {
             }
         });
         let live = self.hosted
+            && to.remote_url.is_none()
             && to
                 .name
                 .as_deref()
@@ -601,7 +602,7 @@ impl Conductor {
             },
             name => Intent::Open {
                 request: OpenWindowRequest {
-                    session: name,
+                    session: to.remote_session_url().or(name),
                     create: true,
                     pane_id: to.pane_id,
                     cwd: to.cwd.clone(),
@@ -1063,6 +1064,29 @@ mod tests {
                 }
             ]
         );
+    }
+
+    #[test]
+    fn choosing_a_remote_session_in_the_panel_opens_a_window_on_its_url() {
+        let mut rig = Rig::hosted();
+        rig.world.live = vec!["test".to_owned()];
+        rig.window_on("test");
+        rig.open_panel(0, PopupView::Sessions);
+        let effects = rig.feed(Input::PanelSwitched {
+            to: ConnectToSession {
+                name: Some("test".to_owned()),
+                remote_url: Some("https://host".to_owned()),
+                ..Default::default()
+            },
+            token: None,
+        });
+        assert_eq!(effects[0], Effect::ReleasePanel);
+        match &effects[1] {
+            Effect::OpenWindow { request, .. } => {
+                assert_eq!(request.remote_url(), Some("https://host/test"));
+            },
+            other => panic!("expected a new window, got {:?}", other),
+        }
     }
 
     #[test]
