@@ -822,9 +822,7 @@ impl KeysScreen {
                 let hovered = footer_action(line, column, &self.footer_areas);
                 let footer_changed = hovered != self.footer_hovered;
                 self.footer_hovered = hovered;
-                let link_hovered = !self.elements.has_open_overlay()
-                    && !crate::page::under_overlay(line, column)
-                    && self.file_link_at(line, column);
+                let link_hovered = self.file_link_at(line, column);
                 let changed = link_hovered != self.file_link_hovered;
                 self.file_link_hovered = link_hovered;
                 let event = self.elements.handle_mouse(mouse);
@@ -837,9 +835,7 @@ impl KeysScreen {
                 return true;
             },
             Mouse::Hover(line, column) => {
-                let hovered = !self.elements.has_open_overlay()
-                    && !crate::page::under_overlay(line, column)
-                    && self.file_link_at(line, column);
+                let hovered = self.file_link_at(line, column);
                 let changed = hovered != self.file_link_hovered;
                 self.file_link_hovered = hovered;
                 let event = self.elements.handle_mouse(mouse);
@@ -896,9 +892,12 @@ impl KeysScreen {
         self.link_color = color;
     }
     fn file_link_at(&self, line: isize, column: usize) -> bool {
-        self.file_link_area
-            .map(|area| area.contains(line, column))
-            .unwrap_or(false)
+        !self.elements.has_open_overlay()
+            && !crate::page::under_overlay(line, column)
+            && self
+                .file_link_area
+                .map(|area| area.contains(line, column))
+                .unwrap_or(false)
     }
     pub fn content_height(&self, width: usize) -> usize {
         self.content(width).3
@@ -1317,6 +1316,23 @@ fn wrap_words(text: &str, width: usize) -> Vec<String> {
         lines.push(line);
     }
     lines
+}
+
+#[cfg(test)]
+mod file_link_tests {
+    use super::KeysScreen;
+    use zellij_tile::prelude::Rect;
+
+    #[test]
+    fn file_link_under_an_overlay_is_not_clickable() {
+        let mut screen = KeysScreen::new(false);
+        screen.file_link_area = Some(Rect::new(0, 5, 10, 1));
+        crate::page::clear_overlays();
+        assert!(screen.file_link_at(5, 2));
+        crate::page::note_overlay(Rect::new(0, 4, 20, 3));
+        assert!(!screen.file_link_at(5, 2));
+        crate::page::clear_overlays();
+    }
 }
 
 #[cfg(test)]
