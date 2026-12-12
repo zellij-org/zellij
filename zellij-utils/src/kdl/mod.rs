@@ -637,7 +637,7 @@ impl Action {
                         pane_name: None,
                         start_suppressed: false,
                     });
-                } else if string == "stacked" {
+                } else if string == "stacked" || string == "Stacked" {
                     return Ok(Action::NewStackedPane {
                         command: None,
                         pane_name: None,
@@ -11638,4 +11638,37 @@ fn the_default_config_offers_to_hide_and_show_bars_in_the_right_click_menu() {
         &config.context_menu.common,
         &ContextMenuAction::Action(Action::ShowBars)
     ));
+}
+
+#[test]
+fn new_pane_stacked_accepts_capitalized_alias() {
+    let parse = |action: &str| -> Result<Vec<Action>, ConfigError> {
+        let fake_config = format!(
+            "keybinds {{\n    normal {{\n        bind \"Ctrl n\" {{ {}; }}\n    }}\n}}",
+            action
+        );
+        let document: KdlDocument = fake_config.parse().unwrap();
+        let keybinds = Keybinds::from_kdl(
+            document.get("keybinds").unwrap(),
+            Default::default(),
+            &Default::default(),
+        )?;
+        Ok(keybinds
+            .0
+            .values()
+            .flat_map(|m| m.values())
+            .flatten()
+            .cloned()
+            .collect())
+    };
+    let stacked = vec![Action::NewStackedPane {
+        command: None,
+        pane_name: None,
+        near_current_pane: false,
+        no_focus: false,
+        tab_id: None,
+    }];
+    assert_eq!(parse("NewPane \"stacked\"").unwrap(), stacked);
+    assert_eq!(parse("NewPane \"Stacked\"").unwrap(), stacked);
+    assert!(parse("NewPane \"StackedPane\"").is_err());
 }
