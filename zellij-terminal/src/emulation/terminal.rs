@@ -45,7 +45,7 @@ const MAX_NOTIFICATION_BYTES: usize = 4096;
 
 #[derive(Default)]
 struct Signals {
-    clipboard: Option<String>,
+    clipboard: Option<(String, bool)>,
     title: Option<Option<String>>,
     bells: usize,
     notifications: Vec<Notification>,
@@ -161,7 +161,7 @@ impl TerminalState {
         }
     }
 
-    pub fn take_copied_text(&mut self) -> Option<String> {
+    pub fn take_copied_text(&mut self) -> Option<(String, bool)> {
         self.signals.clipboard.take()
     }
 
@@ -348,7 +348,9 @@ impl TerminalState {
                         }
                     },
                     OscSignal::Title(title) => self.signals.title = Some(title),
-                    OscSignal::Clipboard(text) => self.signals.clipboard = Some(text),
+                    OscSignal::Clipboard(text, primary) => {
+                        self.signals.clipboard = Some((text, primary))
+                    },
                 },
             }
         }
@@ -651,7 +653,7 @@ mod tests {
         state
             .apply_frame(&frame_of(8, 2, 0, b"\x1b]52;c;Y29waWVk\x1b\\"))
             .unwrap();
-        assert_eq!(state.take_copied_text().as_deref(), Some("copied"));
+        assert_eq!(state.take_copied_text(), Some(("copied".to_owned(), false)));
         assert_eq!(state.take_copied_text(), None);
     }
 
@@ -664,7 +666,7 @@ mod tests {
         state
             .apply_frame(&frame_of(8, 2, 0, sequence.as_bytes()))
             .unwrap();
-        let copied = state.take_copied_text();
+        let copied = state.take_copied_text().map(|(text, _)| text);
         assert!(
             copied.as_deref() == Some(text.as_str()),
             "a {} byte copy arrived as {:?} bytes",
@@ -685,7 +687,7 @@ mod tests {
             state.apply_frame(&reshaped.finish()),
             Err(FrameError::Unapplicable { seq: 2, .. })
         ));
-        assert_eq!(state.take_copied_text().as_deref(), Some("copied"));
+        assert_eq!(state.take_copied_text(), Some(("copied".to_owned(), false)));
     }
 
     #[test]

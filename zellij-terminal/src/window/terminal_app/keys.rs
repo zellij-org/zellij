@@ -208,8 +208,13 @@ impl App {
     }
 
     pub(in crate::window) fn copy(&mut self) {
-        if let Some(text) = self.state.take_copied_text() {
-            self.with_clipboard(|clipboard| clipboard.set(&text));
+        if let Some((text, primary)) = self.state.take_copied_text() {
+            // Only freedesktop platforms have a primary selection; elsewhere a
+            // copy aimed at it would be dropped, so it goes to the clipboard.
+            self.with_clipboard(|clipboard| match primary && cfg!(freedesktop) {
+                true => clipboard.set_primary(&text),
+                false => clipboard.set(&text),
+            });
         }
     }
 
