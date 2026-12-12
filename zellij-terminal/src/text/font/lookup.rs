@@ -89,6 +89,10 @@ impl FontStack {
         self.color_capable.get(font.0).copied().unwrap_or(false)
     }
 
+    pub fn covers_char(&self, font: FontId, character: char) -> bool {
+        self.map(font, character).is_some()
+    }
+
     pub(super) fn map(&self, font: FontId, character: char) -> Option<Glyph> {
         let glyph = self.faces.get(font.0)?.charmap().map(character);
         (glyph != 0).then_some(Glyph { font, glyph })

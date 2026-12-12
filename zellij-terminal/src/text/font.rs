@@ -359,6 +359,7 @@ pub struct ShapedGlyph {
 enum Shaping {
     Run,
     Cluster,
+    RtlRun,
 }
 
 pub enum ClusterRaster {
@@ -439,6 +440,37 @@ impl FontStack {
             discovery.refresh();
         }
         Self::assemble(options, discovery)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_arabic_test_face(options: &FontOptions) -> Result<Self> {
+        Self::with_test_fallback(
+            options,
+            include_bytes!("../../fixtures/fonts/DejaVuSansMono-ArabicTest.ttf"),
+            "DejaVu Sans Mono Arabic test subset",
+        )
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_test_fallback(
+        options: &FontOptions,
+        bytes: &'static [u8],
+        name: &str,
+    ) -> Result<Self> {
+        let mut stack = Self::assemble(
+            &FontOptions {
+                system_fonts: false,
+                ..options.clone()
+            },
+            None,
+        )?;
+        let fallback = face(bytes, name)?;
+        let id = FontId(stack.faces.len());
+        stack.faces.push(fallback);
+        stack.coords.push(Vec::new());
+        stack.color_capable.push(false);
+        stack.fallbacks.insert(0, id);
+        Ok(stack)
     }
 
     fn assemble(options: &FontOptions, discovery: Option<Discovery>) -> Result<Self> {

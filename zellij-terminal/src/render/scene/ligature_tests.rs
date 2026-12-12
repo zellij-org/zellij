@@ -414,7 +414,7 @@ fn a_three_cell_cluster_draws_one_glyph_over_three_cells() {
 
     let mut scene = empty_scene(4, metrics);
     let mut shaped = vec![false; 4];
-    push_run(
+    push_run_mapped(
         &mut scene,
         &mut cache,
         ShapedRun {
@@ -429,6 +429,7 @@ fn a_three_cell_cluster_draws_one_glyph_over_three_cells() {
             }],
         },
         &uniform_cells(4, '='),
+        &RowBidi::default(),
         0,
         metrics,
         &mut shaped,
@@ -452,7 +453,7 @@ fn a_cluster_mapping_that_does_not_tile_the_run_is_refused() {
     let id = stack(true).lookup(FaceStyle::Regular, 'M').unwrap().glyph;
     let mut scene = empty_scene(3, metrics);
     let mut shaped = vec![false; 3];
-    push_run(
+    push_run_mapped(
         &mut scene,
         &mut cache,
         ShapedRun {
@@ -467,6 +468,7 @@ fn a_cluster_mapping_that_does_not_tile_the_run_is_refused() {
             }],
         },
         &uniform_cells(3, '='),
+        &RowBidi::default(),
         0,
         metrics,
         &mut shaped,

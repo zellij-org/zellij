@@ -67,6 +67,7 @@ pub(super) struct UnitCols {
     pub(super) row: usize,
     pub(super) start: usize,
     pub(super) end: usize,
+    pub(super) visual_start: usize,
 }
 
 pub(super) fn push_unit(
@@ -75,7 +76,12 @@ pub(super) fn push_unit(
     cache: &mut GlyphCache,
     cells: &[RowCell],
     text: &mut String,
-    UnitCols { row, start, end }: UnitCols,
+    UnitCols {
+        row,
+        start,
+        end,
+        visual_start,
+    }: UnitCols,
     origin_y: i32,
 ) {
     let metrics = context.metrics;
@@ -109,12 +115,22 @@ pub(super) fn push_unit(
     let style = cells[start].paint.style;
     match cache.cluster_glyph(style, &key, budget) {
         ClusterLookup::Sprite(rendered) => {
-            push_unit_sprite(out, rendered, cells, start, end, origin_y, metrics);
+            push_unit_sprite(
+                out,
+                rendered,
+                cells,
+                start,
+                end,
+                visual_start,
+                origin_y,
+                metrics,
+            );
         },
         ClusterLookup::Blank => {},
         ClusterLookup::PerCell => {
             for col in heads {
-                push_unit_cell(out, context, cache, cells, row, col, origin_y);
+                let visual_col = visual_start + (col - start);
+                push_unit_cell(out, context, cache, cells, row, (col, visual_col), origin_y);
             }
         },
     }
@@ -126,7 +142,7 @@ pub(super) fn push_unit_cell(
     cache: &mut GlyphCache,
     cells: &[RowCell],
     row: usize,
-    col: usize,
+    (col, visual_col): (usize, usize),
     origin_y: i32,
 ) {
     let metrics = context.metrics;
@@ -138,12 +154,14 @@ pub(super) fn push_unit_cell(
     while end < cells.len() && cells[end].occupancy == Occupancy::WideTail {
         end += 1;
     }
-    let origin_x = (col as u32 * metrics.width) as i32;
+    let origin_x = (visual_col as u32 * metrics.width) as i32;
     if let Some(cluster) = context.cluster_at(row, col) {
         let budget = (end - col) as u32;
         match cache.cluster_glyph(entry.paint.style, &GlyphKey::shared(&cluster), budget) {
             ClusterLookup::Sprite(rendered) => {
-                push_unit_sprite(out, rendered, cells, col, end, origin_y, metrics);
+                push_unit_sprite(
+                    out, rendered, cells, col, end, visual_col, origin_y, metrics,
+                );
                 return;
             },
             ClusterLookup::Blank => return,
@@ -153,17 +171,20 @@ pub(super) fn push_unit_cell(
     push_glyphs(out, cache, entry, (origin_x, origin_y), metrics, 0);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn push_unit_sprite(
     out: &mut RowScene,
     rendered: RenderedGlyph,
     cells: &[RowCell],
     start: usize,
     end: usize,
+    visual_start: usize,
     origin_y: i32,
     metrics: CellMetrics,
 ) {
     let baseline = origin_y + metrics.baseline as i32;
-    let left = (start as u32 * metrics.width) as i32;
+    let visual_end = visual_start + (end - start);
+    let left = (visual_start as u32 * metrics.width) as i32;
     let x = left + rendered.entry.left;
     let y = baseline - rendered.entry.top;
     let head = &cells[start].paint;
@@ -171,7 +192,7 @@ pub(super) fn push_unit_sprite(
         .iter()
         .all(|entry| !entry.held && same_ink(&entry.paint, head));
     if one_paint {
-        let right = (end as u32 * metrics.width) as i32;
+        let right = (visual_end as u32 * metrics.width) as i32;
         if let Some((x, entry)) = clipped(rendered.entry, x, left, right) {
             push_run_glyph(out, x, y, entry, rendered.content, head);
         }
@@ -181,7 +202,8 @@ pub(super) fn push_unit_sprite(
         if cells[col].held {
             continue;
         }
-        let cell_left = (col as u32 * metrics.width) as i32;
+        let visual_col = visual_start + (col - start);
+        let cell_left = (visual_col as u32 * metrics.width) as i32;
         let cell_right = cell_left + metrics.width as i32;
         if let Some((x, entry)) = clipped(rendered.entry, x, cell_left, cell_right) {
             push_run_glyph(out, x, y, entry, rendered.content, &cells[col].paint);

@@ -17,6 +17,7 @@ fn refreshed(scene: &mut RetainedScene, state: &TerminalState, cache: &mut Glyph
     scene.refresh(
         SceneInputs {
             state: state,
+            bidi: zellij_utils::input::terminal::BidiMode::Ltr,
             phase: BlinkPhase::On,
             paints: &Paints::default(),
             cursor: CursorOptions::default(),
@@ -180,6 +181,7 @@ fn a_blink_flip_damages_only_the_rows_that_blink() {
     retained.refresh(
         SceneInputs {
             state: &state,
+            bidi: zellij_utils::input::terminal::BidiMode::Ltr,
             phase: BlinkPhase::Off,
             paints: &Paints::default(),
             cursor: CursorOptions::default(),
@@ -475,5 +477,48 @@ fn a_cell_size_that_changes_re_emits_the_placements() {
     assert!(
         retained.replaced_images(),
         "an image is placed in pixels, so a new cell size moves it"
+    );
+}
+
+#[test]
+fn logical_link_col_fast_paths_non_rtl_and_disabled_bidi_rows() {
+    use zellij_utils::input::terminal::BidiMode;
+
+    let mut retained = RetainedScene::new();
+    let ltr = Painter::state(1, 12, |painter| {
+        painter.links(&[(1, "https://example.com")]);
+        painter.linked(0, 2, "docs", 1);
+    });
+    assert_eq!(
+        retained.logical_link_col(&ltr, None, BidiMode::Ltr, 0, 2),
+        Some(2)
+    );
+    assert_eq!(
+        retained.logical_link_col(&ltr, None, BidiMode::Off, 0, 2),
+        Some(2)
+    );
+    assert_eq!(
+        retained.logical_link_col(&ltr, None, BidiMode::Off, 0, 0),
+        None
+    );
+
+    let rtl = Painter::state(1, 12, |painter| {
+        painter.text(0, 0, "مرحبا ");
+        painter.links(&[(1, "https://example.com")]);
+        painter.linked(0, 6, "رابط", 1);
+    });
+    // Under Ltr, "رابط" (logical 6..10) sits at visual 0..4 (reversed); visual 0 maps to logical 9.
+    assert_eq!(
+        retained.logical_link_col(&rtl, None, BidiMode::Ltr, 0, 0),
+        Some(9)
+    );
+    // With Bidi off, visual 0 has no link and visual 6 maps directly to logical 6.
+    assert_eq!(
+        retained.logical_link_col(&rtl, None, BidiMode::Off, 0, 0),
+        None
+    );
+    assert_eq!(
+        retained.logical_link_col(&rtl, None, BidiMode::Off, 0, 6),
+        Some(6)
     );
 }

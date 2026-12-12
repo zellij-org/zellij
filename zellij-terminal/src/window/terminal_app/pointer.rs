@@ -170,13 +170,13 @@ impl App {
         true
     }
 
-    pub(in crate::window) fn selection_cell(&self) -> Option<(usize, usize)> {
+    pub(in crate::window) fn selection_cell(&mut self) -> Option<(usize, usize)> {
         let (x, y) = self.mouse.pointer.cell_if_inside(self.geometry.get())?;
         let size = self.state.size();
-        Some((
-            (y as usize).min(size.rows.saturating_sub(1)),
-            (x as usize).min(size.cols.saturating_sub(1)),
-        ))
+        let row = (y as usize).min(size.rows.saturating_sub(1));
+        let visual = (x as usize).min(size.cols.saturating_sub(1));
+        let logical = self.logical_col(row, visual);
+        Some((row, logical))
     }
 
     pub(in crate::window) fn extend_selection(&mut self) {
@@ -261,9 +261,9 @@ impl App {
         if button != winit::event::MouseButton::Left {
             return false;
         }
-        let cell = self.mouse.pointer.cell_if_inside(self.geometry.get());
         if state.is_pressed() {
-            if self.refresh_hover() {
+            let cell = self.logical_link_cell();
+            if self.refresh_hover_at(cell) {
                 self.refresh_pointer();
             }
             self.mouse.armed_link = links::armed_by_press(
@@ -279,9 +279,11 @@ impl App {
                 .as_ref()
                 .is_some_and(|armed| armed.deliberate);
         }
-        let armed = self.mouse.armed_link.take();
-        let deliberate = armed.as_ref().is_some_and(|armed| armed.deliberate);
-        if let Some(uri) = links::released_on(armed, cell) {
+        let Some(armed) = self.mouse.armed_link.take() else {
+            return false;
+        };
+        let deliberate = armed.deliberate;
+        if let Some(uri) = links::released_on(Some(armed), self.logical_link_cell()) {
             if let Err(e) = links::open(&uri) {
                 report!("{}", e);
             }
@@ -304,11 +306,37 @@ impl App {
     }
 
     pub(in crate::window) fn refresh_hover(&mut self) -> bool {
-        let hovered = self
-            .mouse
-            .pointer
-            .cell_if_inside(self.geometry.get())
-            .and_then(|(x, y)| links::run_at(self.state.screen(), y as usize, x as usize));
+        let cell = self.logical_link_cell();
+        self.refresh_hover_at(cell)
+    }
+
+    fn logical_col(&mut self, row: usize, visual: usize) -> usize {
+        let preedit = self.ime.composition.shown();
+        self.retained.logical_col(
+            &self.state,
+            preedit.as_ref(),
+            self.options.bidi,
+            row,
+            visual,
+        )
+    }
+
+    fn logical_link_cell(&mut self) -> Option<(u16, u16)> {
+        let (x, y) = self.mouse.pointer.cell_if_inside(self.geometry.get())?;
+        let preedit = self.ime.composition.shown();
+        let col = self.retained.logical_link_col(
+            &self.state,
+            preedit.as_ref(),
+            self.options.bidi,
+            y as usize,
+            x as usize,
+        )?;
+        Some((u16::try_from(col).ok()?, y))
+    }
+
+    fn refresh_hover_at(&mut self, cell: Option<(u16, u16)>) -> bool {
+        let hovered =
+            cell.and_then(|(x, y)| links::run_at(self.state.screen(), y as usize, x as usize));
         if hovered == self.mouse.hovered_link {
             return false;
         }
@@ -514,7 +542,11 @@ impl App {
     }
 
     pub(in crate::window) fn point<I: IntoIterator<Item = MouseEvent>>(&mut self, events: I) {
-        for event in events {
+        for mut event in events {
+            if let Ok(row) = usize::try_from(event.position.line.0) {
+                let visual = event.position.column.0;
+                event.position.column.0 = self.logical_col(row, visual);
+            }
             if let Err(e) = self.tell(mouse::message(event)) {
                 report!("failed to send a mouse event: {}", e);
             }
