@@ -1319,6 +1319,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             OnlyYou,
         ),
+        SettingKey::TerminalBidi => info(
+            "Bidirectional text",
+            "Reorder and shape right-to-left text; ltr keeps rows left-to-right, auto detects direction per row, off disables it",
+            Choice(&["ltr", "auto", "off"]),
+            "ltr",
+            OnlyYou,
+        ),
         SettingKey::TerminalFontFeatures => info(
             "Font features",
             "OpenType features separated by commas, eg. ss01, -calt",
@@ -1983,6 +1990,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         | TerminalFontWeight
         | TerminalSystemFonts
         | TerminalLigatures
+        | TerminalBidi
         | TerminalFontFeatures => (C::ZellijTerminal, "Font"),
         TerminalCursorStyle | TerminalCursorBlink | TerminalCursorUnfocusedHollow => {
             (C::ZellijTerminal, "Cursor")

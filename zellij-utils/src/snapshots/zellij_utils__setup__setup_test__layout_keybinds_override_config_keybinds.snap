@@ -5511,6 +5511,7 @@ Config {
         font_size: None,
         system_fonts: None,
         ligatures: None,
+        bidi: None,
         cursor_style: None,
         cursor_blink: None,
         paste_keys: None,
