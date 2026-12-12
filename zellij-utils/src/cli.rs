@@ -1620,12 +1620,21 @@ pub enum CliAction {
         /// The y coordinates if the pane is floating as a bare integer (eg. 1) or percent (eg. 10%)
         #[clap(short, long, requires("floating"))]
         y: Option<String>,
-        /// The width if the pane is floating as a bare integer (eg. 1) or percent (eg. 10%)
-        #[clap(long, requires("floating"))]
+        /// The width of the pane as a bare integer (eg. 1) or percent (eg. 10%). Floating sizes are relative to the viewport, tiled sizes require --direction and are relative to the space being split
+        #[clap(long)]
         width: Option<String>,
-        /// The height if the pane is floating as a bare integer (eg. 1) or percent (eg. 10%)
-        #[clap(long, requires("floating"))]
+        /// The height of the pane as a bare integer (eg. 1) or percent (eg. 10%). Floating sizes are relative to the viewport, tiled sizes require --direction and are relative to the space being split
+        #[clap(long)]
         height: Option<String>,
+        /// The size of a new tiled pane on the split axis as a bare integer (eg. 30) or percent (eg. 30%). Requires --direction
+        #[clap(long, conflicts_with_all = &["width", "height", "floating", "stacked", "in_place", "plugin"])]
+        size: Option<String>,
+        /// Treat a tiled pane size in cells as an initial size only, so the pane stays flexible on later resizes. Percent sizes are always flexible
+        #[clap(long)]
+        flexible: bool,
+        /// Force the tiled split with the minimum allowed size when the requested size does not fit
+        #[clap(long)]
+        force: bool,
         /// Whether to pin a floating pane so that it is always on top
         #[clap(long, requires("floating"))]
         pinned: Option<bool>,
@@ -2729,5 +2738,59 @@ mod tests {
     #[test]
     fn set_resurrect_command_requires_command_or_clear() {
         assert!(parse_set_resurrect_command(&[]).is_err());
+    }
+
+    fn parse_new_pane(args: &[&str]) -> Result<CliAction, clap::Error> {
+        let mut full_args = vec!["action".to_owned(), "new-pane".to_owned()];
+        full_args.extend(args.iter().map(|arg| arg.to_string()));
+        let cli = on_large_stack(move || {
+            let mut argv = vec!["zellij".to_owned()];
+            argv.extend(full_args);
+            CliArgs::try_parse_from(argv)
+        })?;
+        match cli.command {
+            Some(Command::Action(action)) => Ok(*action),
+            other => panic!("Expected Action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn new_pane_parses_tiled_size_flags() {
+        let action = parse_new_pane(&[
+            "--direction",
+            "down",
+            "--size",
+            "30%",
+            "--flexible",
+            "--force",
+        ])
+        .unwrap();
+        match action {
+            CliAction::NewPane {
+                direction,
+                size,
+                flexible,
+                force,
+                ..
+            } => {
+                assert_eq!(direction, Some(Direction::Down));
+                assert_eq!(size.as_deref(), Some("30%"));
+                assert!(flexible);
+                assert!(force);
+            },
+            other => panic!("Expected NewPane, got {:?}", other),
+        }
+
+        assert!(parse_new_pane(&["--direction", "right", "--width", "20"]).is_ok());
+        assert!(parse_new_pane(&["--direction", "down", "--height", "20"]).is_ok());
+    }
+
+    #[test]
+    fn new_pane_rejects_ambiguous_size_flags() {
+        assert!(parse_new_pane(&["--size", "30%", "--width", "20"]).is_err());
+        assert!(parse_new_pane(&["--size", "30%", "--height", "20"]).is_err());
+        assert!(parse_new_pane(&["--size", "30%", "--floating"]).is_err());
+        assert!(parse_new_pane(&["--size", "30%", "--stacked"]).is_err());
+        assert!(parse_new_pane(&["--size", "30%", "--in-place"]).is_err());
     }
 }

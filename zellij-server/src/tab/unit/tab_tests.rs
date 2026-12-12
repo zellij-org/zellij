@@ -21,7 +21,7 @@ use zellij_utils::errors::ErrorContext;
 use zellij_utils::input::layout::{SplitDirection, SplitSize, TiledPaneLayout};
 use zellij_utils::input::options::{PaneFrameStyle, StackListOrientation};
 use zellij_utils::ipc::IpcReceiverWithContext;
-use zellij_utils::pane_size::{PaneGeom, Size, SizeInPixels};
+use zellij_utils::pane_size::{Constraint, PaneGeom, Size, SizeInPixels};
 use zellij_utils::position::Position;
 
 use crate::os_input_output::AsyncReader;
@@ -1003,6 +1003,9 @@ pub fn split_in_direction_without_a_connected_client_still_creates_the_pane() {
             direction: Some(Direction::Down),
             borderless: None,
             border_style: None,
+            size: None,
+            flexible: false,
+            force: false,
         },
         None,
         None,
@@ -1013,6 +1016,834 @@ pub fn split_in_direction_without_a_connected_client_still_creates_the_pane() {
         2,
         "the pane is created even though no client is attached"
     );
+}
+
+#[test]
+pub fn sized_tiled_pane_uses_the_requested_percent_of_the_split_space() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    let original_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(1))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Down),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Percent(30)),
+            flexible: false,
+            force: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let new_pane_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    let target_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(1))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    assert_eq!(new_pane_rows, original_rows * 30 / 100);
+    assert_eq!(target_rows, original_rows - new_pane_rows);
+}
+
+#[test]
+pub fn unsized_tiled_pane_keeps_the_equal_split() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    let original_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(1))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Down),
+            borderless: None,
+            border_style: None,
+            size: None,
+            flexible: false,
+            force: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let new_pane_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    assert_eq!(new_pane_rows, original_rows / 2);
+}
+
+#[test]
+pub fn flexible_cell_size_creates_a_percent_constraint() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Right),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Fixed(20)),
+            flexible: true,
+            force: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let new_pane_geom = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom();
+    assert_eq!(new_pane_geom.cols.as_usize(), 20);
+    assert!(
+        matches!(new_pane_geom.cols.constraint, Constraint::Percent(_)),
+        "expected a flexible percent constraint, got {:?}",
+        new_pane_geom.cols.constraint
+    );
+}
+
+#[test]
+pub fn non_flexible_cell_size_creates_a_fixed_constraint() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Right),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Fixed(20)),
+            flexible: false,
+            force: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let new_pane_geom = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom();
+    assert_eq!(new_pane_geom.cols.as_usize(), 20);
+    assert_eq!(new_pane_geom.cols.constraint, Constraint::Fixed(20));
+}
+
+#[test]
+pub fn tiled_size_without_room_closes_the_new_pane() {
+    let size = Size { cols: 20, rows: 10 };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Down),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Fixed(8)),
+            flexible: false,
+            force: false,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(2)));
+}
+
+#[test]
+pub fn forced_tiled_size_uses_the_minimum_size_when_it_does_not_fit() {
+    let size = Size { cols: 20, rows: 10 };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Down),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Fixed(8)),
+            flexible: false,
+            force: true,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    let new_pane_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    let target_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(1))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    assert_eq!(new_pane_rows, 5);
+    assert_eq!(target_rows, 5);
+}
+
+#[test]
+pub fn focused_client_sized_split_uses_the_requested_size() {
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Down),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Fixed(5)),
+            flexible: false,
+            force: false,
+        },
+        Some(1),
+        None,
+    )
+    .unwrap();
+    let new_pane_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    assert_eq!(new_pane_rows, 5);
+}
+
+#[test]
+pub fn rejected_sized_pane_does_not_change_the_layout_and_can_be_added_after_a_close() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    let add_fixed_pane = |tab: &mut Tab, pane_id: u32| {
+        tab.new_pane(
+            PaneId::Terminal(pane_id),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::Tiled {
+                direction: Some(Direction::Down),
+                borderless: None,
+                border_style: None,
+                size: Some(SplitSize::Fixed(5)),
+                flexible: false,
+                force: false,
+            },
+            None,
+            None,
+        )
+        .unwrap();
+    };
+    add_fixed_pane(&mut tab, 2);
+    add_fixed_pane(&mut tab, 3);
+    add_fixed_pane(&mut tab, 4);
+    assert_eq!(tab.tiled_panes.panes.len(), 4);
+    let target_rows_before_rejection = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(1))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+
+    add_fixed_pane(&mut tab, 5);
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(5)));
+    assert_eq!(tab.tiled_panes.panes.len(), 4);
+    assert_eq!(
+        tab.tiled_panes
+            .panes
+            .get(&PaneId::Terminal(1))
+            .unwrap()
+            .current_geom()
+            .rows
+            .as_usize(),
+        target_rows_before_rejection
+    );
+
+    tab.close_pane(PaneId::Terminal(2), false, None);
+    assert_eq!(tab.tiled_panes.panes.len(), 3);
+    add_fixed_pane(&mut tab, 6);
+    assert!(tab.tiled_panes.panes_contain(&PaneId::Terminal(6)));
+    assert_eq!(tab.tiled_panes.panes.len(), 4);
+}
+
+#[test]
+pub fn up_and_left_select_the_split_axis_only() {
+    fn add_with_direction(direction: Direction) -> Tab {
+        let mut tab = create_new_tab(
+            Size {
+                cols: 121,
+                rows: 20,
+            },
+            true,
+        );
+        tab.new_pane(
+            PaneId::Terminal(2),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::Tiled {
+                direction: Some(direction),
+                borderless: None,
+                border_style: None,
+                size: Some(SplitSize::Fixed(5)),
+                flexible: false,
+                force: false,
+            },
+            None,
+            None,
+        )
+        .unwrap();
+        tab
+    }
+    fn dimensions(tab: &Tab, pane_id: u32) -> (usize, usize) {
+        let geom = tab
+            .tiled_panes
+            .panes
+            .get(&PaneId::Terminal(pane_id))
+            .expect("pane exists")
+            .current_geom();
+        (geom.rows.as_usize(), geom.cols.as_usize())
+    }
+
+    let down = add_with_direction(Direction::Down);
+    let up = add_with_direction(Direction::Up);
+    assert_eq!(dimensions(&down, 1), dimensions(&up, 1));
+    assert_eq!(dimensions(&down, 2), dimensions(&up, 2));
+    assert_eq!(dimensions(&up, 2).0, 5);
+    assert_eq!(dimensions(&up, 2).1, dimensions(&up, 1).1);
+
+    let right = add_with_direction(Direction::Right);
+    let left = add_with_direction(Direction::Left);
+    assert_eq!(dimensions(&right, 1), dimensions(&left, 1));
+    assert_eq!(dimensions(&right, 2), dimensions(&left, 2));
+    assert_eq!(dimensions(&left, 2).1, 5);
+    assert_eq!(dimensions(&left, 2).0, dimensions(&left, 1).0);
+}
+
+#[test]
+pub fn fixed_and_flexible_cell_sizes_resize_differently() {
+    fn add_ten_row_pane(tab: &mut Tab, flexible: bool) {
+        tab.new_pane(
+            PaneId::Terminal(2),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::Tiled {
+                direction: Some(Direction::Down),
+                borderless: None,
+                border_style: None,
+                size: Some(SplitSize::Fixed(10)),
+                flexible,
+                force: false,
+            },
+            Some(1),
+            None,
+        )
+        .unwrap();
+    }
+    fn ten_row_pane_rows(tab: &Tab) -> usize {
+        tab.tiled_panes
+            .panes
+            .get(&PaneId::Terminal(2))
+            .expect("pane exists")
+            .current_geom()
+            .rows
+            .as_usize()
+    }
+
+    let mut fixed_tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    add_ten_row_pane(&mut fixed_tab, false);
+    fixed_tab
+        .resize_whole_tab(Size {
+            cols: 160,
+            rows: 40,
+        })
+        .unwrap();
+    assert_eq!(ten_row_pane_rows(&fixed_tab), 10);
+
+    let mut flexible_tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    add_ten_row_pane(&mut flexible_tab, true);
+    flexible_tab
+        .resize_whole_tab(Size {
+            cols: 160,
+            rows: 40,
+        })
+        .unwrap();
+    assert_eq!(ten_row_pane_rows(&flexible_tab), 20);
+}
+
+#[test]
+pub fn nightmare_sized_pane_churn_keeps_rejections_and_geometry_consistent() {
+    fn add_sized_pane(
+        tab: &mut Tab,
+        pane_id: u32,
+        target_pane_id: u32,
+        direction: Direction,
+        size: SplitSize,
+        flexible: bool,
+        force: bool,
+    ) {
+        let pane_id = PaneId::Terminal(pane_id);
+        let target_pane_id = PaneId::Terminal(target_pane_id);
+        match direction {
+            Direction::Left | Direction::Right => tab.vertical_split_of_pane_id(
+                pane_id,
+                None,
+                None,
+                target_pane_id,
+                None,
+                None,
+                Some(size),
+                flexible,
+                force,
+            ),
+            Direction::Up | Direction::Down => tab.horizontal_split_of_pane_id(
+                pane_id,
+                None,
+                None,
+                target_pane_id,
+                None,
+                None,
+                Some(size),
+                flexible,
+                force,
+            ),
+        }
+        .unwrap();
+    }
+    fn add_sized_pane_without_target(
+        tab: &mut Tab,
+        pane_id: u32,
+        direction: Direction,
+        size: SplitSize,
+        flexible: bool,
+        force: bool,
+    ) {
+        tab.new_pane(
+            PaneId::Terminal(pane_id),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::Tiled {
+                direction: Some(direction),
+                borderless: None,
+                border_style: None,
+                size: Some(size),
+                flexible,
+                force,
+            },
+            None,
+            None,
+        )
+        .unwrap();
+    }
+    fn terminal_ids(tab: &Tab) -> Vec<u32> {
+        let mut ids: Vec<u32> = tab
+            .tiled_panes
+            .panes
+            .keys()
+            .filter_map(|pane_id| match pane_id {
+                PaneId::Terminal(id) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+    fn pane_rows(tab: &Tab, pane_id: u32) -> usize {
+        tab.tiled_panes
+            .panes
+            .get(&PaneId::Terminal(pane_id))
+            .expect("pane exists")
+            .current_geom()
+            .rows
+            .as_usize()
+    }
+    fn pane_cols(tab: &Tab, pane_id: u32) -> usize {
+        tab.tiled_panes
+            .panes
+            .get(&PaneId::Terminal(pane_id))
+            .expect("pane exists")
+            .current_geom()
+            .cols
+            .as_usize()
+    }
+
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    add_sized_pane_without_target(
+        &mut tab,
+        2,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        false,
+    );
+    add_sized_pane_without_target(
+        &mut tab,
+        3,
+        Direction::Right,
+        SplitSize::Fixed(10),
+        false,
+        false,
+    );
+    add_sized_pane_without_target(
+        &mut tab,
+        4,
+        Direction::Down,
+        SplitSize::Fixed(8),
+        false,
+        false,
+    );
+    assert_eq!(terminal_ids(&tab), vec![1, 2, 3, 4]);
+
+    // The remaining space in pane 1 is too small to split, with or without force.
+    add_sized_pane(
+        &mut tab,
+        5,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        false,
+    );
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(5)));
+    add_sized_pane(
+        &mut tab,
+        5,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        true,
+    );
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(5)));
+    assert_eq!(terminal_ids(&tab), vec![1, 2, 3, 4]);
+
+    // Closing a pane gives the space back to the surviving layout.
+    tab.close_pane(PaneId::Terminal(2), false, None);
+    assert_eq!(terminal_ids(&tab), vec![1, 3, 4]);
+    add_sized_pane(
+        &mut tab,
+        5,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(8),
+        false,
+        true,
+    );
+    assert_eq!(terminal_ids(&tab), vec![1, 3, 4, 5]);
+    add_sized_pane(
+        &mut tab,
+        6,
+        5,
+        Direction::Right,
+        SplitSize::Fixed(20),
+        false,
+        false,
+    );
+    assert_eq!(terminal_ids(&tab), vec![1, 3, 4, 5, 6]);
+
+    // Rejection leaves pane 5 untouched, and force cannot override a pane
+    // that has fewer than two minimum-sized halves.
+    let pane_5_rows_before_rejection = pane_rows(&tab, 5);
+    add_sized_pane(
+        &mut tab,
+        7,
+        5,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        false,
+    );
+    add_sized_pane(
+        &mut tab,
+        7,
+        5,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        true,
+    );
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(7)));
+    assert_eq!(terminal_ids(&tab), vec![1, 3, 4, 5, 6]);
+    assert_eq!(pane_rows(&tab, 5), pane_5_rows_before_rejection);
+
+    tab.close_pane(PaneId::Terminal(4), false, None);
+    add_sized_pane(
+        &mut tab,
+        7,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        false,
+    );
+    assert_eq!(terminal_ids(&tab), vec![1, 3, 5, 6, 7]);
+
+    tab.resize_whole_tab(Size {
+        cols: 160,
+        rows: 40,
+    })
+    .unwrap();
+    let pane_1_cols = pane_cols(&tab, 1);
+    add_sized_pane(
+        &mut tab,
+        8,
+        1,
+        Direction::Right,
+        SplitSize::Percent(25),
+        false,
+        false,
+    );
+    let pane_8_cols = pane_cols(&tab, 8);
+    assert!(pane_8_cols > 0);
+    assert!(pane_8_cols < pane_1_cols);
+    let pane_8_geom = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(8))
+        .unwrap()
+        .current_geom();
+    assert!(matches!(
+        pane_8_geom.cols.constraint,
+        Constraint::Percent(_)
+    ));
+
+    // A number that cannot fit is still rejected; force shrinks it to the
+    // largest size that leaves the target at the minimum.
+    add_sized_pane(
+        &mut tab,
+        9,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(1000),
+        false,
+        false,
+    );
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(9)));
+    add_sized_pane(
+        &mut tab,
+        9,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(1000),
+        false,
+        true,
+    );
+    assert!(tab.tiled_panes.panes_contain(&PaneId::Terminal(9)));
+    assert_eq!(pane_rows(&tab, 1), 5);
+
+    tab.close_pane(PaneId::Terminal(7), false, None);
+    add_sized_pane(
+        &mut tab,
+        10,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        false,
+    );
+    assert!(tab.tiled_panes.panes_contain(&PaneId::Terminal(10)));
+
+    add_sized_pane(
+        &mut tab,
+        11,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        false,
+    );
+    add_sized_pane(
+        &mut tab,
+        11,
+        1,
+        Direction::Down,
+        SplitSize::Fixed(5),
+        false,
+        true,
+    );
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(11)));
+
+    assert_eq!(terminal_ids(&tab), vec![1, 3, 5, 6, 8, 9, 10]);
+    for pane_id in terminal_ids(&tab) {
+        assert!(pane_rows(&tab, pane_id) > 0);
+        assert!(pane_cols(&tab, pane_id) > 0);
+    }
+}
+
+#[test]
+pub fn forced_size_still_cannot_split_a_pane_without_minimum_room() {
+    let size = Size { cols: 8, rows: 4 };
+    let mut tab = create_new_tab(size, true);
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Tiled {
+            direction: Some(Direction::Down),
+            borderless: None,
+            border_style: None,
+            size: Some(SplitSize::Fixed(5)),
+            flexible: false,
+            force: true,
+        },
+        None,
+        None,
+    )
+    .unwrap();
+    assert!(!tab.tiled_panes.panes_contain(&PaneId::Terminal(2)));
+    assert_eq!(tab.tiled_panes.panes.len(), 1);
+}
+
+#[test]
+pub fn sized_split_of_a_target_pane_uses_the_requested_percent() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut tab = create_new_tab(size, true);
+    let original_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(1))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    tab.horizontal_split_of_pane_id(
+        PaneId::Terminal(2),
+        None,
+        None,
+        PaneId::Terminal(1),
+        None,
+        None,
+        Some(SplitSize::Percent(25)),
+        false,
+        false,
+    )
+    .unwrap();
+    let new_pane_rows = tab
+        .tiled_panes
+        .panes
+        .get(&PaneId::Terminal(2))
+        .unwrap()
+        .current_geom()
+        .rows
+        .as_usize();
+    assert_eq!(new_pane_rows, original_rows * 25 / 100);
 }
 
 #[test]
@@ -1044,6 +1875,9 @@ pub fn default_shell_started_in_a_folder_is_not_recorded_as_a_command() {
                 direction: None,
                 borderless: None,
                 border_style: None,
+                size: None,
+                flexible: false,
+                force: false,
             },
             Some(1),
             None,
@@ -1081,6 +1915,9 @@ pub fn split_in_direction_without_a_connected_client_splits_the_existing_pane() 
             direction: Some(Direction::Right),
             borderless: None,
             border_style: None,
+            size: None,
+            flexible: false,
+            force: false,
         },
         None,
         None,
@@ -18233,6 +19070,9 @@ fn add_tiled_plugin_pane(tab: &mut Tab, plugin_id: u32) {
             direction: None,
             borderless: None,
             border_style: None,
+            size: None,
+            flexible: false,
+            force: false,
         },
         Some(1),
         None,
@@ -18970,6 +19810,9 @@ pub fn splitting_with_a_plugin_pane_closes_the_plugin() {
         PaneId::Terminal(1),
         None,
         None,
+        None,
+        false,
+        false,
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Plugin(5)));
@@ -18995,6 +19838,9 @@ pub fn splitting_a_missing_pane_closes_the_new_pane() {
         PaneId::Terminal(99),
         Some(completion),
         None,
+        None,
+        false,
+        false,
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(2)));
@@ -19017,6 +19863,9 @@ pub fn splitting_a_pane_without_room_closes_the_new_pane() {
         PaneId::Terminal(1),
         Some(completion),
         None,
+        None,
+        false,
+        false,
     )
     .unwrap();
     assert!(!tab.has_pane_with_pid(&PaneId::Terminal(2)));
@@ -19109,11 +19958,25 @@ pub fn tiled_panes_hand_back_panes_they_could_not_place() {
     let missing = PaneId::Terminal(99);
     assert!(tab
         .tiled_panes
-        .split_pane_id_horizontally(PaneId::Terminal(2), detached_terminal_pane(2), missing)
+        .split_pane_id_horizontally(
+            PaneId::Terminal(2),
+            detached_terminal_pane(2),
+            missing,
+            None,
+            false,
+            false
+        )
         .is_some());
     assert!(tab
         .tiled_panes
-        .split_pane_id_vertically(PaneId::Terminal(2), detached_terminal_pane(2), missing)
+        .split_pane_id_vertically(
+            PaneId::Terminal(2),
+            detached_terminal_pane(2),
+            missing,
+            None,
+            false,
+            false
+        )
         .is_some());
     assert!(tab
         .tiled_panes
@@ -19122,11 +19985,25 @@ pub fn tiled_panes_hand_back_panes_they_could_not_place() {
     tab.tiled_panes.clear_active_panes();
     assert!(tab
         .tiled_panes
-        .split_pane_horizontally(PaneId::Terminal(2), detached_terminal_pane(2), 1)
+        .split_pane_horizontally(
+            PaneId::Terminal(2),
+            detached_terminal_pane(2),
+            1,
+            None,
+            false,
+            false
+        )
         .is_some());
     assert!(tab
         .tiled_panes
-        .split_pane_vertically(PaneId::Terminal(2), detached_terminal_pane(2), 1)
+        .split_pane_vertically(
+            PaneId::Terminal(2),
+            detached_terminal_pane(2),
+            1,
+            None,
+            false,
+            false
+        )
         .is_some());
     assert!(tab
         .tiled_panes
