@@ -1391,6 +1391,7 @@ message Options {
   optional string stacked_pane_list_orientation = 88;
   optional bool show_setup_screen = 89;
   optional bool redact_diagnostics = 90;
+  optional uint32 ambiguous_width = 91;
 }
 
 enum OnForceClose {
