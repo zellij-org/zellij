@@ -18272,6 +18272,8 @@ fn a_fullscreen_floating_pane_hides_the_other_floating_and_tiled_plugin_panes() 
         None,
     )
     .unwrap();
+    // adding the tiled pane hid the floating ones, so the second plugin was opened alone
+    tab.show_floating_panes();
     assert!(plugin_is_shown(&tab, 1));
     assert!(plugin_is_shown(&tab, 2));
 

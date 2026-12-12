@@ -54,6 +54,9 @@ pub struct FloatingPanes {
     z_indices: Vec<PaneId>,
     active_panes: ActivePanes,
     show_panes: bool,
+    // a pane that was opened while the rest of the layer was hidden: it is shown on its own
+    // and the layer is hidden again once it is gone
+    solo_pane_id: Option<PaneId>,
     pane_being_moved_with_mouse: Option<(PaneId, Position, Position)>, // (pane-id,
     // initial_position,
     // last_position)
@@ -105,6 +108,7 @@ impl FloatingPanes {
             desired_pane_positions: HashMap::new(),
             z_indices: vec![],
             show_panes: false,
+            solo_pane_id: None,
             active_panes: ActivePanes::new(&os_input),
             pane_being_moved_with_mouse: None,
             senders,
@@ -147,6 +151,7 @@ impl FloatingPanes {
             let layers: Vec<PaneGeom> = self
                 .z_indices
                 .iter()
+                .filter(|pane_id| self.pane_is_shown(pane_id))
                 .filter_map(|pane_id| self.panes.get(pane_id).map(|p| p.position_and_size()))
                 .collect();
             if layers.is_empty() {
@@ -191,7 +196,11 @@ impl FloatingPanes {
             return vec![];
         }
         if self.panes_are_visible() {
-            self.panes.keys().copied().collect()
+            self.panes
+                .keys()
+                .filter(|pane_id| self.pane_is_shown(pane_id))
+                .copied()
+                .collect()
         } else {
             self.panes
                 .iter()
@@ -203,6 +212,7 @@ impl FloatingPanes {
     pub fn add_pane(&mut self, pane_id: PaneId, pane: Box<dyn Pane>) {
         self.desired_pane_positions
             .insert(pane_id, pane.position_and_size());
+        self.solo_pane_id = None;
         if self.panes.insert(pane_id, pane).is_some() {
             log::error!("Floating pane {:?} was added twice, replacing it", pane_id);
         }
@@ -275,6 +285,9 @@ impl FloatingPanes {
         }
         if self.pane_being_moved_with_mouse.map(|(id, _, _)| id) == Some(pane_id) {
             self.pane_being_moved_with_mouse = None;
+        }
+        if self.solo_pane_id == Some(pane_id) {
+            self.solo_pane_id = None;
         }
         self.z_indices.retain(|p_id| *p_id != pane_id);
         self.desired_pane_positions.remove(&pane_id);
@@ -370,9 +383,28 @@ impl FloatingPanes {
     pub fn get_pane_z_index(&self, pane_id: PaneId) -> Option<usize> {
         self.z_indices.iter().position(|id| id == &pane_id)
     }
+    pub fn solo_pane_id(&self) -> Option<PaneId> {
+        self.solo_pane_id
+    }
+    pub fn show_pane_alone(&mut self, pane_id: PaneId) {
+        let hides_other_panes = self
+            .panes
+            .iter()
+            .any(|(id, p)| *id != pane_id && !p.position_and_size().is_pinned);
+        if self.panes.contains_key(&pane_id) && hides_other_panes {
+            self.solo_pane_id = Some(pane_id);
+        }
+    }
+    fn pane_is_shown(&self, pane_id: &PaneId) -> bool {
+        match self.solo_pane_id {
+            Some(solo_pane_id) => solo_pane_id == *pane_id || self.pane_id_is_pinned(pane_id),
+            None => true,
+        }
+    }
     pub fn toggle_show_panes(&mut self, should_show_floating_panes: bool) {
         self.window_title = None; // clear so that it will be re-rendered once we toggle back
         self.show_panes = should_show_floating_panes;
+        self.solo_pane_id = None;
         if should_show_floating_panes {
             let connected_clients = self.connected_clients.borrow().clone();
             self.active_panes
@@ -645,7 +677,15 @@ impl FloatingPanes {
                 .filter(|(id, _)| **id == fullscreen_pane_id)
                 .collect()
         } else if self.panes_are_visible() {
-            self.panes.iter_mut().collect()
+            let solo_pane_id = self.solo_pane_id;
+            self.panes
+                .iter_mut()
+                .filter(|(id, p)| {
+                    solo_pane_id
+                        .map(|solo| solo == **id || p.position_and_size().is_pinned)
+                        .unwrap_or(true)
+                })
+                .collect()
         } else if self.has_pinned_panes() {
             self.panes
                 .iter_mut()
@@ -1393,6 +1433,10 @@ impl FloatingPanes {
             log::error!("Cannot focus floating pane {:?}: pane not found", pane_id);
             return;
         }
+        if self.solo_pane_id.is_some() && self.solo_pane_id != Some(pane_id) {
+            // focus moved to a pane we are not showing: bring the whole layer back
+            self.solo_pane_id = None;
+        }
         let connected_clients: Vec<ClientId> =
             self.connected_clients.borrow().iter().copied().collect();
         for client_id in connected_clients {
@@ -1608,6 +1652,7 @@ impl FloatingPanes {
         } else {
             self.panes.iter().collect()
         };
+        panes.retain(|(id, _)| self.pane_is_shown(id));
         panes.sort_by(|(a_id, _a_pane), (b_id, _b_pane)| {
             // TODO: continue
             Ord::cmp(
