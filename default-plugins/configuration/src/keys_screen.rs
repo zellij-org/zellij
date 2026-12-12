@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use zellij_tile::prelude::*;
 
 use crate::settings::kdl_string;
-use crate::ui_components::{print_link, request_close};
+use crate::ui_components::{print_link, request_close, secondary_shortcut_hint};
 
 const LABEL_WIDTH: usize = 16;
 const PRESET_EXPLANATION: &str =
@@ -70,11 +70,6 @@ enum SetupAction {
     Finish,
     Back,
 }
-
-const SETUP_ACTIONS: [(&str, &str, SetupAction); 2] = [
-    ("<Ctrl a>", "Save and finish", SetupAction::Finish),
-    ("<Esc>", "Go back", SetupAction::Back),
-];
 
 fn preset_label(name: &str) -> String {
     let words: Vec<String> = name
@@ -751,7 +746,10 @@ impl KeysScreen {
             return true;
         }
         self.notice = None;
-        if self.is_setup_wizard && key.is_key_with_ctrl_modifier(BareKey::Char('a')) {
+        if self.is_setup_wizard
+            && key.has_secondary_leader(&self.selection)
+            && key.bare_key.eq_char_ignore_case('a')
+        {
             self.save();
             return true;
         }
@@ -1215,7 +1213,12 @@ impl KeysScreen {
             if footer_row >= offset && footer_row < offset + height {
                 let footer_y = y + footer_row - offset;
                 let mut column = x;
-                for (key, label, action) in SETUP_ACTIONS {
+                let finish_key = secondary_shortcut_hint(&self.selection, 'a');
+                let setup_actions = [
+                    (finish_key.as_str(), "Save and finish", SetupAction::Finish),
+                    ("<Esc>", "Go back", SetupAction::Back),
+                ];
+                for (key, label, action) in setup_actions {
                     let key_width = zellij_tile::graphemes::display_width(key);
                     let label_width = zellij_tile::graphemes::display_width(label);
                     if column + key_width + 1 + label_width > x + width {

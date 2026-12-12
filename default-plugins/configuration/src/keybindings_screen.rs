@@ -10,6 +10,7 @@ use crate::page::{
     actions_summary, changed_by, is_plain, is_shift_tab, note_overlay, render_frame, truncate,
     typed, Effect, Page, PageResponse,
 };
+use crate::ui_components::secondary_shortcut_label;
 
 const FORM_LABEL_WIDTH: usize = 9;
 const KEY_GETTING_READY: &str = "getting ready…";
@@ -17,8 +18,8 @@ const FORM_DIALOG_MIN_WIDTH: usize = 30;
 const FORM_DIALOG_WIDE_WIDTH: usize = 84;
 const FORM_DIALOG_TALL_HEIGHT: usize = 24;
 
-pub fn is_save_key(key: &KeyWithModifier) -> bool {
-    key.is_key_with_ctrl_modifier(BareKey::Char('a'))
+pub fn is_save_key(selection: &KeybindsSelectionSnapshot, key: &KeyWithModifier) -> bool {
+    key.has_secondary_leader(selection) && key.bare_key.eq_char_ignore_case('a')
 }
 
 pub fn same_mode_binding<'a>(
@@ -430,11 +431,14 @@ impl KeybindingsScreen {
             return;
         };
         let mode = form.mode;
-        if is_save_key(&key) {
+        if is_save_key(&self.selection, &key) {
+            let save_key = secondary_shortcut_label(&self.selection, 'a');
+            let title = format!("{} is the save key", save_key);
             self.open_dialog(
-                "Ctrl a is the save key",
+                &title,
                 format!(
-                    "Ctrl a saves the settings. Bound in {} mode it may no longer reach this screen. Bind it anyway?",
+                    "{} saves the settings. Bound in {} mode it may no longer reach this screen. Bind it anyway?",
+                    save_key,
                     mode_name(mode)
                 ),
                 vec!["Bind it", "Cancel"],
@@ -980,8 +984,19 @@ mod tests {
             vec!["Ctrl g is the unlock key of this preset".to_owned()]
         );
         assert!(leader_warnings(&entries, &selection(), InputMode::Pane, &key("Alt p")).is_empty());
-        assert!(is_save_key(&key("Ctrl a")));
-        assert!(!is_save_key(&key("Alt a")));
+        let sel = selection();
+        assert!(is_save_key(&sel, &key("Alt a")));
+        assert!(!is_save_key(&sel, &key("Ctrl a")));
+    }
+
+    #[test]
+    fn save_key_follows_configured_secondary_leader() {
+        let mut custom = selection();
+        custom
+            .active_values
+            .insert("secondary".to_owned(), "Super".to_owned());
+        assert!(is_save_key(&custom, &key("Super a")));
+        assert!(!is_save_key(&custom, &key("Alt a")));
     }
 
     #[test]

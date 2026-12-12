@@ -38,3 +38,30 @@ pub fn print_link(link: &str, x: usize, y: usize, color: Option<PaletteColor>, h
         link
     );
 }
+
+pub fn secondary_shortcut_label(selection: &KeybindsSelectionSnapshot, character: char) -> String {
+    KeyWithModifier::new_with_modifiers(BareKey::Char(character), selection.secondary_leader())
+        .to_string()
+}
+
+pub fn secondary_shortcut_hint(selection: &KeybindsSelectionSnapshot, character: char) -> String {
+    format!("<{}>", secondary_shortcut_label(selection, character))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secondary_shortcut_label_and_hint_format_the_active_leader() {
+        let mut selection = KeybindsSelectionSnapshot::default();
+        assert_eq!(secondary_shortcut_label(&selection, 'a'), "Alt a");
+        assert_eq!(secondary_shortcut_hint(&selection, 'r'), "<Alt r>");
+
+        selection
+            .active_values
+            .insert("secondary".to_owned(), "Ctrl Alt".to_owned());
+        assert_eq!(secondary_shortcut_label(&selection, 'w'), "Ctrl Alt w");
+        assert_eq!(secondary_shortcut_hint(&selection, 'w'), "<Ctrl Alt w>");
+    }
+}
