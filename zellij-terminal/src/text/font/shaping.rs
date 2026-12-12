@@ -250,6 +250,11 @@ impl FontStack {
         let scaled_size = self.size * (scale_milli as f32 / 1000.0);
         let charmap = face.charmap();
         let coords = &self.coords[font.0];
+        let user_features: &[FontFeature] = if self.is_primary(font) {
+            &self.features
+        } else {
+            &[]
+        };
         let mut shaper = self
             .shaping
             .builder(face)
@@ -258,7 +263,7 @@ impl FontStack {
             .size(scaled_size)
             .features(
                 std::iter::once((tag_from_bytes(b"calt"), 0)).chain(
-                    self.features
+                    user_features
                         .iter()
                         .map(|feature| (tag_from_bytes(&feature.tag), feature.value)),
                 ),
@@ -560,14 +565,53 @@ mod tests {
     }
 
     #[test]
-    fn shape_rtl_applies_user_font_features() {
+    fn shape_rtl_applies_user_font_features_only_to_primary_face() {
         const CALT_SPACER_FONT: &[u8] =
             include_bytes!("../../../fixtures/fonts/ArabicCaltTest.ttf");
+        const MONO_ARABIC_FONT: &[u8] =
+            include_bytes!("../../../fixtures/fonts/DejaVuSansMono-ArabicTest.ttf");
 
-        // Explicit '+calt' overrides the RTL calt=0 default and triggers the font's spacer lookup,
-        // proving both that the fixture exercises calt spacers and that user features apply.
-        let mut with_calt = FontStack::with_test_fallback(
+        let primary_test_stack = |options: &FontOptions, bytes: &'static [u8], name: &str| {
+            let mut stack = FontStack::with_test_fallback(options, bytes, name).unwrap();
+            let font = stack.fallbacks.remove(0);
+            stack.primary = [font; 4];
+            (stack, font)
+        };
+
+        // Even as the primary face, calt defaults to off so LIG spacers are not inserted.
+        let (mut primary_default, primary_calt_font) = primary_test_stack(
+            &FontOptions::default(),
+            CALT_SPACER_FONT,
+            "Arabic calt spacer test subset",
+        );
+        assert_eq!(
+            primary_default.shape_rtl(primary_calt_font, "ب").len(),
+            1,
+            "primary RTL face must still disable calt by default"
+        );
+
+        // Explicit '+calt' applies when the face is primary, triggering the font's spacer lookup.
+        let (mut primary_with_calt, primary_calt_font) = primary_test_stack(
             &FontOptions {
+                features: vec![FontFeature::parse("+calt").unwrap()],
+                ..FontOptions::default()
+            },
+            CALT_SPACER_FONT,
+            "Arabic calt spacer test subset",
+        );
+        let beh_with_calt = primary_with_calt.shape_rtl(primary_calt_font, "ب");
+        assert_eq!(
+            beh_with_calt.len(),
+            2,
+            "fixture must insert a LIG spacer glyph when +calt applies to the primary face: {:?}",
+            beh_with_calt
+        );
+
+        // Primary-oriented features (e.g. ligatures=false + '+calt' for coding arrows) must not
+        // leak into a fallback Arabic face; calt=0 remains enforced for fallback faces.
+        let mut fallback_with_calt = FontStack::with_test_fallback(
+            &FontOptions {
+                ligatures: false,
                 features: vec![FontFeature::parse("+calt").unwrap()],
                 ..FontOptions::default()
             },
@@ -575,45 +619,71 @@ mod tests {
             "Arabic calt spacer test subset",
         )
         .unwrap();
-        let calt_font = with_calt.lookup(FaceStyle::Regular, 'ب').unwrap().font;
-        let beh_with_calt = with_calt.shape_rtl(calt_font, "ب");
+        let fallback_calt_font = fallback_with_calt
+            .lookup(FaceStyle::Regular, 'ب')
+            .unwrap()
+            .font;
+        let beh_fallback = fallback_with_calt.shape_rtl(fallback_calt_font, "ب");
         assert_eq!(
-            beh_with_calt.len(),
-            2,
-            "fixture must insert a LIG spacer glyph when +calt is enabled: {:?}",
-            beh_with_calt
+            beh_fallback.len(),
+            1,
+            "'+calt' for the primary font must not leak into a fallback Arabic face: {:?}",
+            beh_fallback
         );
 
-        // User '-liga' disables optional liga ('لأ') while keeping required rlig ('لا').
-        let mut default_mono = FontStack::with_arabic_test_face(&FontOptions::default()).unwrap();
-        let mono_font = default_mono.lookup(FaceStyle::Regular, 'ل').unwrap().font;
+        // User '-liga' applies to a primary face (disabling 'لأ' while keeping required 'لا')
+        // and does not leak into a fallback face.
+        let (mut primary_mono_default, mono_font) = primary_test_stack(
+            &FontOptions::default(),
+            MONO_ARABIC_FONT,
+            "DejaVu Sans Mono Arabic test subset",
+        );
         assert_eq!(
-            default_mono
+            primary_mono_default
                 .shape_rtl(mono_font, &rtl_run(&["ل", "أ"]))
                 .len(),
             1,
             "default mono font should ligate 'لأ' via liga"
         );
 
-        let mut no_liga_mono = FontStack::with_arabic_test_face(&FontOptions {
-            features: vec![FontFeature::parse("-liga").unwrap()],
-            ..FontOptions::default()
-        })
-        .unwrap();
-        let no_liga_font = no_liga_mono.lookup(FaceStyle::Regular, 'ل').unwrap().font;
+        let (mut primary_no_liga, no_liga_font) = primary_test_stack(
+            &FontOptions {
+                features: vec![FontFeature::parse("-liga").unwrap()],
+                ..FontOptions::default()
+            },
+            MONO_ARABIC_FONT,
+            "DejaVu Sans Mono Arabic test subset",
+        );
         assert_eq!(
-            no_liga_mono
+            primary_no_liga
                 .shape_rtl(no_liga_font, &rtl_run(&["ل", "أ"]))
                 .len(),
             2,
-            "user '-liga' must apply to RTL shaping"
+            "user '-liga' must apply when shaping the primary face"
         );
         assert_eq!(
-            no_liga_mono
+            primary_no_liga
                 .shape_rtl(no_liga_font, &rtl_run(&["ل", "ا"]))
                 .len(),
             1,
             "required rlig ('لا') must stay enabled when '-liga' is set"
+        );
+
+        let mut fallback_no_liga = FontStack::with_arabic_test_face(&FontOptions {
+            features: vec![FontFeature::parse("-liga").unwrap()],
+            ..FontOptions::default()
+        })
+        .unwrap();
+        let fallback_mono = fallback_no_liga
+            .lookup(FaceStyle::Regular, 'ل')
+            .unwrap()
+            .font;
+        assert_eq!(
+            fallback_no_liga
+                .shape_rtl(fallback_mono, &rtl_run(&["ل", "أ"]))
+                .len(),
+            1,
+            "user '-liga' for the primary face must not leak into a fallback Arabic face"
         );
     }
 }
