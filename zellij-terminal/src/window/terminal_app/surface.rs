@@ -77,7 +77,10 @@ impl App {
             .with_title(self.title.clone())
             .with_window_icon(window_icon())
             .with_transparent(true)
-            .with_blur(self.options.blur)
+            // On Wayland, blur is handled directly via `WindowBlur` so a future
+            // `winit` Wayland blur implementation cannot collide on the same
+            // `wl_surface` (`background_effect_exists`).
+            .with_blur(self.options.blur && !is_wayland(event_loop))
             .with_inner_size(self.requested_size());
         let base = created_hidden(base);
         let undecorated = self.appearance.look == WindowLook::Terminal && !self.options.decorations;
@@ -109,7 +112,8 @@ impl App {
         self.warn_if_opaque();
         let window = window.ok_or_else(|| anyhow!("the windowing system produced no window"))?;
         self.appearance.undecorated = undecorated;
-        blur::set(&window, self.options.blur);
+        let mut window_blur = blur::WindowBlur::new();
+        window_blur.set(&window, self.options.blur);
         set_see_through(&window, self.see_through());
         window.set_ime_purpose(ImePurpose::Terminal);
         window.set_ime_allowed(true);
@@ -151,6 +155,7 @@ impl App {
                     .as_ref()
                     .map(|session| session.detacher.clone()),
             ),
+            blur: window_blur,
             window,
             surface,
             context,
