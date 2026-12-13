@@ -3553,12 +3553,22 @@ pub fn post_message_to_plugin(plugin_message: PluginMessage) {
     unsafe { host_run_plugin_command() };
 }
 
-pub fn run_action(action: Action, context: BTreeMap<String, String>) {
+/// Run `action` as the user would, as the client of the current call. Zellij reports it done
+/// with an `ActionComplete` event carrying `context`.
+///
+/// Returns an error, and sends nothing, for an action a plugin can't run: one with no plugin
+/// form (`ListClients`, `DumpLayout`, `SetPaneColor`, …), or the CLI-only forms that name a pane
+/// or a tab (`--pane-id`, `--tab-id`). No `ActionComplete` comes for it.
+pub fn run_action(action: Action, context: BTreeMap<String, String>) -> Result<(), String> {
     // TODO: also accept reference
+    let name = action.to_string();
     let plugin_command = PluginCommand::RunAction(action, context);
-    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
+    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command
+        .try_into()
+        .map_err(|reason| format!("zellij can't run {name} from a plugin: {reason}"))?;
     object_to_stdout(&protobuf_plugin_command.encode_to_vec());
     unsafe { host_run_plugin_command() };
+    Ok(())
 }
 
 /// Show all floating panes in the specified tab, or the active tab if `tab_id` is `None`.
@@ -3691,8 +3701,35 @@ unsafe fn host_run_plugin_command() {}
 
 #[cfg(test)]
 mod tests {
-    use super::read_json_byte_array_line;
+    use super::{read_json_byte_array_line, run_action};
+    use std::collections::BTreeMap;
     use std::io::{BufRead, BufReader, Cursor};
+    use zellij_utils::data::{Direction, PaneId};
+    use zellij_utils::input::actions::Action;
+
+    #[test]
+    fn an_action_a_plugin_cant_run_is_an_error_naming_it() {
+        assert_eq!(
+            run_action(Action::ListClients, BTreeMap::new()),
+            Err("zellij can't run ListClients from a plugin: Unsupported action".to_owned())
+        );
+        let by_pane_id = Action::ScrollUpByPaneId {
+            pane_id: PaneId::Terminal(1),
+        };
+        let error = run_action(by_pane_id, BTreeMap::new()).unwrap_err();
+        assert!(
+            error.starts_with("zellij can't run ScrollUpByPaneId from a plugin: "),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn an_action_a_plugin_can_run_is_sent() {
+        let action = Action::MoveFocus {
+            direction: Direction::Left,
+        };
+        assert_eq!(run_action(action, BTreeMap::new()), Ok(()));
+    }
 
     fn read_all(input: &str, capacity: usize) -> Vec<Result<Vec<u8>, String>> {
         let mut reader = BufReader::with_capacity(capacity, Cursor::new(input.as_bytes().to_vec()));

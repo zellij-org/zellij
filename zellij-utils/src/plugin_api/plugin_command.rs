@@ -4807,8 +4807,8 @@ impl TryFrom<PluginCommand> for ProtobufPluginCommand {
                 )),
             }),
             PluginCommand::RunAction(action, context) => {
-                let protobuf_action = ProtobufAction::try_from(action)
-                    .map_err(|_| "Failed to convert action to protobuf")?;
+                // The reason it can't: an action with no protobuf form, or a CLI-only one.
+                let protobuf_action = ProtobufAction::try_from(action)?;
 
                 let context_items: Vec<ContextItem> = context
                     .into_iter()
