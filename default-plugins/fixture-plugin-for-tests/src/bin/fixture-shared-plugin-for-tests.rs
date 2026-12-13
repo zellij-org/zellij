@@ -24,6 +24,8 @@ struct State {
     focused: Option<String>,
     /// What `new_tabs_with_layout` answered, to `bad_layout`.
     new_tabs: Option<String>,
+    /// What `run_action` returned for an action plugins can't run, to `unsendable_action`.
+    action: Option<String>,
 }
 
 #[cfg(target_family = "wasm")]
@@ -45,7 +47,7 @@ fn render_line(
         .and_then(|slot| slot.configuration.get("label").cloned())
         .unwrap_or_default();
     format!(
-        "instance:{} loads:{} slot:{} label:{} client:{} rows:{} cols:{} slots:{:?} removed:{:?} clients:{:?} disconnected:{:?} keys:{:?} self_commands:{:?} permissions:{} pipes:{:?} timers:{:?} dump:{} focused:{} new_tabs:{}",
+        "instance:{} loads:{} slot:{} label:{} client:{} rows:{} cols:{} slots:{:?} removed:{:?} clients:{:?} disconnected:{:?} keys:{:?} self_commands:{:?} permissions:{} pipes:{:?} timers:{:?} dump:{} focused:{} new_tabs:{} action:{}",
         state.instance_id,
         state.load_count,
         slot_id,
@@ -65,6 +67,7 @@ fn render_line(
         state.dump.as_deref().unwrap_or("none"),
         state.focused.as_deref().unwrap_or("none"),
         state.new_tabs.as_deref().unwrap_or("none"),
+        state.action.as_deref().unwrap_or("none"),
     )
 }
 
@@ -181,6 +184,11 @@ impl ZellijSharedPlugin for State {
             "focused_pane" => {
                 let answer = format!("{:?}", get_focused_pane_info());
                 self.focused = Some(answer.replace(' ', "_"));
+                RenderResponse::All
+            },
+            "unsendable_action" => {
+                let result = run_action(actions::Action::ListClients, BTreeMap::new());
+                self.action = Some(format!("{result:?}").replace(' ', "_"));
                 RenderResponse::All
             },
             "bad_layout" => {

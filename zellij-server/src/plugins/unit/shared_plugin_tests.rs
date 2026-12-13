@@ -995,3 +995,26 @@ pub fn a_layout_that_doesnt_parse_answers_no_tabs() {
         "the plugin gets no tabs, and doesn't panic"
     );
 }
+
+#[test]
+#[ignore]
+pub fn an_action_a_plugin_cant_run_is_an_error() {
+    let (sender, mut screen, teardown, _temp_folder) = start();
+    let client_id = 1;
+    let _ = sender.send(PluginInstruction::AddClient(client_id));
+    load(&sender, shared_fixture(&[("label", "a")]), 0, client_id);
+    screen.wait_until("slot rendered", |renders| {
+        slots_of_client(renders, client_id).len() == 1
+    });
+    let slot_id = slots_of_client(&screen.renders, client_id)[0];
+    pipe_to_slot(&sender, "unsendable_action", slot_id, client_id);
+    screen.wait_until("the result recorded", |renders| {
+        field(&renders[&(slot_id, client_id)], "action") != "none"
+    });
+    teardown();
+    assert_eq!(
+        field(&screen.renders[&(slot_id, client_id)], "action"),
+        "Err(\"zellij_can't_run_ListClients_from_a_plugin:_Unsupported_action\")",
+        "the plugin gets an error, and doesn't panic"
+    );
+}
