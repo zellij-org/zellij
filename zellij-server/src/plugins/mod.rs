@@ -1,5 +1,6 @@
 mod api_trace;
 mod error_log;
+mod failure_answers;
 mod linear_memory;
 mod pinned_executor;
 mod pipes;

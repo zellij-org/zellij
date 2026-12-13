@@ -84,7 +84,7 @@ use zellij_utils::{
         plugin_command::{
             dump_layout_response, dump_session_layout_response, hide_floating_panes_response,
             parse_layout_response, save_session_response, show_floating_panes_response,
-            ProtobufBreakPanesToNewTabResponse, ProtobufBreakPanesToTabWithIdResponse,
+            CommandName, ProtobufBreakPanesToNewTabResponse, ProtobufBreakPanesToTabWithIdResponse,
             ProtobufBreakPanesToTabWithIndexResponse, ProtobufCopyKeybindPresetResponse,
             ProtobufDeleteAllDeadSessionsResponse, ProtobufDeleteDeadSessionResponse,
             ProtobufDeleteLayoutResponse, ProtobufDumpLayoutResponse,
@@ -822,9 +822,16 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
     // The errors the command's handler logs instead of returning, with
     // non_fatal() or log_plugin_error!, are the plugin's errors too.
     let swallowed = zellij_utils::errors::collect_swallowed_errors();
+    // The command by name, as soon as it's known, even if zellij can't read the rest: a
+    // command that answers its plugin answers even then. And whether it answered.
+    let mut answering: Option<CommandType> = None;
+    let writes_before = stdin_writes();
     let result = wasi_read_bytes(env)
         .and_then(|bytes| {
             let command: ProtobufPluginCommand = ProtobufPluginCommand::decode(bytes.as_slice())?;
+            answering = CommandName::try_from(command.name)
+                .ok()
+                .and_then(super::failure_answers::command_named);
             let command: PluginCommand = command
                 .try_into()
                 .map_err(|e| anyhow!("failed to convert serialized command: {}", e))?;
@@ -1701,6 +1708,32 @@ fn host_run_plugin_command(mut caller: Caller<'_, PluginEnv>) {
             };
             Ok(())
         });
+    let answered = stdin_writes() != writes_before;
+    if let Some(command) = answering {
+        if !answered && (denied || result.is_err()) {
+            // It didn't run, or failed before answering: it answers its failure, which the
+            // plugin reads as an error or as nothing, instead of an answer that never comes.
+            let reason = match &result {
+                Err(error) => error.to_string(),
+                Ok(()) => format!(
+                    "the plugin doesn't have the permission this command needs ({})",
+                    denied_permission
+                        .map(|permission| permission.to_string())
+                        .unwrap_or_else(|| "unknown".to_owned())
+                ),
+            };
+            if let Some(answer) = super::failure_answers::failure_answer(command, &reason) {
+                wasi_write_object(env, &answer)
+                    .with_context(|| format!("failed to answer {command:?}'s failure"))
+                    .non_fatal();
+            }
+        }
+        debug_assert!(
+            !answered || super::failure_answers::failure_answer(command, "").is_some(),
+            "{command:?} answers its plugin, but has no failure answer: add it to \
+             zellij-server/src/plugins/failure_answers.rs"
+        );
+    }
     use super::error_log::Message;
     use zellij_utils::diagnostics::PluginErrorKind;
     // Before this function's own non_fatal() below, which isn't the
@@ -6960,7 +6993,18 @@ pub fn wasi_read_string(plugin_env: &PluginEnv) -> Result<String> {
     Ok(buf.replace("\n", "\n\r"))
 }
 
+thread_local! {
+    /// Writes to plugins' stdin on this thread: a command answered if the count moved while
+    /// it ran (`host_run_plugin_command`).
+    static STDIN_WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+fn stdin_writes() -> u64 {
+    STDIN_WRITES.with(|writes| writes.get())
+}
+
 pub fn wasi_write_string(plugin_env: &PluginEnv, buf: &str) -> Result<()> {
+    STDIN_WRITES.with(|writes| writes.set(writes.get() + 1));
     let mut stdin = plugin_env.stdin_pipe.lock().unwrap();
     writeln!(stdin, "{}\r", buf)
         .map_err(anyError::new)
