@@ -105,12 +105,14 @@ pub fn apply_double_click_outcome(
             if tab_position != active_tab_idx {
                 switch_tab_to(tab_position as u32);
             }
-            run_action(
+            if let Err(error) = run_action(
                 Action::StartRenameTabByTabId {
                     id: tab.tab_id as u64,
                 },
                 BTreeMap::new(),
-            );
+            ) {
+                eprintln!("{error}");
+            }
         },
         DoubleClickOutcome::NewTab => {
             open_new_tab();
@@ -120,7 +122,7 @@ pub fn apply_double_click_outcome(
 }
 
 pub fn open_new_tab() {
-    run_action(
+    if let Err(error) = run_action(
         Action::NewTab {
             tiled_layout: None,
             floating_layouts: vec![],
@@ -133,7 +135,9 @@ pub fn open_new_tab() {
             first_pane_unblock_condition: None,
         },
         BTreeMap::new(),
-    );
+    ) {
+        eprintln!("{error}");
+    }
 }
 
 fn is_blank(text: &str) -> bool {
