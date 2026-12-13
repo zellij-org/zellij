@@ -1041,6 +1041,11 @@ pub(crate) fn plugin_thread_main(
                 plugin_id,
                 response_channel,
             } => {
+                // The plugin that asks is left out of the dump. A shared plugin's panes are its
+                // slots, with ids of their own: they are left out too.
+                for slot_id in wasm_bridge.slots_of_shared_instance(plugin_id) {
+                    session_layout_metadata.remove_plugin_from_layout(slot_id);
+                }
                 populate_session_layout_metadata(
                     &mut session_layout_metadata,
                     &wasm_bridge,
@@ -1809,6 +1814,12 @@ fn pipe_to_specific_plugins(
     ) {
         Ok(run_plugin_or_alias) => {
             let initial_cwd = run_plugin_or_alias.get_initial_cwd();
+            // A keybind's client is the one that pressed the key; a CLI pipe's is the CLI's
+            // own, which a plugin can't act for.
+            let pressing_client = match pipe_source {
+                PipeSource::Keybind => cli_client_id,
+                _ => None,
+            };
             let all_plugin_ids = wasm_bridge.get_or_load_plugins(
                 run_plugin_or_alias,
                 size,
@@ -1819,6 +1830,7 @@ fn pipe_to_specific_plugins(
                 pane_title.clone(),
                 pane_id_to_replace.clone(),
                 cli_client_id,
+                pressing_client,
                 floating_pane_coordinates,
                 should_focus.unwrap_or(false),
             );

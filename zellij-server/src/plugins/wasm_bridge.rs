@@ -234,8 +234,9 @@ fn shared_event_context(
         | Event::PluginConfigurationChanged(..) => slot_id,
         _ => None,
     };
+    // A timer comes as the client of the call that set it, if any (`set_timeout`).
     let client_id = match event {
-        Event::PaneUpdate(..) | Event::CwdChanged(..) | Event::Timer(..) => None,
+        Event::PaneUpdate(..) | Event::CwdChanged(..) => None,
         _ => client_id,
     };
     EventContext { slot_id, client_id }
@@ -2353,6 +2354,9 @@ impl WasmBridge {
 
     // gets all running plugins details matching this run_plugin, if none are running, loads one and
     // returns its details
+    //
+    // `pressing_client` is the client that pressed a keybind sending to the plugins: a shared
+    // plugin gets the message as that client, so that it acts for it.
     pub fn get_or_load_plugins(
         &mut self,
         run_plugin_or_alias: RunPluginOrAlias,
@@ -2364,6 +2368,7 @@ impl WasmBridge {
         pane_title: Option<String>,
         pane_id_to_replace: Option<PaneId>,
         cli_client_id: Option<ClientId>,
+        pressing_client: Option<ClientId>,
         floating_pane_coordinates: Option<FloatingPaneCoordinates>,
         should_focus: bool,
     ) -> Vec<(PluginId, Option<ClientId>)> {
@@ -2371,7 +2376,9 @@ impl WasmBridge {
             .get_run_plugin()
             .map(|run_plugin| canonical_run_plugin(&run_plugin));
         if let Some(run_plugin) = run_plugin.as_ref() {
-            if let Some(targets) = self.existing_shared_targets(run_plugin, skip_cache) {
+            if let Some(targets) =
+                self.existing_shared_targets(run_plugin, skip_cache, pressing_client)
+            {
                 return targets;
             }
         }
@@ -2416,7 +2423,7 @@ impl WasmBridge {
                                 None,
                             )));
                             if is_shared {
-                                vec![(plugin_id, None)]
+                                vec![(plugin_id, pressing_client)]
                             } else {
                                 vec![(plugin_id, Some(client_id))]
                             }
@@ -2792,6 +2799,14 @@ impl WasmBridge {
     pub fn shared_instance_ids(&self) -> Vec<PluginId> {
         self.shared_instances.keys().copied().collect()
     }
+    /// The slots of the shared plugin `instance_id`, the ids of its panes; none if it isn't a
+    /// shared plugin.
+    pub fn slots_of_shared_instance(&self, instance_id: PluginId) -> Vec<PluginId> {
+        self.shared_instances
+            .get(&instance_id)
+            .map(|info| info.slots.iter().copied().collect())
+            .unwrap_or_default()
+    }
     fn shared_instance_of(&self, plugin_id: PluginId) -> Option<PluginId> {
         if let Some(instance_id) = self.shared_slot_owner.get(&plugin_id) {
             Some(*instance_id)
@@ -3100,6 +3115,7 @@ impl WasmBridge {
         &mut self,
         run_plugin: &RunPlugin,
         skip_cache: bool,
+        client_id: Option<ClientId>,
     ) -> Option<Vec<(PluginId, Option<ClientId>)>> {
         let plugin_config = PluginConfig::from_run_plugin(run_plugin)?;
         if !self.module_is_shared(&plugin_config, skip_cache) {
@@ -3125,8 +3141,8 @@ impl WasmBridge {
         };
         match matching_slots.as_slice() {
             [] => None,
-            [slot_id] => Some(vec![(*slot_id, None)]),
-            _ => Some(vec![(instance_id, None)]),
+            [slot_id] => Some(vec![(*slot_id, client_id)]),
+            _ => Some(vec![(instance_id, client_id)]),
         }
     }
     fn notify_shared_background_subscriptions(&self, instance_id: PluginId) {

@@ -2,18 +2,20 @@ use super::plugin_tests::create_plugin_thread;
 use crate::panes::PaneId;
 use crate::plugins::{PluginId, PluginInstruction};
 use crate::screen::ScreenInstruction;
+use crate::session_layout_metadata::{PaneLayoutMetadata, SessionLayoutMetadata};
 use crate::ClientId;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tempfile::tempdir;
 use zellij_utils::channels::{Receiver, SenderWithContext};
-use zellij_utils::data::{BareKey, Event, KeyWithModifier, PermissionStatus};
+use zellij_utils::data::{BareKey, Event, KeyWithModifier, OutsideClick, PermissionStatus};
 use zellij_utils::errors::ErrorContext;
+use zellij_utils::input::command::RunCommand;
 use zellij_utils::input::layout::{
-    PluginUserConfiguration, RunPlugin, RunPluginLocation, RunPluginOrAlias,
+    PluginUserConfiguration, Run, RunPlugin, RunPluginLocation, RunPluginOrAlias,
 };
-use zellij_utils::pane_size::Size;
+use zellij_utils::pane_size::{Dimension, PaneGeom, Size};
 
 type Renders = HashMap<(PluginId, ClientId), String>;
 
@@ -80,6 +82,8 @@ struct ScreenLog {
     render_log: Vec<(PluginId, ClientId, String)>,
     collapsed: HashSet<PaneId>,
     granted: Vec<PluginId>,
+    /// The plugin panes the session has, for a plugin's layout dump.
+    dump_slots: Vec<PluginId>,
 }
 
 impl ScreenLog {
@@ -96,6 +100,7 @@ impl ScreenLog {
             render_log: vec![],
             collapsed: HashSet::new(),
             granted: vec![],
+            dump_slots: vec![],
         }
     }
     fn receive_one(&mut self, timeout: Duration) {
@@ -129,6 +134,54 @@ impl ScreenLog {
             },
             ScreenInstruction::SetPaneCollapsed(pane_id, true) => {
                 self.collapsed.insert(pane_id);
+            },
+            // As the screen does, through the pty thread: the session's panes, here a command
+            // pane and `dump_slots` stacked one under the other, for the plugin thread to dump.
+            ScreenInstruction::DumpLayoutToPlugin {
+                plugin_id,
+                response_channel,
+                ..
+            } => {
+                let mut row = 0;
+                let mut pane = |id: PaneId, run: Run| {
+                    let geom = PaneGeom {
+                        y: row,
+                        rows: Dimension::fixed(10),
+                        cols: Dimension::fixed(80),
+                        ..Default::default()
+                    };
+                    row += 10;
+                    PaneLayoutMetadata::new(
+                        id,
+                        geom,
+                        false,
+                        Some(run),
+                        None,
+                        false,
+                        None,
+                        vec![],
+                        None,
+                        None,
+                        Default::default(),
+                    )
+                };
+                let mut panes = vec![pane(
+                    PaneId::Terminal(1),
+                    Run::Command(RunCommand::new(PathBuf::from("htop"))),
+                )];
+                for slot_id in &self.dump_slots {
+                    let plugin = Run::Plugin(shared_fixture(&[("label", "a")]));
+                    panes.push(pane(PaneId::Plugin(*slot_id), plugin));
+                }
+                let mut session_layout_metadata = SessionLayoutMetadata::default();
+                session_layout_metadata.add_tab("tab".to_owned(), true, false, panes, vec![]);
+                let _ = self
+                    .plugin_thread_sender
+                    .send(PluginInstruction::DumpLayoutToPlugin {
+                        session_layout_metadata,
+                        plugin_id,
+                        response_channel,
+                    });
             },
             _ => {},
         }
@@ -717,4 +770,176 @@ pub fn a_shared_plugin_reloaded_by_url_loses_its_settings_entry() {
         observed_settings_entries(renders).as_deref() == Some("PluginSettingsEntries([])")
     });
     teardown();
+}
+
+fn fixture_url() -> String {
+    RunPluginLocation::File(fixture_path("fixture-shared-plugin-for-tests")).display()
+}
+
+fn labelled(label: &str) -> Option<BTreeMap<String, String>> {
+    Some(BTreeMap::from([("label".to_owned(), label.to_owned())]))
+}
+
+/// The fixture as zellij reads it from its URL (from a config file, a keybind), for tests that
+/// then send to it by URL: the URL's path is normalized (`zellij-server/../target` becomes
+/// `target`), so a message naming the fixture by URL only finds a fixture loaded the same way.
+fn shared_fixture_from_url(label: &str) -> RunPluginOrAlias {
+    RunPluginOrAlias::from_url(&fixture_url(), &labelled(label), None, None).unwrap()
+}
+
+/// A keybind's `MessagePlugin` to the fixture by its URL, pressed by `client_id`.
+fn keybind_message(sender: &SenderWithContext<PluginInstruction>, name: &str, client_id: ClientId) {
+    let _ = sender.send(PluginInstruction::KeybindPipe {
+        name: name.to_owned(),
+        payload: None,
+        plugin: Some(fixture_url()),
+        args: None,
+        configuration: labelled("a"),
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        plugin_and_client_id: None,
+        notification_end: None,
+    });
+}
+
+/// `zellij pipe --plugin` to the fixture, from the CLI's own client `cli_client_id`.
+fn cli_message(sender: &SenderWithContext<PluginInstruction>, name: &str, cli_client_id: ClientId) {
+    let _ = sender.send(PluginInstruction::CliPipe {
+        pipe_id: format!("{}_pipe", name),
+        name: name.to_owned(),
+        payload: None,
+        plugin: Some(fixture_url()),
+        args: None,
+        configuration: labelled("a"),
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: OutsideClick::Block,
+    });
+}
+
+/// The fixture's `name` field once it has `count` entries, in any render.
+fn recorded(renders: &Renders, name: &str, count: usize) -> Option<String> {
+    renders
+        .values()
+        .map(|rendered| field(rendered, name))
+        .find(|list| *list != "[]" && list.matches(',').count() + 1 == count)
+        .map(str::to_owned)
+}
+
+#[test]
+#[ignore]
+pub fn shared_plugin_gets_a_keybind_message_as_the_client_that_pressed_the_key() {
+    let (sender, mut screen, teardown, _temp_folder) = start();
+    let _ = sender.send(PluginInstruction::AddClient(1));
+    let _ = sender.send(PluginInstruction::AddClient(2));
+    load(&sender, shared_fixture_from_url("a"), 0, 1);
+    screen.wait_until("slot rendered", |renders| {
+        slots_of_client(renders, 1).len() == 1
+    });
+    keybind_message(&sender, "record_client", 2);
+    screen.wait_until("the keybind's message recorded", |renders| {
+        recorded(renders, "pipes", 1).is_some()
+    });
+    cli_message(&sender, "record_client", 3);
+    screen.wait_until("the CLI's message recorded", |renders| {
+        recorded(renders, "pipes", 2).is_some()
+    });
+    teardown();
+    assert_eq!(
+        recorded(&screen.renders, "pipes", 2).as_deref(),
+        Some("[Some(2), None]"),
+        "the keybind's message comes as the client that pressed the key, the CLI's as none"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn shared_plugin_gets_a_timer_as_the_client_that_set_it() {
+    let (sender, mut screen, teardown, _temp_folder) = start();
+    let _ = sender.send(PluginInstruction::AddClient(1));
+    let _ = sender.send(PluginInstruction::AddClient(2));
+    load(&sender, shared_fixture_from_url("a"), 0, 1);
+    screen.wait_until("slot rendered", |renders| {
+        slots_of_client(renders, 1).len() == 1
+    });
+    keybind_message(&sender, "set_timer", 2);
+    screen.wait_until("the first timer fired", |renders| {
+        recorded(renders, "timers", 1).is_some()
+    });
+    cli_message(&sender, "set_timer", 3);
+    screen.wait_until("the second timer fired", |renders| {
+        recorded(renders, "timers", 2).is_some()
+    });
+    teardown();
+    assert_eq!(
+        recorded(&screen.renders, "timers", 2).as_deref(),
+        Some("[Some(2), None]"),
+        "a timer set while acting for client 2 comes as client 2, one set as no client as none, \
+         not as the client the plugin falls back to (1)"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn shared_plugin_is_left_out_of_its_own_layout_dump() {
+    let (sender, mut screen, teardown, _temp_folder) = start();
+    let client_id = 1;
+    let _ = sender.send(PluginInstruction::AddClient(client_id));
+    load(
+        &sender,
+        shared_fixture(&[("label", "a"), ("read_state", "true")]),
+        0,
+        client_id,
+    );
+    load(
+        &sender,
+        shared_fixture(&[("label", "b"), ("read_state", "true")]),
+        1,
+        client_id,
+    );
+    screen.wait_until("two slots rendered, the permission granted", |renders| {
+        let slots = slots_of_client(renders, client_id);
+        slots.len() == 2
+            && slots
+                .iter()
+                .all(|slot_id| field(&renders[&(*slot_id, client_id)], "permissions") == "Granted")
+    });
+    let slots = slots_of_client(&screen.renders, client_id);
+    screen.dump_slots = slots.clone();
+    let _ = sender.send(PluginInstruction::KeybindPipe {
+        name: "dump_layout".to_owned(),
+        payload: None,
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        plugin_and_client_id: Some((slots[0], client_id)),
+        notification_end: None,
+    });
+    screen.wait_until("the dump recorded", |renders| {
+        field(&renders[&(slots[0], client_id)], "dump") != "none"
+    });
+    teardown();
+    assert_eq!(
+        field(&screen.renders[&(slots[0], client_id)], "dump"),
+        "0/1",
+        "none of the plugin's own panes is in its dump, the command pane is"
+    );
 }
