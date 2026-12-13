@@ -780,6 +780,13 @@ fn labelled(label: &str) -> Option<BTreeMap<String, String>> {
     Some(BTreeMap::from([("label".to_owned(), label.to_owned())]))
 }
 
+/// The fixture as zellij reads it from its URL (from a config file, a keybind), for tests that
+/// then send to it by URL: the URL's path is normalized (`zellij-server/../target` becomes
+/// `target`), so a message naming the fixture by URL only finds a fixture loaded the same way.
+fn shared_fixture_from_url(label: &str) -> RunPluginOrAlias {
+    RunPluginOrAlias::from_url(&fixture_url(), &labelled(label), None, None).unwrap()
+}
+
 /// A keybind's `MessagePlugin` to the fixture by its URL, pressed by `client_id`.
 fn keybind_message(sender: &SenderWithContext<PluginInstruction>, name: &str, client_id: ClientId) {
     let _ = sender.send(PluginInstruction::KeybindPipe {
@@ -837,7 +844,7 @@ pub fn shared_plugin_gets_a_keybind_message_as_the_client_that_pressed_the_key()
     let (sender, mut screen, teardown, _temp_folder) = start();
     let _ = sender.send(PluginInstruction::AddClient(1));
     let _ = sender.send(PluginInstruction::AddClient(2));
-    load(&sender, shared_fixture(&[("label", "a")]), 0, 1);
+    load(&sender, shared_fixture_from_url("a"), 0, 1);
     screen.wait_until("slot rendered", |renders| {
         slots_of_client(renders, 1).len() == 1
     });
@@ -863,7 +870,7 @@ pub fn shared_plugin_gets_a_timer_as_the_client_that_set_it() {
     let (sender, mut screen, teardown, _temp_folder) = start();
     let _ = sender.send(PluginInstruction::AddClient(1));
     let _ = sender.send(PluginInstruction::AddClient(2));
-    load(&sender, shared_fixture(&[("label", "a")]), 0, 1);
+    load(&sender, shared_fixture_from_url("a"), 0, 1);
     screen.wait_until("slot rendered", |renders| {
         slots_of_client(renders, 1).len() == 1
     });
