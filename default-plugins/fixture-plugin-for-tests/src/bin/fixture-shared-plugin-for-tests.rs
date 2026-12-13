@@ -20,6 +20,10 @@ struct State {
     timer_clients: Vec<Option<ClientId>>,
     /// The last dump's plugin and command panes, as `plugins/commands`.
     dump: Option<String>,
+    /// What `get_focused_pane_info` answered, to `focused_pane`.
+    focused: Option<String>,
+    /// What `new_tabs_with_layout` answered, to `bad_layout`.
+    new_tabs: Option<String>,
 }
 
 #[cfg(target_family = "wasm")]
@@ -41,7 +45,7 @@ fn render_line(
         .and_then(|slot| slot.configuration.get("label").cloned())
         .unwrap_or_default();
     format!(
-        "instance:{} loads:{} slot:{} label:{} client:{} rows:{} cols:{} slots:{:?} removed:{:?} clients:{:?} disconnected:{:?} keys:{:?} self_commands:{:?} permissions:{} pipes:{:?} timers:{:?} dump:{}",
+        "instance:{} loads:{} slot:{} label:{} client:{} rows:{} cols:{} slots:{:?} removed:{:?} clients:{:?} disconnected:{:?} keys:{:?} self_commands:{:?} permissions:{} pipes:{:?} timers:{:?} dump:{} focused:{} new_tabs:{}",
         state.instance_id,
         state.load_count,
         slot_id,
@@ -59,6 +63,8 @@ fn render_line(
         state.pipe_clients,
         state.timer_clients,
         state.dump.as_deref().unwrap_or("none"),
+        state.focused.as_deref().unwrap_or("none"),
+        state.new_tabs.as_deref().unwrap_or("none"),
     )
 }
 
@@ -81,6 +87,10 @@ impl ZellijSharedPlugin for State {
         if self.configuration.get("read_state").map(|v| v == "true") == Some(true) {
             subscribe(&[EventType::PermissionRequestResult]);
             request_permission(&[PermissionType::ReadApplicationState]);
+        }
+        if self.configuration.get("change_state").map(|v| v == "true") == Some(true) {
+            subscribe(&[EventType::PermissionRequestResult]);
+            request_permission(&[PermissionType::ChangeApplicationState]);
         }
     }
     fn slot_added(&mut self, slot: Slot) {
@@ -167,6 +177,15 @@ impl ZellijSharedPlugin for State {
             "set_timer" => {
                 set_timeout(0.0);
                 RenderResponse::Nothing
+            },
+            "focused_pane" => {
+                let answer = format!("{:?}", get_focused_pane_info());
+                self.focused = Some(answer.replace(' ', "_"));
+                RenderResponse::All
+            },
+            "bad_layout" => {
+                self.new_tabs = Some(format!("{:?}", new_tabs_with_layout("layout {")));
+                RenderResponse::All
             },
             "dump_layout" => {
                 self.dump = Some(match dump_session_layout() {
