@@ -3306,6 +3306,9 @@ impl Grid {
         let mut empty_character = EMPTY_TERMINAL_CHARACTER;
         empty_character.styles = empty_char_style;
         let pad_until = std::cmp::min(self.width, self.cursor.x + count);
+        // Cells between the end of the row and the cursor are not erased, so they must not get the
+        // erase style.
+        self.pad_current_line_until(self.cursor.x, EMPTY_TERMINAL_CHARACTER);
         self.pad_current_line_until(pad_until, empty_character.clone());
         if let Some(current_row) = self.viewport.get_mut(self.cursor.y) {
             for i in 0..count {
