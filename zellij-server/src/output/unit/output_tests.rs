@@ -2891,8 +2891,18 @@ fn family_cells() -> Vec<TerminalCharacter> {
 }
 
 fn ansi_for(chunk: CharacterChunk, max_size: Option<Size>) -> String {
-    super::super::serialize_chunks(vec![chunk], None, None, None, true, true, max_size, None)
-        .unwrap()
+    super::super::serialize_chunks(
+        vec![chunk],
+        None,
+        None,
+        None,
+        true,
+        true,
+        max_size,
+        None,
+        None,
+    )
+    .unwrap()
 }
 
 fn grouped_chunk(cells: Vec<TerminalCharacter>, x: usize, y: usize) -> CharacterChunk {
@@ -3183,4 +3193,83 @@ fn graphics_media_files_are_private_and_never_reuse_an_existing_file() {
     }
     assert!(super::super::write_private_media(&path, b"other").is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"pixels");
+}
+
+#[test]
+fn changing_scroll_regions_keeps_dirty_rows_before_and_after_a_shift() {
+    let mut buffer = OutputBuffer::default();
+    buffer.clear();
+    buffer.update_line(0);
+    buffer.update_line(4);
+    buffer.note_region_scroll(2, 6, 2, 10);
+    buffer.update_line(3);
+    buffer.update_line(8);
+    let rows: Vec<_> = (0..10).map(|_| Row::new().canonical()).collect();
+    let chunks = buffer.changed_chunks_in_viewport(&rows, 4, 10, 0, 0, Some(&[]));
+    let moved: Vec<_> = chunks
+        .iter()
+        .filter_map(|c| c.row_shift.filter(|s| s.moved).map(|_| c.y))
+        .collect();
+    assert_eq!(moved, vec![4]);
+    buffer.note_region_scroll(4, 7, 1, 10);
+    assert_eq!(
+        buffer.changed_viewport_lines(10),
+        vec![0, 2, 3, 4, 5, 6, 7, 8]
+    );
+    buffer.note_region_scroll(4, 7, 10, 10);
+    let chunks = buffer.changed_chunks_in_viewport(&rows, 4, 10, 0, 0, Some(&[]));
+    assert!(chunks.iter().all(|c| c.row_shift.is_none()));
+}
+
+#[test]
+fn ansi_scroll_needs_a_known_previous_frame_for_each_client() {
+    use super::super::{AnsiScrollState, RowShift};
+    let size = Size { cols: 4, rows: 4 };
+    let mut states = HashMap::<ClientId, AnsiScrollState>::new();
+    for id in [1, 2] {
+        states.entry(id).or_default().resize(size);
+    }
+    let render = |ids: &[ClientId], lines: [&str; 4], scroll, states: &mut HashMap<_, _>| {
+        let mut output = create_test_output();
+        output.add_clients(
+            &ids.iter().copied().collect(),
+            Rc::new(RefCell::new(LinkHandler::new())),
+            None,
+        );
+        let chunks = lines
+            .into_iter()
+            .enumerate()
+            .map(|(y, line)| {
+                let mut c = create_character_chunk_from_str(line, 0, y);
+                if scroll {
+                    c.row_shift = Some(RowShift {
+                        x: 0,
+                        top: 0,
+                        width: 4,
+                        height: 4,
+                        lines: 1,
+                        moved: y < 3,
+                    });
+                }
+                c
+            })
+            .collect();
+        output
+            .add_character_chunks_to_multiple_clients(chunks, ids.iter().copied(), None)
+            .unwrap();
+        output.serialize_for_clients(states).unwrap()
+    };
+    render(&[1], ["aaaa", "bbbb", "cccc", "dddd"], false, &mut states);
+    let frames = render(&[1, 2], ["bbbb", "cccc", "dddd", "eeee"], true, &mut states);
+    assert!(frames[&1].ansi().contains("\x1b[1S"));
+    assert!(!frames[&2].ansi().contains("\x1b[1S"));
+    assert!(frames[&2].ansi().contains("bbbb"));
+
+    states
+        .get_mut(&1)
+        .unwrap()
+        .resize(Size { cols: 8, rows: 4 });
+    let frames = render(&[1, 2], ["cccc", "dddd", "eeee", "ffff"], true, &mut states);
+    assert!(!frames[&1].ansi().contains("\x1b[1S"));
+    assert!(frames[&2].ansi().contains("\x1b[1S"));
 }

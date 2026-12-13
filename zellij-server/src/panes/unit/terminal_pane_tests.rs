@@ -1350,6 +1350,24 @@ pub fn a_pinned_program_larger_than_its_pane_is_cropped() {
 }
 
 #[test]
+fn a_pinned_program_only_shifts_rows_inside_its_visible_pane() {
+    for (program_cols, scroll_bottom, fits) in [(20, 3, false), (10, 4, false), (10, 3, true)] {
+        let mut pane = mirror_source_pane(10, 3);
+        pane.set_mirror_pinned_size(pinned(program_cols, 5));
+        pane.handle_pty_bytes(b"first\r\nsecond\r\nthird\r\nfourth\r\nfifth".to_vec());
+        rendered_chunks(&mut pane);
+        pane.handle_pty_bytes(format!("\x1b[1;{scroll_bottom}r\x1b[1S").into_bytes());
+        let chunks = rendered_chunks(&mut pane);
+        assert_eq!(chunks.len(), 3);
+        assert_eq!(chunk_text(&chunks[0]).trim_end(), "second");
+        assert_eq!(chunk_text(&chunks[1]).trim_end(), "third");
+        let last_line = if scroll_bottom == 4 { "fourth" } else { "" };
+        assert_eq!(chunk_text(&chunks[2]).trim_end(), last_line);
+        assert!(chunks.iter().all(|chunk| chunk.row_shift.is_some() == fits));
+    }
+}
+
+#[test]
 pub fn a_wide_character_on_the_crop_edge_becomes_a_blank() {
     let mut pane = mirror_source_pane(5, 2);
     pane.set_mirror_pinned_size(pinned(10, 2));

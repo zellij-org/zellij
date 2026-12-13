@@ -2225,14 +2225,7 @@ impl Grid {
     }
 
     fn rows_that_must_be_resent(&self) -> Option<Vec<usize>> {
-        let shiftable = crate::output::row_shifts_enabled()
-            && !self.sixel_grid.has_images()
-            && self.kitty_grid.placement_count() == 0
-            && self.search_results.selections.is_empty()
-            && self.selection.is_empty()
-            && self.viewport.len() == self.height
-            && self.lines_below.is_empty();
-        if !shiftable {
+        if !self.output_buffer.has_scroll() || !self.can_shift_text_rows() {
             return None;
         }
         Some(
@@ -2658,7 +2651,7 @@ impl Grid {
                 Row::from_columns(columns).canonical(),
             );
         }
-        self.invalidate_scroll_region(scroll_region_top, scroll_region_bottom);
+        self.record_scrolled_rows(scroll_region_top, scroll_region_bottom, count);
     }
     pub fn fill_viewport(&mut self, character: TerminalCharacter) {
         if self.alternate_screen_state.is_some() {
@@ -2797,19 +2790,15 @@ impl Grid {
                 scroll_region_bottom,
                 new_row,
             );
-            self.invalidate_scroll_region(scroll_region_top, scroll_region_bottom);
-            return;
         }
-        if self.viewport.len() == self.height && self.lines_below.is_empty() {
-            self.output_buffer.note_scroll_up(self.height);
-        } else {
-            self.output_buffer.update_all_lines();
-        }
+        self.record_scrolled_rows(scroll_region_top, scroll_region_bottom, 1);
     }
 
-    fn invalidate_scroll_region(&mut self, top: usize, bottom: usize) {
+    fn record_scrolled_rows(&mut self, top: usize, bottom: usize, count: usize) {
+        // Selections and graphics can also change outside a partial region.
         if self.viewport.len() > bottom && self.can_shift_text_rows() {
-            self.output_buffer.update_lines(top, bottom);
+            self.output_buffer
+                .note_region_scroll(top, bottom, count, self.height);
         } else {
             self.output_buffer.update_all_lines();
         }

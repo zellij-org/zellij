@@ -73,10 +73,7 @@ fn take_snapshot_and_cursor_coordinates(
     (coords, format!("{:?}", grid))
 }
 
-fn take_snapshots_and_cursor_coordinates_from_render_events<'a>(
-    all_events: impl Iterator<Item = &'a ServerInstruction>,
-    screen_size: Size,
-) -> Vec<(Option<(usize, usize)>, String)> {
+fn host_grid(screen_size: Size) -> Grid {
     let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
     let terminal_emulator_color_codes = Rc::new(RefCell::new(HashMap::new()));
     let character_cell_size = Rc::new(RefCell::new(Some(SizeInPixels {
@@ -88,7 +85,7 @@ fn take_snapshots_and_cursor_coordinates_from_render_events<'a>(
     let styled_underlines = true;
     let osc8_hyperlinks = true;
     let explicitly_disable_kitty_keyboard_protocol = false;
-    let mut grid = Grid::new(
+    Grid::new(
         screen_size.rows,
         screen_size.cols,
         Rc::new(RefCell::new(Palette::default())),
@@ -103,7 +100,14 @@ fn take_snapshots_and_cursor_coordinates_from_render_events<'a>(
         styled_underlines,
         osc8_hyperlinks,
         explicitly_disable_kitty_keyboard_protocol,
-    );
+    )
+}
+
+fn take_snapshots_and_cursor_coordinates_from_render_events<'a>(
+    all_events: impl Iterator<Item = &'a ServerInstruction>,
+    screen_size: Size,
+) -> Vec<(Option<(usize, usize)>, String)> {
+    let mut grid = host_grid(screen_size);
     let snapshots: Vec<(Option<(usize, usize)>, String)> = all_events
         .filter_map(|server_instruction| {
             match server_instruction {
@@ -17983,6 +17987,119 @@ fn rendered_payload_for_client(
         }
     }
     payload
+}
+
+fn check_ansi_partial_scroll(frame_style: PaneFrameStyle) -> usize {
+    let size = Size { cols: 80, rows: 24 };
+    let make_screen = || {
+        let (mut screen, _, receiver) =
+            create_new_screen_with_capture(size, true, true, true, true);
+        new_tab(&mut screen, 1, 0);
+        screen
+            .get_active_tab_mut(1)
+            .unwrap()
+            .set_pane_frames(frame_style);
+        (screen, receiver)
+    };
+    let (mut screen, receiver) = make_screen();
+    let (mut repainting, repaint_receiver) = make_screen();
+    let mut host = host_grid(size);
+    let mut reference = host_grid(size);
+    let mut bytes_sent = 0;
+    // Full frames reserve the first and last physical rows of the test terminal.
+    let rows = if frame_style == PaneFrameStyle::Full {
+        22
+    } else {
+        24
+    };
+    let bottom = rows - 4;
+    let seed: String = (1..=rows)
+        .map(|row| format!("\x1b[{row};1H\x1b[31mrow-{row:02} 漢字\x1b[m"))
+        .collect();
+    for i in 0..=9 {
+        let update = match i {
+            0 => seed.clone(),
+            9 => format!("\x1b[{rows};1Hedited prompt\x1b[1;{bottom}r\x1b[2S\x1b[r"),
+            _ => format!("\x1b[1;{bottom}r\x1b[{bottom};1H\r\nnew-line-{i}\x1b[r\x1b[{rows};5H"),
+        };
+        screen
+            .apply_pty_bytes(1, update.as_bytes().to_vec())
+            .unwrap();
+        screen.render_to_clients().unwrap();
+        let payload = rendered_payload_for_client(&receiver, 1).unwrap();
+        let ansi = payload.ansi();
+        if (1..=8).contains(&i) {
+            assert!(ansi.contains("\x1b[1S"), "missing scroll in frame {i}");
+            assert!(
+                !ansi.contains(&format!("row-{}", rows - 1)),
+                "stationary prompt was repainted"
+            );
+            bytes_sent += ansi.len();
+        } else if i == 9 {
+            assert!(
+                ansi.contains("edited prompt"),
+                "lost the concurrent prompt edit"
+            );
+        }
+        crate::vt_parser::Parser::new().feed(&mut host, ansi.as_bytes());
+
+        repainting.apply_pty_bytes(1, update.into_bytes()).unwrap();
+        repainting.get_active_tab_mut(1).unwrap().set_force_render();
+        repainting.render_to_clients().unwrap();
+        let repaint = rendered_payload_for_client(&repaint_receiver, 1).unwrap();
+        crate::vt_parser::Parser::new().feed(&mut reference, repaint.ansi().as_bytes());
+        assert_eq!(
+            host.as_character_lines(),
+            reference.as_character_lines(),
+            "frame {i}"
+        );
+        assert_eq!(host.cursor_coordinates(), reference.cursor_coordinates());
+    }
+    bytes_sent
+}
+
+#[test]
+fn ansi_partial_scroll_matches_a_repaint_and_preserves_the_prompt() {
+    let bytes = check_ansi_partial_scroll(PaneFrameStyle::None);
+    assert!(bytes < 2048, "sent {bytes} bytes for eight scrolls");
+}
+
+#[test]
+fn ansi_partial_scroll_repaints_the_exposed_frame_edges() {
+    check_ansi_partial_scroll(PaneFrameStyle::Full);
+}
+
+#[test]
+fn ansi_scroll_in_a_vertical_split_keeps_the_neighbouring_pane_stationary() {
+    let size = Size { cols: 80, rows: 24 };
+    let (mut screen, _, receiver) = create_new_screen_with_capture(size, true, true, true, true);
+    new_tab(&mut screen, 1, 0);
+    screen
+        .get_active_tab_mut(1)
+        .unwrap()
+        .vertical_split(PaneId::Terminal(2), None, 1, None, None)
+        .unwrap();
+    screen
+        .apply_pty_bytes(2, b"\x1b[3;1Hstationary neighbour".to_vec())
+        .unwrap();
+    let seed: String = (1..=24).map(|y| format!("\x1b[{y};1Hrow {y}")).collect();
+    screen.apply_pty_bytes(1, seed.into_bytes()).unwrap();
+    screen.render_to_clients().unwrap();
+    let mut host = host_grid(size);
+    let initial = rendered_payload_for_client(&receiver, 1).unwrap();
+    crate::vt_parser::Parser::new().feed(&mut host, initial.ansi().as_bytes());
+    screen
+        .apply_pty_bytes(1, b"\x1b[1;20r\x1b[20;1H\r\nnew line".to_vec())
+        .unwrap();
+    screen.render_to_clients().unwrap();
+    let scroll = rendered_payload_for_client(&receiver, 1).unwrap();
+    assert!(!scroll.ansi().contains("\x1b[1S"));
+    crate::vt_parser::Parser::new().feed(&mut host, scroll.ansi().as_bytes());
+    let text: String = host.as_character_lines()[2]
+        .iter()
+        .map(|c| c.character)
+        .collect();
+    assert!(text.contains("stationary neighbour"));
 }
 
 const CLIPBOARD_SEQUENCE: &str = "\u{1b}]52;c;aGVsbG8=\u{1b}\\";

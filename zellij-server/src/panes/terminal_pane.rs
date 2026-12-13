@@ -1960,6 +1960,14 @@ pub(crate) fn crop_and_pad_chunks(
         if chunk.y < y || chunk.y >= y + rows || chunk.x >= x + cols {
             continue;
         }
+        // The client applies a shift to its entire rectangle. Clipping the
+        // paint alone would let a pinned grid scroll a neighbouring pane.
+        chunk.row_shift = chunk.row_shift.filter(|shift| {
+            shift.x >= x
+                && shift.top >= y
+                && shift.x + shift.width <= x + cols
+                && shift.top + shift.height <= y + rows
+        });
         let available = x + cols - chunk.x;
         let mut kept_width = 0;
         let mut kept = 0;
