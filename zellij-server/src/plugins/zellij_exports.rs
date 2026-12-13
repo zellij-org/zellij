@@ -3567,7 +3567,12 @@ fn switch_tab_to(env: &PluginEnv, tab_idx: u32) {
 fn set_timeout(env: &PluginEnv, secs: f64) {
     let send_plugin_instructions = env.senders.to_plugin.clone();
     let update_target = Some(env.plugin_id);
-    let client_id = acting_client(env);
+    // A shared plugin gets the timer as the client of the call that set it, or as none: not
+    // as the client it falls back to acting for.
+    let client_id = match env.shared.as_ref() {
+        Some(shared) => shared.current_client,
+        None => Some(env.client_id),
+    };
     let plugin_name = env.name();
     // Use tokio runtime for async I/O (timer operation)
     get_tokio_runtime().spawn(async move {
@@ -3583,7 +3588,7 @@ fn set_timeout(env: &PluginEnv, secs: f64) {
                 sender
                     .send(PluginInstruction::Update(vec![(
                         update_target,
-                        Some(client_id),
+                        client_id,
                         Event::Timer(elapsed_time),
                     )]))
                     .to_anyhow()

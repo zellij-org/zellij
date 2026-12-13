@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: honor session_name and attach_to_session in the zellij terminal (https://github.com/zellij-org/zellij/pull/6113)
 * fix(terminal): render Arabic text right-to-left with contextual shaping (https://github.com/zellij-org/zellij/pull/6115)
 * fix(setup): recognise a Zellij installed by mise (https://github.com/zellij-org/zellij/pull/6139)
+* fix(plugins): shared plugins keep the client of keybind messages and timers (https://github.com/zellij-org/zellij/pull/6143)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
