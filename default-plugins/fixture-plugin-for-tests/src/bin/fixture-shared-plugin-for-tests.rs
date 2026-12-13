@@ -14,6 +14,12 @@ struct State {
     key_events: Vec<(Option<SlotId>, Option<ClientId>)>,
     self_command_results: Vec<String>,
     permission_result: Option<String>,
+    /// The client of each `record_client` message.
+    pipe_clients: Vec<Option<ClientId>>,
+    /// The client of each timer set by a `set_timer` message.
+    timer_clients: Vec<Option<ClientId>>,
+    /// The last dump's plugin and command panes, as `plugins/commands`.
+    dump: Option<String>,
 }
 
 #[cfg(target_family = "wasm")]
@@ -35,7 +41,7 @@ fn render_line(
         .and_then(|slot| slot.configuration.get("label").cloned())
         .unwrap_or_default();
     format!(
-        "instance:{} loads:{} slot:{} label:{} client:{} rows:{} cols:{} slots:{:?} removed:{:?} clients:{:?} disconnected:{:?} keys:{:?} self_commands:{:?} permissions:{}",
+        "instance:{} loads:{} slot:{} label:{} client:{} rows:{} cols:{} slots:{:?} removed:{:?} clients:{:?} disconnected:{:?} keys:{:?} self_commands:{:?} permissions:{} pipes:{:?} timers:{:?} dump:{}",
         state.instance_id,
         state.load_count,
         slot_id,
@@ -50,6 +56,9 @@ fn render_line(
         state.key_events,
         state.self_command_results,
         state.permission_result.as_deref().unwrap_or("none"),
+        state.pipe_clients,
+        state.timer_clients,
+        state.dump.as_deref().unwrap_or("none"),
     )
 }
 
@@ -59,7 +68,7 @@ impl ZellijSharedPlugin for State {
         self.load_count += 1;
         self.configuration = configuration;
         self.instance_id = get_plugin_ids().plugin_id;
-        subscribe(&[EventType::Key]);
+        subscribe(&[EventType::Key, EventType::Timer]);
         if self
             .configuration
             .get("settings_entries")
@@ -68,6 +77,10 @@ impl ZellijSharedPlugin for State {
         {
             subscribe(&[EventType::PermissionRequestResult]);
             request_permission(&[PermissionType::ChangeApplicationState]);
+        }
+        if self.configuration.get("read_state").map(|v| v == "true") == Some(true) {
+            subscribe(&[EventType::PermissionRequestResult]);
+            request_permission(&[PermissionType::ReadApplicationState]);
         }
     }
     fn slot_added(&mut self, slot: Slot) {
@@ -98,6 +111,10 @@ impl ZellijSharedPlugin for State {
             },
             Event::PermissionRequestResult(status) => {
                 self.permission_result = Some(format!("{:?}", status));
+                RenderResponse::All
+            },
+            Event::Timer(_) => {
+                self.timer_clients.push(context.client_id);
                 RenderResponse::All
             },
             _ => RenderResponse::Nothing,
@@ -143,6 +160,25 @@ impl ZellijSharedPlugin for State {
                 RenderResponse::Nothing
             },
             "panic" => panic!("the shared fixture was asked to panic"),
+            "record_client" => {
+                self.pipe_clients.push(context.client_id);
+                RenderResponse::All
+            },
+            "set_timer" => {
+                set_timeout(0.0);
+                RenderResponse::Nothing
+            },
+            "dump_layout" => {
+                self.dump = Some(match dump_session_layout() {
+                    Ok((layout, _)) => format!(
+                        "{}/{}",
+                        layout.matches("plugin location=").count(),
+                        layout.matches("command=").count()
+                    ),
+                    Err(error) => format!("Err({})", error.replace(' ', "_")),
+                });
+                RenderResponse::All
+            },
             "close_first_slot" => {
                 if let Some(slot_id) = self.slots.keys().next().copied() {
                     let result = close_slot(slot_id);
