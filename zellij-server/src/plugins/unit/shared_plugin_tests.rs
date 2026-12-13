@@ -943,3 +943,55 @@ pub fn shared_plugin_is_left_out_of_its_own_layout_dump() {
         "none of the plugin's own panes is in its dump, the command pane is"
     );
 }
+
+#[test]
+#[ignore]
+pub fn a_command_the_plugin_has_no_permission_for_answers_its_failure() {
+    let (sender, mut screen, teardown, _temp_folder) = start();
+    let client_id = 1;
+    let _ = sender.send(PluginInstruction::AddClient(client_id));
+    load(&sender, shared_fixture(&[("label", "a")]), 0, client_id);
+    screen.wait_until("slot rendered", |renders| {
+        slots_of_client(renders, client_id).len() == 1
+    });
+    let slot_id = slots_of_client(&screen.renders, client_id)[0];
+    pipe_to_slot(&sender, "focused_pane", slot_id, client_id);
+    screen.wait_until("the answer recorded", |renders| {
+        field(&renders[&(slot_id, client_id)], "focused") != "none"
+    });
+    teardown();
+    let answer = field(&screen.renders[&(slot_id, client_id)], "focused");
+    assert!(
+        answer.starts_with("Err(") && answer.contains("permission"),
+        "without the permission, the plugin gets an error, and doesn't panic: {answer}"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_layout_that_doesnt_parse_answers_no_tabs() {
+    let (sender, mut screen, teardown, _temp_folder) = start();
+    let client_id = 1;
+    let _ = sender.send(PluginInstruction::AddClient(client_id));
+    load(
+        &sender,
+        shared_fixture(&[("label", "a"), ("change_state", "true")]),
+        0,
+        client_id,
+    );
+    screen.wait_until("slot rendered, the permission granted", |renders| {
+        let slots = slots_of_client(renders, client_id);
+        slots.len() == 1 && field(&renders[&(slots[0], client_id)], "permissions") == "Granted"
+    });
+    let slot_id = slots_of_client(&screen.renders, client_id)[0];
+    pipe_to_slot(&sender, "bad_layout", slot_id, client_id);
+    screen.wait_until("the answer recorded", |renders| {
+        field(&renders[&(slot_id, client_id)], "new_tabs") != "none"
+    });
+    teardown();
+    assert_eq!(
+        field(&screen.renders[&(slot_id, client_id)], "new_tabs"),
+        "[]",
+        "the plugin gets no tabs, and doesn't panic"
+    );
+}
