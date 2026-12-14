@@ -348,6 +348,57 @@ pub fn parse_base_url(url: &str) -> Result<ServerAddress> {
     Ok(ServerAddress { ip, port })
 }
 
+pub fn current_program() -> std::io::Result<std::path::PathBuf> {
+    let program = std::env::current_exe()?;
+    Ok(replacement_of_deleted_program(&program, |path| path.is_file()).unwrap_or(program))
+}
+
+const DELETED_PROGRAM_SUFFIX: &str = " (deleted)";
+
+fn replacement_of_deleted_program(
+    program: &std::path::Path,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "linux") || exists(program) {
+        return None;
+    }
+    let path = program.to_str()?.strip_suffix(DELETED_PROGRAM_SUFFIX)?;
+    let replacement = std::path::PathBuf::from(path);
+    exists(&replacement).then_some(replacement)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod current_program_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_program_replaced_on_disk_is_started_from_its_new_file() {
+        let replaced = Path::new("/usr/bin/zellij (deleted)");
+        assert_eq!(
+            replacement_of_deleted_program(replaced, |path| path == Path::new("/usr/bin/zellij")),
+            Some(PathBuf::from("/usr/bin/zellij"))
+        );
+    }
+
+    #[test]
+    fn a_program_removed_without_a_replacement_keeps_its_own_path() {
+        let removed = Path::new("/usr/bin/zellij (deleted)");
+        assert_eq!(replacement_of_deleted_program(removed, |_| false), None);
+    }
+
+    #[test]
+    fn a_program_still_on_disk_keeps_its_own_path() {
+        let present = Path::new("/home/me/bin/zellij (deleted)");
+        assert_eq!(
+            replacement_of_deleted_program(present, |path| path == present),
+            None
+        );
+        let plain = Path::new("/usr/bin/zellij");
+        assert_eq!(replacement_of_deleted_program(plain, |_| false), None);
+    }
+}
+
 #[cfg(test)]
 mod web_server_base_url_tests {
     use super::*;

@@ -35,6 +35,8 @@ const HASHED_ASSETS: &[&str] = &[
     "style.css",
 ];
 
+const OPTIONAL_ASSETS: &[&str] = &["addon-clipboard.js"];
+
 const BUNDLE_FILE: &str = "app.js";
 const INTEGRITY_FILE: &str = "integrity.json";
 const INDEX_FILE: &str = "index.html";
@@ -51,11 +53,16 @@ pub fn generate(assets_dir: &Path) -> anyhow::Result<Vec<(String, String)>> {
     let bundle = build_bundle(assets_dir)?;
 
     let mut digests: BTreeMap<String, String> = BTreeMap::new();
+    let mut missing: Vec<&str> = Vec::new();
     for asset in HASHED_ASSETS {
         let bytes = if *asset == BUNDLE_FILE {
             bundle.as_bytes().to_vec()
         } else {
             let path = assets_dir.join(asset);
+            if OPTIONAL_ASSETS.contains(asset) && !path.exists() {
+                missing.push(asset);
+                continue;
+            }
             std::fs::read(&path).with_context(|| format!("failed to read '{}'", path.display()))?
         };
         digests.insert((*asset).to_string(), subresource_integrity(&bytes));
@@ -66,7 +73,7 @@ pub fn generate(assets_dir: &Path) -> anyhow::Result<Vec<(String, String)>> {
     let index_path = assets_dir.join(INDEX_FILE);
     let index_source = std::fs::read_to_string(&index_path)
         .with_context(|| format!("failed to read '{}'", index_path.display()))?;
-    let index = rewrite_integrity_attributes(&index_source, &digests)?;
+    let index = rewrite_integrity_attributes(&drop_tags_of(&index_source, &missing), &digests)?;
 
     Ok(vec![
         (BUNDLE_FILE.to_string(), bundle),
@@ -292,6 +299,22 @@ fn rewrite_integrity_attributes(
     Ok(out)
 }
 
+fn drop_tags_of(source: &str, missing: &[&str]) -> String {
+    let mut out: String = source
+        .lines()
+        .filter(|line| {
+            !missing
+                .iter()
+                .any(|asset| line.contains(&format!("src=\"assets/{}\"", asset)))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if source.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
 fn referenced_asset(line: &str, digests: &BTreeMap<String, String>) -> Option<String> {
     for asset in digests.keys() {
         for attribute in ["src=\"assets/", "href=\"assets/"] {
@@ -317,6 +340,51 @@ fn replace_integrity_value(line: &str, digest: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_optional_asset_is_left_out_of_the_page() {
+        let dir = std::env::temp_dir().join("zellij-web-assets-optional-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        for module in MODULE_ORDER {
+            std::fs::write(dir.join(format!("{}.js", module)), "").expect("write module");
+        }
+        let mut index = String::new();
+        for asset in HASHED_ASSETS {
+            if *asset != BUNDLE_FILE && !OPTIONAL_ASSETS.contains(asset) {
+                std::fs::write(dir.join(asset), *asset).expect("write asset");
+            }
+            index.push_str(&format!(
+                "<script src=\"assets/{}\" integrity=\"\"></script>\n",
+                asset
+            ));
+        }
+        std::fs::write(dir.join(INDEX_FILE), &index).expect("write index");
+
+        let generated = generate(&dir).expect("generate without the optional assets");
+        let page = &generated
+            .iter()
+            .find(|(name, _)| name == INDEX_FILE)
+            .unwrap()
+            .1;
+        let hashes = &generated
+            .iter()
+            .find(|(name, _)| name == INTEGRITY_FILE)
+            .unwrap()
+            .1;
+        for asset in OPTIONAL_ASSETS {
+            assert!(!page.contains(asset), "{}", page);
+            assert!(!hashes.contains(asset), "{}", hashes);
+        }
+        assert!(page.contains("assets/xterm.js"));
+
+        std::fs::remove_file(dir.join("xterm.js")).expect("remove a required asset");
+        assert!(
+            generate(&dir).is_err(),
+            "a required asset must not be skipped"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn import_statements_are_dropped() {
