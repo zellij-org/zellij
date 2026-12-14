@@ -21707,7 +21707,13 @@ fn pty_writes(
 
 #[test]
 fn a_paste_reaches_the_terminal_as_one_write_with_its_framing() {
-    let mut tab = create_new_tab(Size { cols: 121, rows: 20 }, true);
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
     let rx = install_pty_writer_capture(&mut tab);
     tab.handle_pty_bytes(1, b"\x1b[?2004h".to_vec()).unwrap();
     let _ = drain_pty_writer(&rx);
@@ -21721,7 +21727,13 @@ fn a_paste_reaches_the_terminal_as_one_write_with_its_framing() {
 
 #[test]
 fn a_paste_into_a_program_without_bracketed_paste_is_sent_unframed() {
-    let mut tab = create_new_tab(Size { cols: 121, rows: 20 }, true);
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
     let rx = install_pty_writer_capture(&mut tab);
     tab.paste_to_active_terminal(b"a\x1b[201~b".to_vec(), 1, None)
         .unwrap();
@@ -21730,7 +21742,13 @@ fn a_paste_into_a_program_without_bracketed_paste_is_sent_unframed() {
 
 #[test]
 fn a_paste_into_an_exited_command_pane_is_refused() {
-    let mut tab = create_new_tab(Size { cols: 121, rows: 20 }, true);
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
     tab.hold_pane(PaneId::Terminal(1), Some(0), false, Default::default());
     let rx = install_pty_writer_capture(&mut tab);
     let (tx, mut completion_rx) = oneshot::channel();
@@ -21743,7 +21761,13 @@ fn a_paste_into_an_exited_command_pane_is_refused() {
 
 #[test]
 fn a_synchronized_paste_skips_exited_panes() {
-    let mut tab = create_new_tab(Size { cols: 121, rows: 20 }, true);
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
     tab.new_pane(
         PaneId::Terminal(2),
         None,

@@ -5566,10 +5566,7 @@ impl Tab {
             .ok_or_else(|| anyhow!("failed to find pane with id {pane_id:?}"))
             .with_context(err_context)?;
         match (pane_id, pane.adjust_paste(bytes, client_id)) {
-            (
-                PaneId::Terminal(terminal_id),
-                Some(AdjustedPaste::WriteBytesToTerminal(bytes)),
-            ) => {
+            (PaneId::Terminal(terminal_id), Some(AdjustedPaste::WriteBytesToTerminal(bytes))) => {
                 if client_id.is_some() {
                     self.typed_input.record(terminal_id, Instant::now());
                     self.local_input.insert(pane_id);

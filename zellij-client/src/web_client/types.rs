@@ -365,4 +365,3 @@ pub struct LoginResponse {
     pub success: bool,
     pub message: String,
 }
-

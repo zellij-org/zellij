@@ -15133,13 +15133,12 @@ pub(crate) fn screen_thread_main(
                                                 should_update_ui = true;
                                             },
                                             _ => {
-                                                should_update_ui = ui_update_needed(
-                                                    tab.paste_to_active_terminal(
+                                                should_update_ui =
+                                                    ui_update_needed(tab.paste_to_active_terminal(
                                                         bytes,
                                                         client_id,
                                                         _completion,
-                                                    ),
-                                                );
+                                                    ));
                                             },
                                         }
                                     }
