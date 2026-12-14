@@ -21388,12 +21388,12 @@ fn ctrl_c_written_to_a_held_pane_closes_it_and_reports() {
 }
 
 #[test]
-fn pasting_into_a_held_pane_reports_its_closing() {
+fn typing_ctrl_c_into_a_held_pane_reports_its_closing() {
     let run = run_with_event_listener(
         2,
         vec![
             ScreenInstruction::HoldPane(PaneId::Terminal(0), Some(1), RunCommand::default()),
-            ScreenInstruction::Paste(vec![3], Some(PaneId::Terminal(0)), 1, None),
+            ScreenInstruction::WriteToPaneId(vec![3], PaneId::Terminal(0), None),
         ],
     );
     let names = event_names(&run.events);

@@ -579,6 +579,13 @@ pub trait Pane {
     ) -> Option<AdjustedInput> {
         None
     }
+    fn adjust_paste(
+        &mut self,
+        _text: Vec<u8>,
+        _client_id: Option<ClientId>,
+    ) -> Option<AdjustedPaste> {
+        None
+    }
     fn position_and_size(&self) -> PaneGeom;
     fn current_geom(&self) -> PaneGeom;
     fn geom_override(&self) -> Option<PaneGeom>;
@@ -1175,6 +1182,12 @@ pub trait Pane {
 pub enum GuestChoiceIndicator {
     Descended,
     Dismissed,
+}
+
+#[derive(Clone, Debug)]
+pub enum AdjustedPaste {
+    WriteBytesToTerminal(Vec<u8>),
+    PasteToPlugin(String),
 }
 
 #[derive(Clone, Debug)]
@@ -5532,26 +5545,56 @@ impl Tab {
         &mut self,
         bytes: Vec<u8>,
         pane_id: PaneId,
+        client_id: Option<ClientId>,
         completion: Option<NotificationEnd>,
     ) -> Result<bool> {
-        let bracketed_paste_begin = vec![27, 91, 50, 48, 48, 126];
-        let bracketed_paste_end = vec![27, 91, 50, 48, 49, 126];
-        let bytes = without_paste_markers(bytes);
-
-        let mut should_update_ui = false;
-        let writes = [
-            (bracketed_paste_begin, None),
-            (bytes, None),
-            (bracketed_paste_end, completion),
-        ];
-        for (bytes, completion) in writes {
-            match self.write_to_pane_id(&None, bytes, false, pane_id, None, completion) {
-                Ok(updated) => should_update_ui |= updated,
-                Err(_) if should_update_ui => return Ok(true),
-                Err(e) => return Err(e),
+        let err_context = || format!("failed to paste to pane with id {pane_id:?}");
+        if let (PaneId::Plugin(plugin_id), Some(client_id)) = (pane_id, client_id) {
+            if self.live_views.borrow().is_captured(plugin_id, client_id)
+                && self.live_view_focus(client_id) == Some(pane_id)
+            {
+                self.live_views.borrow_mut().send_paste(client_id, bytes);
+                drop(completion);
+                return Ok(false);
             }
         }
-        Ok(should_update_ui)
+        let pane = self
+            .floating_panes
+            .get_mut(&pane_id)
+            .or_else(|| self.tiled_panes.get_pane_mut(pane_id))
+            .or_else(|| self.suppressed_panes.get_mut(&pane_id).map(|p| &mut p.1))
+            .ok_or_else(|| anyhow!("failed to find pane with id {pane_id:?}"))
+            .with_context(err_context)?;
+        match (pane_id, pane.adjust_paste(bytes, client_id)) {
+            (PaneId::Terminal(terminal_id), Some(AdjustedPaste::WriteBytesToTerminal(bytes))) => {
+                if client_id.is_some() {
+                    self.typed_input.record(terminal_id, Instant::now());
+                    self.local_input.insert(pane_id);
+                    self.typed_into.insert(pane_id);
+                }
+                self.senders
+                    .send_to_pty_writer(PtyWriteInstruction::Write(bytes, terminal_id, completion))
+                    .with_context(err_context)?;
+            },
+            (PaneId::Plugin(plugin_id), Some(AdjustedPaste::PasteToPlugin(text))) => {
+                self.senders
+                    .send_to_plugin(PluginInstruction::Update(vec![(
+                        Some(plugin_id),
+                        client_id,
+                        Event::PastedText(text),
+                    )]))
+                    .with_context(err_context)?;
+            },
+            _ => {
+                if let Some(mut completion) = completion {
+                    completion.set_exit_status(1);
+                    completion.set_error_message(format!(
+                        "pane {pane_id:?} does not accept pastes right now"
+                    ));
+                }
+            },
+        }
+        Ok(false)
     }
 
     pub fn send_mouse_event_to_pane_id(
@@ -5616,6 +5659,8 @@ impl Tab {
         completion: Option<NotificationEnd>,
     ) -> Result<bool> {
         let err_context = || format!("failed to paste to active terminal for client {client_id}");
+        self.clear_search(client_id);
+        self.mouse_help_text_visible.clear();
         if let Some(PaneId::Plugin(plugin_id)) = self.live_view_focus(client_id) {
             if self.live_views.borrow().is_captured(plugin_id, client_id) {
                 self.live_views.borrow_mut().send_paste(client_id, bytes);
@@ -5623,13 +5668,32 @@ impl Tab {
                 return Ok(false);
             }
         }
+        if self.is_sync_panes_active() {
+            let mut pane_ids = self.get_static_and_floating_pane_ids();
+            pane_ids.extend(
+                self.stack_list_of_member
+                    .keys()
+                    .filter(|member| self.pane_is_hidden_stack_list_member(member))
+                    .copied(),
+            );
+            for pane_id in pane_ids {
+                let excluded = self
+                    .get_pane_with_id(pane_id)
+                    .map(|pane| pane.exclude_from_sync())
+                    .unwrap_or(true);
+                if !excluded {
+                    self.paste_to_pane_id(bytes.clone(), pane_id, Some(client_id), None)
+                        .non_fatal();
+                }
+            }
+            drop(completion);
+            return Ok(false);
+        }
         let active_pane_id = self
             .get_active_pane_id(client_id)
             .ok_or_else(|| anyhow!("no active pane for client {client_id}"))
             .with_context(err_context)?;
-        self.local_input.insert(active_pane_id);
-        self.typed_into.insert(active_pane_id);
-        self.paste_to_pane_id(bytes, active_pane_id, completion)
+        self.paste_to_pane_id(bytes, active_pane_id, Some(client_id), completion)
     }
 
     pub fn write_to_pane_id(
@@ -10067,22 +10131,9 @@ fn private_scrollback_dump_path() -> PathBuf {
     file
 }
 
-fn without_paste_markers(mut bytes: Vec<u8>) -> Vec<u8> {
-    const MARKERS: [&[u8]; 2] = [b"\x1b[200~", b"\x1b[201~"];
-    loop {
-        let found = MARKERS.iter().find_map(|marker| {
-            bytes
-                .windows(marker.len())
-                .position(|window| window == *marker)
-                .map(|start| (start, marker.len()))
-        });
-        match found {
-            Some((start, len)) => {
-                bytes.drain(start..start + len);
-            },
-            None => return bytes,
-        }
-    }
+pub fn without_control_bytes(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes.retain(|byte| !matches!(byte, 0x00..=0x08 | 0x0b | 0x0c | 0x0e..=0x1f | 0x7f));
+    bytes
 }
 
 pub fn pane_rect_for_pane(

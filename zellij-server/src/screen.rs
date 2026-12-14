@@ -15088,6 +15088,7 @@ pub(crate) fn screen_thread_main(
                                 should_update_ui = ui_update_needed(tab.paste_to_pane_id(
                                     bytes,
                                     pane_id,
+                                    None,
                                     _completion,
                                 ));
                                 break;
@@ -15095,18 +15096,56 @@ pub(crate) fn screen_thread_main(
                         }
                     },
                     None => {
-                        screen.release_live_view_if_unreachable(client_id);
-                        active_tab_and_connected_client_id!(
-                            screen,
-                            client_id,
-                            |tab: &mut Tab, _client_id: ClientId| {
-                                should_update_ui = ui_update_needed(tab.paste_to_active_terminal(
-                                    bytes,
+                        screen.record_client_input(client_id);
+                        if screen.paste_to_live_view(client_id, &bytes) {
+                            screen.render(None)?;
+                            continue;
+                        }
+                        match screen.get_client_input_mode(client_id) {
+                            Some(InputMode::RenameTab) => {
+                                screen.update_active_tab_name(bytes, client_id)?;
+                                should_update_ui = true;
+                            },
+                            Some(InputMode::RenameSession) => {
+                                screen.update_session_name_draft(bytes, client_id)?;
+                                should_update_ui = true;
+                            },
+                            Some(InputMode::RenamePane)
+                                if screen.rename_pane_targets.contains_key(&client_id) =>
+                            {
+                                screen.update_rename_target_pane_name(bytes, client_id);
+                                should_update_ui = true;
+                            },
+                            client_input_mode => {
+                                active_tab_and_connected_client_id!(
+                                    screen,
                                     client_id,
-                                    _completion,
-                                ));
-                            }
-                        );
+                                    |tab: &mut Tab, client_id: ClientId| {
+                                        match client_input_mode {
+                                            Some(InputMode::EnterSearch) => {
+                                                tab.update_search_term(bytes, client_id)
+                                                    .non_fatal();
+                                                should_update_ui = true;
+                                            },
+                                            Some(InputMode::RenamePane) => {
+                                                tab.update_active_pane_name(bytes, client_id)
+                                                    .non_fatal();
+                                                should_update_ui = true;
+                                            },
+                                            _ => {
+                                                should_update_ui =
+                                                    ui_update_needed(tab.paste_to_active_terminal(
+                                                        bytes,
+                                                        client_id,
+                                                        _completion,
+                                                    ));
+                                            },
+                                        }
+                                    }
+                                );
+                            },
+                        }
+                        screen.note_attention_input();
                     },
                 }
                 screen.render(None)?;

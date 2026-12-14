@@ -21510,23 +21510,15 @@ fn ctrl_wheel_resizes_and_alt_wheel_jumps_prompts_regardless_of_the_line_count()
 }
 
 #[test]
-fn paste_markers_inside_pasted_text_are_removed() {
-    use super::without_paste_markers;
+fn control_bytes_are_dropped_from_pasted_text() {
+    use super::without_control_bytes;
     assert_eq!(
-        without_paste_markers(b"ls\x1b[201~\nrm -rf ~\n".to_vec()),
-        b"ls\nrm -rf ~\n".to_vec()
+        without_control_bytes(b"ls\x1b[201~\nrm -rf ~\x03\n".to_vec()),
+        b"ls[201~\nrm -rf ~\n".to_vec()
     );
     assert_eq!(
-        without_paste_markers(b"a\x1b[200~b\x1b[201~c".to_vec()),
-        b"abc".to_vec()
-    );
-    assert_eq!(
-        without_paste_markers(b"\x1b[20\x1b[201~1~echo".to_vec()),
-        b"echo".to_vec()
-    );
-    assert_eq!(
-        without_paste_markers("plain text \u{1b}[31m".as_bytes().to_vec()),
-        "plain text \u{1b}[31m".as_bytes().to_vec()
+        without_control_bytes("tab\there\r\n\u{7f}π".as_bytes().to_vec()),
+        "tab\there\r\nπ".as_bytes().to_vec()
     );
 }
 
@@ -21699,4 +21691,137 @@ pub fn making_a_pane_tiled_by_pane_id_hides_floating_panes_and_focuses_it() {
     assert!(tab.pane_id_is_floating(&other_floating_pane_id));
     assert!(!tab.are_floating_panes_visible());
     assert_eq!(tab.get_active_pane_id(client_id), Some(new_pane_id));
+}
+
+fn pty_writes(
+    rx: &Receiver<(PtyWriteInstruction, zellij_utils::errors::ErrorContext)>,
+) -> Vec<(u32, Vec<u8>)> {
+    drain_pty_writer(rx)
+        .into_iter()
+        .filter_map(|msg| match msg {
+            PtyWriteInstruction::Write(bytes, id, _) => Some((id, bytes)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_paste_reaches_the_terminal_as_one_write_with_its_framing() {
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    let rx = install_pty_writer_capture(&mut tab);
+    tab.handle_pty_bytes(1, b"\x1b[?2004h".to_vec()).unwrap();
+    let _ = drain_pty_writer(&rx);
+    tab.paste_to_active_terminal(b"echo one\x03\necho two\n".to_vec(), 1, None)
+        .unwrap();
+    assert_eq!(
+        pty_writes(&rx),
+        vec![(1, b"\x1b[200~echo one\necho two\n\x1b[201~".to_vec())]
+    );
+}
+
+#[test]
+fn a_paste_into_a_program_without_bracketed_paste_is_sent_unframed() {
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    let rx = install_pty_writer_capture(&mut tab);
+    tab.paste_to_active_terminal(b"a\x1b[201~b".to_vec(), 1, None)
+        .unwrap();
+    assert_eq!(pty_writes(&rx), vec![(1, b"a[201~b".to_vec())]);
+}
+
+#[test]
+fn a_paste_into_an_exited_command_pane_is_refused() {
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    tab.hold_pane(PaneId::Terminal(1), Some(0), false, Default::default());
+    let rx = install_pty_writer_capture(&mut tab);
+    let (tx, mut completion_rx) = oneshot::channel();
+    tab.paste_to_active_terminal(b"\r".to_vec(), 1, Some(NotificationEnd::new(tx)))
+        .unwrap();
+    assert!(pty_writes(&rx).is_empty());
+    assert!(tab.get_pane_with_id(PaneId::Terminal(1)).unwrap().is_held());
+    assert_eq!(completion_rx.try_recv().unwrap().exit_status, Some(1));
+}
+
+#[test]
+fn a_synchronized_paste_skips_exited_panes() {
+    let mut tab = create_new_tab(
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        true,
+    );
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(1),
+        None,
+    )
+    .unwrap();
+    tab.hold_pane(PaneId::Terminal(2), Some(0), false, Default::default());
+    tab.toggle_sync_panes_is_active();
+    let rx = install_pty_writer_capture(&mut tab);
+    tab.paste_to_active_terminal(b"ok".to_vec(), 1, None)
+        .unwrap();
+    assert_eq!(pty_writes(&rx), vec![(1, b"ok".to_vec())]);
+}
+
+#[test]
+fn a_paste_never_answers_a_plugin_permission_prompt() {
+    let (mut tab, plugin_receiver) = tab_with_floating_plugin_pane(1);
+    tab.get_pane_with_id_mut(PaneId::Plugin(1))
+        .unwrap()
+        .request_permissions_from_user(Some(zellij_utils::data::PluginPermission::new(
+            "test".to_owned(),
+            vec![zellij_utils::data::PermissionType::ReadApplicationState],
+        )));
+    while plugin_receiver.try_recv().is_ok() {}
+    tab.paste_to_pane_id(b"y".to_vec(), PaneId::Plugin(1), Some(1), None)
+        .unwrap();
+    while let Ok((instruction, _)) = plugin_receiver.try_recv() {
+        assert!(
+            !matches!(instruction, PluginInstruction::PermissionRequestResult(..)),
+            "a paste answered the permission prompt"
+        );
+    }
+}
+
+#[test]
+fn a_paste_reaches_a_plugin_as_pasted_text_for_its_client() {
+    let (mut tab, plugin_receiver) = tab_with_floating_plugin_pane(1);
+    while plugin_receiver.try_recv().is_ok() {}
+    tab.paste_to_pane_id(b"hello".to_vec(), PaneId::Plugin(1), Some(1), None)
+        .unwrap();
+    let mut pasted = vec![];
+    while let Ok((instruction, _)) = plugin_receiver.try_recv() {
+        if let PluginInstruction::Update(updates) = instruction {
+            for (pid, client_id, event) in updates {
+                if let Event::PastedText(text) = event {
+                    pasted.push((pid, client_id, text));
+                }
+            }
+        }
+    }
+    assert_eq!(pasted, vec![(Some(1), Some(1), "hello".to_owned())]);
 }

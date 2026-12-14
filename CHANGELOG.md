@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(plugins): denied or failing plugin commands no longer crash the plugin (https://github.com/zellij-org/zellij/pull/6146)
 * fix(plugins): run_action returns an error instead of panicking on an action a plugin can't run (https://github.com/zellij-org/zellij/pull/6149)
 * fix: allow in-place upgrade of the desktop tray icon (https://github.com/zellij-org/zellij/pull/6153)
+* fix: sanitize bracketed paste robustly (https://github.com/zellij-org/zellij/pull/6155)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
