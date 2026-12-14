@@ -120,7 +120,7 @@ use crate::{
 };
 use zellij_utils::{
     data::{Event, InputMode, ModeInfo, Palette, PaletteColor, PluginCapabilities, Style},
-    errors::{ContextType, ScreenContext},
+    errors::{ContextType, ErrorContext, ScreenContext},
     input::get_mode_info,
     ipc::{ClientAttributes, PixelDimensions},
     nested_session::{self, NestedSessionCapability, NestedSessionMessage},
@@ -1202,6 +1202,8 @@ pub enum ScreenInstruction {
     ReportLiveViewCaptureChange,
     SetLiveViewReleaseKey(Option<String>),
     DesktopNotificationResponse(Vec<u8>, ClientId),
+    PluginSubscribedToPaneContents(bool), // true = at least one plugin needs plain pane contents
+    SetClientVisibility(ClientId, bool),
     UpdateBackgroundPluginSubscriptions(PluginId, ClientId, HashSet<EventType>),
     ClearHintTextCache,
     BroadcastModeUpdate(ModeInfo, Option<ClientId>), // ModeInfo, optional specific client_id (None = all clients)
@@ -1715,6 +1717,10 @@ impl From<&ScreenInstruction> for ScreenContext {
             | ScreenInstruction::ReleaseLiveViewInputWithKey(..)
             | ScreenInstruction::ReportLiveViewCaptureChange
             | ScreenInstruction::SetLiveViewReleaseKey(..) => ScreenContext::PaneMirror,
+            ScreenInstruction::PluginSubscribedToPaneContents(..) => {
+                ScreenContext::PluginSubscribedToPaneContents
+            },
+            ScreenInstruction::SetClientVisibility(..) => ScreenContext::SetClientVisibility,
             ScreenInstruction::UpdateBackgroundPluginSubscriptions(..) => {
                 ScreenContext::UpdateBackgroundPluginSubscriptions
             },
@@ -2174,6 +2180,10 @@ pub(crate) struct Screen {
     cached_layout_errors: Vec<LayoutWithError>,
     pane_render_subscribers: HashMap<ClientId, PaneRenderSubscription>,
     event_subscribers: event_subscribers::EventSubscribers,
+    plugins_need_pane_contents: bool,
+    lazy_focused_fps: u32,
+    lazy_unfocused_fps: u32,
+    invisible_clients: HashSet<ClientId>,
     background_plugin_subscriptions: HashMap<(PluginId, ClientId), HashSet<EventType>>,
     last_reported_plugin_tab_indices: HashMap<PluginId, usize>,
     pub(crate) pending_session_card: Option<ClientId>,
@@ -2557,6 +2567,10 @@ impl Screen {
             pane_mirrors: Default::default(),
             mirror_connector: Arc::new(zellij_utils::remote_mirror::RoutingConnector),
             live_views: Default::default(),
+            plugins_need_pane_contents: false,
+            lazy_focused_fps: 0,
+            lazy_unfocused_fps: 0,
+            invisible_clients: HashSet::new(),
             background_plugin_subscriptions: HashMap::new(),
             last_reported_plugin_tab_indices: HashMap::new(),
             pending_session_card: None,
@@ -5868,6 +5882,42 @@ impl Screen {
         }
     }
 
+    fn has_visible_regular_clients(&self) -> bool {
+        self.connected_clients
+            .borrow()
+            .keys()
+            .any(|id| !self.watcher_clients.contains_key(id) && !self.invisible_clients.contains(id))
+    }
+    fn set_client_visibility(&mut self, client_id: ClientId, visible: bool) -> Result<()> {
+        let was_invisible = self.invisible_clients.contains(&client_id);
+        if visible {
+            if !was_invisible {
+                return Ok(());
+            }
+            self.invisible_clients.remove(&client_id);
+        } else {
+            if was_invisible {
+                return Ok(());
+            }
+            self.invisible_clients.insert(client_id);
+        }
+        for tab in self.tabs.values_mut() {
+            tab.set_client_visibility(client_id, visible);
+            tab.refresh_visual_updates();
+        }
+        if visible {
+            for tab in self.tabs.values_mut() {
+                tab.set_force_render();
+            }
+            if let Some(&tab_id) = self.active_tab_ids.get(&client_id) {
+                if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                    tab.set_should_clear_display_before_rendering();
+                }
+            }
+            self.render(None)?;
+        }
+        Ok(())
+    }
     pub fn render(&mut self, plugin_render_assets: Option<Vec<PluginRenderAsset>>) -> Result<()> {
         // here we schedule the RenderToClients background job which debounces renders every 10ms
         // rather than actually rendering
@@ -5897,11 +5947,7 @@ impl Screen {
         let err_context = "failed to render screen";
 
         // Separate rendering for regular clients and watchers
-        let has_regular_clients = self
-            .connected_clients
-            .borrow()
-            .keys()
-            .any(|id| !self.watcher_clients.contains_key(id));
+        let has_regular_clients = self.has_visible_regular_clients();
         let has_watchers = !self.watcher_clients.is_empty(); // No change needed
 
         self.sync_structured_client_viewports();
@@ -5936,17 +5982,22 @@ impl Screen {
                 self.sixel_host_capabilities.clone(),
                 self.structured_render_clients.clone(),
             );
+            output.set_lazy_fps(self.lazy_focused_fps, self.lazy_unfocused_fps);
 
-            output.collect_ansi_pane_contents =
-                self.pane_render_subscribers.values().any(|s| s.ansi);
+            let has_ansi_subscribers = self.pane_render_subscribers.values().any(|s| s.ansi);
+            let collect_pane_contents =
+                !self.pane_render_subscribers.is_empty() || self.plugins_need_pane_contents;
+            output.collect_pane_contents = collect_pane_contents;
+            output.collect_ansi_pane_contents = has_ansi_subscribers;
 
             for (tab_index, tab) in &mut self.tabs {
-                if tab.has_selectable_tiled_panes() {
+                tab.refresh_visual_updates();
+                if tab.has_visible_clients() && tab.has_selectable_tiled_panes() {
                     // Pass None for normal client rendering
                     tab.render(&mut output, None)
                         .context(err_context)
                         .non_fatal();
-                } else if !tab.is_pending() {
+                } else if !tab.is_pending() && !tab.has_selectable_tiled_panes() {
                     tabs_to_close.push(*tab_index);
                 }
             }
@@ -5966,17 +6017,25 @@ impl Screen {
                     .senders
                     .send_to_background_jobs(BackgroundJob::RenderToClientsAt(deadline));
             }
-            let pane_render_report = output.drain_pane_render_report();
+            let delayed_render_ms = output.lazy_delayed_render_ms;
+            let collect_any_pane_report = collect_pane_contents || output.collect_ansi_pane_contents;
+            let pane_render_report = if collect_any_pane_report {
+                output.drain_pane_render_report()
+            } else {
+                PaneRenderReport::default()
+            };
 
             // Subscriber delivery — gated behind is_empty() for zero overhead
-            if !self.pane_render_subscribers.is_empty() {
+            if collect_any_pane_report && !self.pane_render_subscribers.is_empty() {
                 self.deliver_to_pane_subscribers_from_report(&pane_render_report);
             }
 
-            let _ = self
-                .bus
-                .senders
-                .send_to_plugin(PluginInstruction::PaneRenderReport(pane_render_report));
+            if collect_any_pane_report {
+                let _ = self
+                    .bus
+                    .senders
+                    .send_to_plugin(PluginInstruction::PaneRenderReport(pane_render_report));
+            }
 
             non_watcher_output_was_dirty = output.is_dirty();
 
@@ -6085,6 +6144,14 @@ impl Screen {
             }
 
             let single_pane_names_changed = self.update_single_pane_tab_names();
+            if let Some(delay_ms) = delayed_render_ms {
+                let deadline =
+                    std::time::Instant::now() + std::time::Duration::from_millis(delay_ms);
+                let _ = self
+                    .bus
+                    .senders
+                    .send_to_background_jobs(BackgroundJob::RenderToClientsAt(deadline));
+            }
             if bell_state_changed || single_pane_names_changed {
                 self.log_and_report_session_state()?;
             }
@@ -6697,6 +6764,14 @@ impl Screen {
         tab.update_grapheme_clusters(self.grapheme_clusters);
         tab.set_live_views(self.live_views.clone());
         self.tabs.insert(tab_id, tab);
+        let hidden_clients: Vec<ClientId> = self.invisible_clients.iter().copied().collect();
+        if !hidden_clients.is_empty() {
+            if let Some(tab) = self.tabs.get_mut(&tab_id) {
+                for client_id in hidden_clients {
+                    tab.set_client_visibility(client_id, false);
+                }
+            }
+        }
         Ok(())
     }
     pub fn apply_layout(
@@ -7005,6 +7080,7 @@ impl Screen {
 
     pub fn remove_client(&mut self, client_id: ClientId) -> Result<()> {
         let err_context = || format!("failed to remove client {client_id}");
+        self.invisible_clients.remove(&client_id);
         if !self.recently_disconnected_clients.contains(&client_id) {
             if self.recently_disconnected_clients.len() >= RECENTLY_DISCONNECTED_CLIENTS_LIMIT {
                 self.recently_disconnected_clients.pop_front();
@@ -9427,8 +9503,12 @@ impl Screen {
         let mut vte_bytes = Some(vte_bytes);
         let mut title_changed = false;
         let mut answers_typed_input = false;
+        let mut visible_output = false;
         for tab in self.get_tabs_mut().values_mut() {
             if tab.has_terminal_pid(pid) {
+                if tab.has_visible_clients() {
+                    visible_output = true;
+                }
                 if let Some(bytes) = vte_bytes.take() {
                     let title_before = tab
                         .get_pane_with_id(PaneId::Terminal(pid))
@@ -9453,12 +9533,21 @@ impl Screen {
         if vte_bytes.is_none() {
             self.attention_output(pid);
         }
-        let render_request = if answers_typed_input {
-            BackgroundJob::RenderToClientsNow
-        } else {
-            BackgroundJob::RenderToClients
-        };
-        let _ = self.bus.senders.send_to_background_jobs(render_request);
+        if answers_typed_input {
+            let _ = self
+                .bus
+                .senders
+                .send_to_background_jobs(BackgroundJob::RenderToClientsNow);
+        } else if visible_output
+            || !self.watcher_clients.is_empty()
+            || !self.pane_render_subscribers.is_empty()
+            || self.plugins_need_pane_contents
+        {
+            let _ = self
+                .bus
+                .senders
+                .send_to_background_jobs(BackgroundJob::RenderToClients);
+        }
         Ok(vte_bytes)
     }
     fn finish_pane_creation(
@@ -11004,6 +11093,8 @@ pub(crate) fn screen_thread_main(
     let host_notification_protocol = config_options
         .host_notification_protocol
         .unwrap_or_default();
+    let lazy_focused_fps = config_options.lazy_focused_fps.unwrap_or(30);
+    let lazy_unfocused_fps = config_options.lazy_unfocused_fps.unwrap_or(10);
     let arrow_fonts = !config_options.simplified_ui.unwrap_or_default();
     let pane_frame_style = PaneFrameStyle::from_options(&config_options);
     let auto_layout = config_options.auto_layout.unwrap_or(true);
@@ -11187,6 +11278,8 @@ pub(crate) fn screen_thread_main(
     } else {
         screen.resolve_default_theme_mode().non_fatal();
     }
+    screen.lazy_focused_fps = lazy_focused_fps;
+    screen.lazy_unfocused_fps = lazy_unfocused_fps;
 
     let mut pending_tab_ids: HashSet<usize> = HashSet::new();
     let mut pending_tab_switches: HashSet<(usize, ClientId)> = HashSet::new(); // usize is the
@@ -11197,11 +11290,15 @@ pub(crate) fn screen_thread_main(
         HashMap::new();
     let mut plugin_loading_message_cache = HashMap::new();
     let mut keybind_intercepts = HashMap::new();
+    let mut deferred_screen_events: VecDeque<(ScreenInstruction, ErrorContext)> = VecDeque::new();
     loop {
-        let (event, mut err_ctx) = screen
-            .bus
-            .recv()
-            .context("failed to receive event on channel")?;
+        let (event, mut err_ctx) = match deferred_screen_events.pop_front() {
+            Some(ev) => ev,
+            None => screen
+                .bus
+                .recv()
+                .context("failed to receive event on channel")?,
+        };
         let screen_context: ScreenContext = (&event).into();
         err_ctx.add_call(ContextType::Screen(screen_context));
 
@@ -11217,12 +11314,36 @@ pub(crate) fn screen_thread_main(
 
         match event {
             ScreenInstruction::PtyBytes(pid, vte_bytes) => {
-                if let Some(vte_bytes) = screen.apply_pty_bytes(pid, vte_bytes)? {
-                    if !screen.pane_will_never_be_created(&PaneId::Terminal(pid)) {
-                        pending_events_waiting_for_pane
-                            .entry(PaneId::Terminal(pid))
-                            .or_default()
-                            .push(ScreenInstruction::PtyBytes(pid, vte_bytes));
+                let mut pty_batches: Vec<(u32, VteBytes)> = Vec::new();
+                let mut current_pid = pid;
+                let mut current_bytes = vte_bytes;
+                while let Some(next) = screen.bus.try_recv() {
+                    match next {
+                        Ok((ScreenInstruction::PtyBytes(next_pid, next_bytes), _)) => {
+                            if next_pid == current_pid {
+                                current_bytes.extend(next_bytes);
+                            } else {
+                                pty_batches.push((current_pid, std::mem::take(&mut current_bytes)));
+                                current_pid = next_pid;
+                                current_bytes = next_bytes;
+                            }
+                        },
+                        Ok((next_instruction, next_ctx)) => {
+                            deferred_screen_events.push_back((next_instruction, next_ctx));
+                            break;
+                        },
+                        Err(_) => break,
+                    }
+                }
+                pty_batches.push((current_pid, current_bytes));
+                for (pid, bytes) in pty_batches {
+                    if let Some(vte_bytes) = screen.apply_pty_bytes(pid, bytes)? {
+                        if !screen.pane_will_never_be_created(&PaneId::Terminal(pid)) {
+                            pending_events_waiting_for_pane
+                                .entry(PaneId::Terminal(pid))
+                                .or_default()
+                                .push(ScreenInstruction::PtyBytes(pid, vte_bytes));
+                        }
                     }
                 }
             },
@@ -16196,6 +16317,12 @@ pub(crate) fn screen_thread_main(
             },
             ScreenInstruction::SetLiveViewReleaseKey(release_key) => {
                 screen.set_live_view_release_key(release_key);
+            },
+            ScreenInstruction::PluginSubscribedToPaneContents(has_subscribers) => {
+                screen.plugins_need_pane_contents = has_subscribers;
+            },
+            ScreenInstruction::SetClientVisibility(client_id, visible) => {
+                screen.set_client_visibility(client_id, visible)?;
             },
             ScreenInstruction::UpdateBackgroundPluginSubscriptions(
                 plugin_id,

@@ -657,6 +657,15 @@ pub struct Options {
     )]
     #[serde(default)]
     pub mode_hints_when_bars_hidden: Option<bool>,
+    /// Maximum render frame rate (FPS) for the focused pane. 0 disables the limit.
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub lazy_focused_fps: Option<u32>,
+
+    /// Maximum render frame rate (FPS) for unfocused visible panes. 0 disables the limit.
+    #[clap(long, value_parser)]
+    #[serde(default)]
+    pub lazy_unfocused_fps: Option<u32>,
 }
 
 #[derive(ValueEnum, Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
@@ -876,6 +885,8 @@ impl Options {
         let mode_hints_when_bars_hidden = other
             .mode_hints_when_bars_hidden
             .or(self.mode_hints_when_bars_hidden);
+        let lazy_focused_fps = other.lazy_focused_fps.or(self.lazy_focused_fps);
+        let lazy_unfocused_fps = other.lazy_unfocused_fps.or(self.lazy_unfocused_fps);
 
         Options {
             stacked_pane_list_orientation,
@@ -956,6 +967,8 @@ impl Options {
             bars_hidden_on_start,
             hidden_bars_notification,
             mode_hints_when_bars_hidden,
+            lazy_focused_fps,
+            lazy_unfocused_fps,
         }
     }
 }

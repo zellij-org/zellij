@@ -1983,7 +1983,11 @@ pub struct Output {
     osc8_hyperlinks: bool,
     pane_render_report: PaneRenderReport,
     pub(crate) synchronized_render_deadline: Option<std::time::Instant>,
+    pub collect_pane_contents: bool,
     pub collect_ansi_pane_contents: bool,
+    lazy_focused_fps: u32,
+    lazy_unfocused_fps: u32,
+    pub lazy_delayed_render_ms: Option<u64>,
     cursor_coordinates: Option<(usize, usize)>,
     client_cursor: HashMap<ClientId, CursorState>,
 }
@@ -2016,6 +2020,29 @@ impl Output {
         }
     }
 
+    pub fn set_lazy_fps(&mut self, focused_fps: u32, unfocused_fps: u32) {
+        self.lazy_focused_fps = focused_fps;
+        self.lazy_unfocused_fps = unfocused_fps;
+    }
+    pub fn lazy_render_interval_ms(&self, focused: bool) -> Option<u64> {
+        let fps = if focused {
+            self.lazy_focused_fps
+        } else {
+            self.lazy_unfocused_fps
+        };
+        if fps == 0 {
+            None
+        } else {
+            Some((1000u64 / fps.max(1) as u64).max(1))
+        }
+    }
+    pub fn request_delayed_render(&mut self, remaining: std::time::Duration) {
+        let ms = remaining.as_millis().max(1) as u64;
+        self.lazy_delayed_render_ms = Some(match self.lazy_delayed_render_ms {
+            Some(existing) => existing.min(ms),
+            None => ms,
+        });
+    }
     pub fn add_clients(
         &mut self,
         client_ids: &HashSet<ClientId>,
@@ -3479,6 +3506,8 @@ pub struct OutputBuffer {
     styled_underlines: bool,
     last_changed_line: Option<usize>,
     shifted_up: usize,
+    dirty_line_flags: Vec<bool>,
+    track_changes: bool,
 }
 
 impl Default for OutputBuffer {
@@ -3489,6 +3518,8 @@ impl Default for OutputBuffer {
             styled_underlines: true,
             last_changed_line: None,
             shifted_up: 0,
+            dirty_line_flags: Vec::new(),
+            track_changes: true,
         }
     }
 }
@@ -3514,24 +3545,53 @@ fn spread_to_wrapped_lines(fresh: &mut [bool], viewport: &[Row]) {
 }
 
 impl OutputBuffer {
-    pub fn update_line(&mut self, line_index: usize) {
-        let line_index = line_index + self.shifted_up;
-        if self.should_update_all_lines || self.last_changed_line == Some(line_index) {
+    #[inline]
+    fn mark_line_dirty(&mut self, line_index: usize) {
+        if line_index >= self.dirty_line_flags.len() {
+            self.dirty_line_flags.resize(line_index + 1, false);
+        }
+        if !self.dirty_line_flags[line_index] {
+            self.dirty_line_flags[line_index] = true;
+            self.changed_lines.insert(line_index);
+        }
+    }
+    pub fn set_track_changes(&mut self, track: bool) {
+        if track == self.track_changes {
             return;
         }
-        self.changed_lines.insert(line_index);
+        self.track_changes = track;
+        if track {
+            self.changed_lines.clear();
+            for flag in self.dirty_line_flags.iter_mut() {
+                *flag = false;
+            }
+            self.should_update_all_lines = true;
+            self.last_changed_line = None;
+            self.shifted_up = 0;
+        }
+    }
+    #[inline]
+    pub fn update_line(&mut self, line_index: usize) {
+        if !self.track_changes || self.should_update_all_lines {
+            return;
+        }
+        let line_index = line_index + self.shifted_up;
+        if self.last_changed_line == Some(line_index) {
+            return;
+        }
+        self.mark_line_dirty(line_index);
         self.last_changed_line = Some(line_index);
     }
     pub fn update_lines(&mut self, start: usize, end: usize) {
-        if !self.should_update_all_lines {
+        if self.track_changes && !self.should_update_all_lines {
             for idx in start..=end {
-                self.changed_lines.insert(idx + self.shifted_up);
+                self.mark_line_dirty(idx + self.shifted_up);
             }
             self.last_changed_line = None;
         }
     }
     pub fn note_scroll_up(&mut self, viewport_height: usize) {
-        if self.should_update_all_lines {
+        if !self.track_changes || self.should_update_all_lines {
             return;
         }
         if self.shifted_up + 1 >= viewport_height {
@@ -3539,8 +3599,7 @@ impl OutputBuffer {
             return;
         }
         self.shifted_up += 1;
-        self.changed_lines
-            .insert(viewport_height - 1 + self.shifted_up);
+        self.mark_line_dirty(viewport_height - 1 + self.shifted_up);
         self.last_changed_line = None;
     }
     pub fn renders_all_lines(&self) -> bool {
@@ -3568,11 +3627,17 @@ impl OutputBuffer {
         changed
     }
     pub fn update_all_lines(&mut self) {
+        if !self.track_changes {
+            return;
+        }
         self.clear();
         self.should_update_all_lines = true;
     }
     pub fn clear(&mut self) {
         self.changed_lines.clear();
+        for flag in self.dirty_line_flags.iter_mut() {
+            *flag = false;
+        }
         self.should_update_all_lines = false;
         self.last_changed_line = None;
         self.shifted_up = 0;

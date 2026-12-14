@@ -877,6 +877,17 @@ impl WasmBridge {
             plugin_map.remove_plugins(pid).into_iter().collect()
         };
 
+        // Check if any removed plugin was subscribed to pane render reports
+        let was_subscribed_to_pane_render =
+            plugins_to_cleanup
+                .iter()
+                .any(|((_, _), (_, subscriptions, _))| {
+                    subscriptions
+                        .lock()
+                        .unwrap()
+                        .contains(&EventType::PaneRenderReport)
+                });
+
         // Schedule cleanup on each plugin's pinned thread
         for ((plugin_id, client_id), (running_plugin, subscriptions, workers)) in plugins_to_cleanup
         {
@@ -964,6 +975,10 @@ impl WasmBridge {
         let _ = self
             .senders
             .send_to_background_jobs(BackgroundJob::ReportPluginList(plugin_list));
+
+        if was_subscribed_to_pane_render {
+            self.notify_screen_of_pane_render_subscription_change();
+        }
 
         Ok(())
     }
@@ -2228,6 +2243,25 @@ impl WasmBridge {
 
         self.previous_pane_render_report = Some(pane_render_report);
         Ok(())
+    }
+
+    pub fn notify_screen_of_pane_render_subscription_change(&self) {
+        let any_plugin_needs_pane_contents = {
+            let mut plugin_map = self.plugin_map.lock().unwrap();
+            plugin_map
+                .running_plugins_and_subscriptions()
+                .iter()
+                .any(|(_, _, _, subs)| {
+                    subs.lock()
+                        .unwrap()
+                        .contains(&EventType::PaneRenderReport)
+                })
+        };
+        let _ = self
+            .senders
+            .send_to_screen(ScreenInstruction::PluginSubscribedToPaneContents(
+                any_plugin_needs_pane_contents,
+            ));
     }
 
     pub fn notify_screen_of_background_plugin_subscriptions(

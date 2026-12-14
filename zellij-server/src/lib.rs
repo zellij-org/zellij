@@ -252,6 +252,7 @@ pub enum ServerInstruction {
     /// Relay a forwarded-query dispatch from Screen to the server main
     /// loop. The main loop writes `ServerToClientMsg::ForwardQueryToHost`
     ForwardQueryToHost(u32, Vec<u8>, bool),
+    UpdateWindowVisibility(HashSet<u64>),
     KeyPassthroughChanged(ClientId, PaneId, PaneId, bool, Option<Direction>, bool),
     EmitNestedSessionFrameToClient(ClientId, Vec<u8>),
     HostProgramStatus(Option<zellij_utils::attention::HostProgramStatus>),
@@ -335,6 +336,7 @@ impl From<&ServerInstruction> for ServerContext {
                 ServerContext::ClearCommandOutputFlash
             },
             ServerInstruction::ForwardQueryToHost(..) => ServerContext::ForwardQueryToHost,
+            ServerInstruction::UpdateWindowVisibility(..) => ServerContext::UpdateWindowVisibility,
             ServerInstruction::KeyPassthroughChanged(..) => ServerContext::KeyPassthroughChanged,
             ServerInstruction::EmitNestedSessionFrameToClient(..) => {
                 ServerContext::EmitNestedSessionFrameToClient
@@ -3444,6 +3446,54 @@ theme \"first\"
     }
 }
 
+#[cfg(unix)]
+fn peer_window_id(stream: &interprocess::local_socket::Stream) -> Option<u64> {
+    use std::os::fd::AsRawFd;
+    let fd = match stream {
+        interprocess::local_socket::Stream::UdSocket(s) => s.inner().as_raw_fd(),
+        #[allow(unreachable_patterns)]
+        _ => return None,
+    };
+    let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    let res = unsafe {
+        libc::getsockopt(
+            fd,
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            &mut cred as *mut _ as *mut libc::c_void,
+            &mut len,
+        )
+    };
+    if res != 0 {
+        return None;
+    }
+    let environ = std::fs::read(format!("/proc/{}/environ", cred.pid)).ok()?;
+    for entry in environ.split(|b| *b == 0) {
+        if let Some(v) = entry.strip_prefix(b"WINDOWID=") {
+            let s = std::str::from_utf8(v).ok()?;
+            if let Some(hex) = s.strip_prefix("0x") {
+                return u64::from_str_radix(hex, 16).ok();
+            }
+            return s.parse::<u64>().ok();
+        }
+    }
+    None
+}
+
+fn lazy_control_socket_path(socket_path: &PathBuf) -> PathBuf {
+    let mut dir = socket_path
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    dir.push("lazy_control");
+    let name = socket_path
+        .file_name()
+        .map(|n| n.to_os_string())
+        .unwrap_or_default();
+    dir.join(name)
+}
+
 pub fn start_server(os_input: Box<dyn ServerOsApi>, socket_path: PathBuf) {
     info!("Starting Zellij server!");
 
@@ -3484,7 +3534,12 @@ fn handle_new_connection(
     to_server: SenderWithContext<ServerInstruction>,
     stream: interprocess::local_socket::Stream,
     #[cfg(windows)] reply_stream: interprocess::local_socket::Stream,
+    client_windows: Arc<RwLock<HashMap<ClientId, u64>>>,
 ) -> Result<()> {
+    #[cfg(unix)]
+    let window_id = peer_window_id(&stream);
+    #[cfg(not(unix))]
+    let window_id: Option<u64> = None;
     let mut receiver: IpcReceiverWithContext<ClientToServerMsg> =
         IpcReceiverWithContext::new(stream);
 
@@ -3620,6 +3675,8 @@ fn handle_new_connection(
                 first_instruction,
                 #[cfg(windows)]
                 reply_stream,
+                client_windows,
+                window_id,
             );
         },
     }
@@ -3648,8 +3705,13 @@ fn handle_client_connection(
     receiver: IpcReceiverWithContext<ClientToServerMsg>,
     first_instruction: ClientToServerMsg,
     #[cfg(windows)] reply_stream: interprocess::local_socket::Stream,
+    client_windows: Arc<RwLock<HashMap<ClientId, u64>>>,
+    window_id: Option<u64>,
 ) -> Result<()> {
     let client_id = session_state.write().unwrap().new_client();
+    if let Some(window_id) = window_id {
+        client_windows.write().unwrap().insert(client_id, window_id);
+    }
 
     #[cfg(windows)]
     let registered = os_input.register_client_with_reply(client_id, reply_stream);
@@ -3983,6 +4045,8 @@ pub fn start_server_impl(
     let to_server = SenderWithContext::new(to_server);
     let session_data: Arc<RwLock<Option<SessionMetaData>>> = Arc::new(RwLock::new(None));
     let session_state = Arc::new(RwLock::new(SessionState::new()));
+    let client_windows: Arc<RwLock<HashMap<ClientId, u64>>> = Arc::new(RwLock::new(HashMap::new()));
+    let latest_visible_windows: Arc<RwLock<Option<HashSet<u64>>>> = Arc::new(RwLock::new(None));
 
     if install_panic_hook {
         std::panic::set_hook({
@@ -4010,6 +4074,7 @@ pub fn start_server_impl(
             let to_server = to_server.clone();
             let socket_path = socket_path.clone();
             let server_socket = server_socket.clone();
+            let client_windows = client_windows.clone();
             move || {
                 let listener = match server_socket.bind() {
                     Ok(listener) => listener,
@@ -4037,19 +4102,31 @@ pub fn start_server_impl(
                     let session_data = session_data.clone();
                     let session_state = session_state.clone();
                     let to_server = to_server.clone();
+                    let client_windows = client_windows.clone();
                     let spawn_result = thread::Builder::new()
                         .name("server_router".to_string())
                         .spawn(move || {
+                            #[cfg(not(windows))]
                             handle_new_connection(
                                 session_data,
                                 session_state,
                                 os_input,
                                 to_server,
                                 stream,
-                                #[cfg(windows)]
-                                reply_stream,
+                                client_windows,
                             )
-                            .fatal()
+                            .fatal();
+                            #[cfg(windows)]
+                            handle_new_connection(
+                                session_data,
+                                session_state,
+                                os_input,
+                                to_server,
+                                stream,
+                                reply_stream,
+                                client_windows,
+                            )
+                            .fatal();
                         });
                     if let Err(err) = spawn_result {
                         log::error!("Failed to spawn router thread: {:?}", err);
@@ -4082,6 +4159,45 @@ pub fn start_server_impl(
                 }
             }
         });
+
+    #[cfg(unix)]
+    {
+        let control_path = lazy_control_socket_path(&socket_path);
+        let _ = std::fs::remove_file(&control_path);
+        if let Some(parent) = control_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(listener) = std::os::unix::net::UnixListener::bind(&control_path) {
+            let to_server = to_server.clone();
+            let latest_visible_windows = latest_visible_windows.clone();
+            let _ = thread::Builder::new()
+                .name("visibility_ipc".to_string())
+                .spawn(move || {
+                    use std::io::{BufRead, BufReader};
+                    for stream in listener.incoming() {
+                        let Ok(stream) = stream else { continue };
+                        let to_server = to_server.clone();
+                        let latest_visible_windows = latest_visible_windows.clone();
+                        thread::spawn(move || {
+                            let mut reader = BufReader::new(stream);
+                            let mut line = String::new();
+                            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                                if let Some(rest) = line.trim().strip_prefix("set") {
+                                    let visible: HashSet<u64> = rest
+                                        .split_whitespace()
+                                        .filter_map(|w| w.parse::<u64>().ok())
+                                        .collect();
+                                    *latest_visible_windows.write().unwrap() = Some(visible.clone());
+                                    let _ = to_server
+                                        .send(ServerInstruction::UpdateWindowVisibility(visible));
+                                }
+                                line.clear();
+                            }
+                        });
+                    }
+                });
+        }
+    }
 
     let mut last_attached_client_count = 0;
     let mut delete_session_on_exit = false;
@@ -4380,6 +4496,16 @@ pub fn start_server_impl(
                             host_terminal_env,
                         ))
                         .unwrap();
+                    let window_id = client_windows.read().unwrap().get(&client_id).copied();
+                    let visible_set = latest_visible_windows.read().unwrap().clone();
+                    if let (Some(window_id), Some(visible_set)) = (window_id, visible_set) {
+                        let _ = session_data.senders.send_to_screen(
+                            ScreenInstruction::SetClientVisibility(
+                                client_id,
+                                visible_set.contains(&window_id),
+                            ),
+                        );
+                    }
                 }
             },
             ServerInstruction::AttachClient(
@@ -4494,6 +4620,16 @@ pub fn start_server_impl(
                     .senders
                     .send_to_plugin(PluginInstruction::AddClient(client_id))
                     .unwrap();
+                let window_id = client_windows.read().unwrap().get(&client_id).copied();
+                let visible_set = latest_visible_windows.read().unwrap().clone();
+                if let (Some(window_id), Some(visible_set)) = (window_id, visible_set) {
+                    let _ = session_data.senders.send_to_screen(
+                        ScreenInstruction::SetClientVisibility(
+                            client_id,
+                            visible_set.contains(&window_id),
+                        ),
+                    );
+                }
                 let client_configuration = session_data
                     .session_configuration
                     .get_client_configuration(&client_id);
@@ -5527,6 +5663,22 @@ pub fn start_server_impl(
                     .send_to_screen(ScreenInstruction::ClearCommandOutputFlash(pane_id))
                     .unwrap();
             },
+            ServerInstruction::UpdateWindowVisibility(visible_windows) => {
+                let windows = client_windows.read().unwrap().clone();
+                let senders = session_data
+                    .read()
+                    .unwrap()
+                    .as_ref()
+                    .map(|s| s.senders.clone());
+                if let Some(senders) = senders {
+                    for (client_id, window_id) in windows {
+                        let _ = senders.send_to_screen(ScreenInstruction::SetClientVisibility(
+                            client_id,
+                            visible_windows.contains(&window_id),
+                        ));
+                    }
+                }
+            },
             ServerInstruction::ForwardQueryToHost(token, query_bytes, resolve_async) => {
                 // Pick a regular (non-watcher) client to carry the
                 // forward. Preference is the most recently active
@@ -5683,6 +5835,8 @@ pub fn start_server_impl(
     *session_data.write().unwrap() = None;
 
     server_socket.remove_on_exit();
+    #[cfg(unix)]
+    drop(std::fs::remove_file(lazy_control_socket_path(&socket_path)));
     if delete_session_on_exit {
         delete_unused_session_after_exit(&session_id, &own_session_name);
     }

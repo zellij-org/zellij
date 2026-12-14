@@ -3573,6 +3573,28 @@ impl Options {
                 },
                 None => None,
             };
+        let lazy_focused_fps =
+            match kdl_property_first_arg_as_i64_or_error!(kdl_options, "lazy_focused_fps") {
+                Some((value, _)) if value >= 0 => Some(value as u32),
+                Some((value, entry)) => {
+                    return Err(kdl_parsing_error!(
+                        format!("lazy_focused_fps must be >= 0, found '{}'", value),
+                        entry
+                    ));
+                },
+                None => None,
+            };
+        let lazy_unfocused_fps =
+            match kdl_property_first_arg_as_i64_or_error!(kdl_options, "lazy_unfocused_fps") {
+                Some((value, _)) if value >= 0 => Some(value as u32),
+                Some((value, entry)) => {
+                    return Err(kdl_parsing_error!(
+                        format!("lazy_unfocused_fps must be >= 0, found '{}'", value),
+                        entry
+                    ));
+                },
+                None => None,
+            };
         let visual_bell =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "visual_bell").map(|(v, _)| v);
         let focus_follows_mouse =
@@ -3737,6 +3759,8 @@ impl Options {
             bars_hidden_on_start,
             hidden_bars_notification,
             mode_hints_when_bars_hidden,
+            lazy_focused_fps,
+            lazy_unfocused_fps,
         })
     }
     pub fn from_string(stringified_keybindings: &String) -> Result<Self, ConfigError> {
@@ -5707,6 +5731,48 @@ impl Options {
             None
         }
     }
+    fn lazy_focused_fps_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = "// Maximum render frame rate (FPS) for the focused pane. 0 disables the limit.";
+        let create_node = |node_value: u32| -> KdlNode {
+            let mut node = KdlNode::new("lazy_focused_fps");
+            node.push(KdlValue::Base10(node_value as i64));
+            node
+        };
+        if let Some(lazy_focused_fps) = self.lazy_focused_fps {
+            let mut node = create_node(lazy_focused_fps);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(30);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn lazy_unfocused_fps_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = "// Maximum render frame rate (FPS) for unfocused visible panes. 0 disables the limit.";
+        let create_node = |node_value: u32| -> KdlNode {
+            let mut node = KdlNode::new("lazy_unfocused_fps");
+            node.push(KdlValue::Base10(node_value as i64));
+            node
+        };
+        if let Some(lazy_unfocused_fps) = self.lazy_unfocused_fps {
+            let mut node = create_node(lazy_unfocused_fps);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(10);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
     fn client_async_worker_tasks_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
         let comment_text = r#"
 // Number of background threads used by `zellij attach <url>` when it connects
@@ -6096,6 +6162,12 @@ impl Options {
         if let Some(client_async_worker_tasks) = self.client_async_worker_tasks_to_kdl(add_comments)
         {
             nodes.push(client_async_worker_tasks);
+        }
+        if let Some(lazy_focused_fps) = self.lazy_focused_fps_to_kdl(add_comments) {
+            nodes.push(lazy_focused_fps);
+        }
+        if let Some(lazy_unfocused_fps) = self.lazy_unfocused_fps_to_kdl(add_comments) {
+            nodes.push(lazy_unfocused_fps);
         }
         if let Some(dangerously_enable_paste_buffer_read) =
             self.dangerously_enable_paste_buffer_read_to_kdl(add_comments)
@@ -11792,6 +11864,24 @@ fn bars_hidden_on_start_accepts_all_and_none() {
         let options = Options::from_kdl(&document).unwrap();
         assert_eq!(options.bars_hidden_on_start, Some(expected));
     }
+}
+
+#[test]
+fn lazy_fps_options_round_trip_through_kdl() {
+    let config = Config::from_kdl(
+        "lazy_focused_fps 24\nlazy_unfocused_fps 5",
+        None,
+    )
+    .unwrap();
+    assert_eq!(config.options.lazy_focused_fps, Some(24));
+    assert_eq!(config.options.lazy_unfocused_fps, Some(5));
+    let mut serialized = Options::to_kdl(&config.options, false);
+    let mut fake_document = KdlDocument::new();
+    fake_document.nodes_mut().append(&mut serialized);
+    let reparsed =
+        Options::from_kdl(&fake_document.to_string().parse::<KdlDocument>().unwrap()).unwrap();
+    assert_eq!(reparsed.lazy_focused_fps, Some(24));
+    assert_eq!(reparsed.lazy_unfocused_fps, Some(5));
 }
 
 #[test]

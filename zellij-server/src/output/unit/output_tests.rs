@@ -3184,3 +3184,46 @@ fn graphics_media_files_are_private_and_never_reuse_an_existing_file() {
     assert!(super::super::write_private_media(&path, b"other").is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"pixels");
 }
+
+#[test]
+fn lazy_fps_interval_and_delayed_render_use_earliest_deadline() {
+    let mut output = create_test_output();
+    output.set_lazy_fps(30, 10);
+    assert_eq!(output.lazy_render_interval_ms(true), Some(33));
+    assert_eq!(output.lazy_render_interval_ms(false), Some(100));
+    output.set_lazy_fps(0, 0);
+    assert_eq!(output.lazy_render_interval_ms(true), None);
+    assert_eq!(output.lazy_render_interval_ms(false), None);
+    output.request_delayed_render(std::time::Duration::from_millis(20));
+    output.request_delayed_render(std::time::Duration::from_millis(5));
+    output.request_delayed_render(std::time::Duration::from_millis(10));
+    assert_eq!(output.lazy_delayed_render_ms, Some(5));
+}
+
+#[test]
+fn output_buffer_pauses_tracking_and_forces_full_redraw_when_resumed() {
+    let mut buffer = OutputBuffer::default();
+    buffer.clear();
+    buffer.update_line(2);
+    assert_eq!(buffer.changed_viewport_lines(5), vec![2]);
+    buffer.update_line(2);
+    assert_eq!(buffer.changed_viewport_lines(5), vec![2]);
+
+    buffer.clear();
+    buffer.set_track_changes(false);
+    buffer.update_line(1);
+    buffer.update_lines(2, 4);
+    buffer.note_scroll_up(5);
+    assert!(buffer.changed_viewport_lines(5).is_empty());
+
+    buffer.set_track_changes(true);
+    assert!(buffer.renders_all_lines());
+    assert_eq!(buffer.changed_viewport_lines(5), vec![0, 1, 2, 3, 4]);
+    buffer.clear();
+    buffer.update_line(1);
+    buffer.update_line(3);
+    buffer.update_lines(2, 2);
+    let mut changed = buffer.changed_viewport_lines(5);
+    changed.sort_unstable();
+    assert_eq!(changed, vec![1, 2, 3]);
+}

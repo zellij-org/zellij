@@ -1438,6 +1438,8 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
                 .dangerously_allow_web_serving_without_a_certificate,
             post_command_discovery_hook: options.post_command_discovery_hook,
             client_async_worker_tasks: options.client_async_worker_tasks.map(|v| v as usize),
+            lazy_focused_fps: None,
+            lazy_unfocused_fps: None,
             visual_bell: options.visual_bell,
             focus_follows_mouse: options.focus_follows_mouse,
             mouse_click_through: options.mouse_click_through,
