@@ -181,7 +181,7 @@ fn start_terminal_app(
     request: &zellij_utils::app_control::OpenWindowRequest,
 ) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    let program = std::env::current_exe()
+    let program = zellij_utils::shared::current_program()
         .map_err(|e| format!("Zellij could not find its own program file: {}", e))?;
     let mut command = Command::new(program);
     command.arg("terminal");

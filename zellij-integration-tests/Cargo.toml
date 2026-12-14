@@ -13,7 +13,7 @@ zellij-client = { path = "../zellij-client", version = "0.47.0" }
 zellij-server = { path = "../zellij-server", version = "0.47.0" }
 zellij-utils = { workspace = true }
 anyhow = { workspace = true }
-base64 = { version = "0.22", default-features = false, features = ["std"] }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 async-trait = { workspace = true }
 clap = { workspace = true }
 crossbeam = { version = "0.8", default-features = false, features = ["crossbeam-channel", "std"] }

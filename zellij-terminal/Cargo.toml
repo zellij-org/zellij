@@ -15,7 +15,7 @@ anyhow = { workspace = true }
 interprocess = { workspace = true }
 arboard = { workspace = true }
 chrono = { workspace = true }
-base64 = { version = "0.22", default-features = false, features = ["std"] }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 clap = { workspace = true }
 glow = { workspace = true }
 glutin = { workspace = true }
