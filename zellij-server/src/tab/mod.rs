@@ -5534,9 +5534,20 @@ impl Tab {
         pane_id: PaneId,
         completion: Option<NotificationEnd>,
     ) -> Result<bool> {
+        if self
+            .get_pane_with_id(pane_id)
+            .is_some_and(|pane| pane.is_held())
+        {
+            let message = format!("cannot paste into held pane {pane_id:?}");
+            if let Some(mut completion) = completion {
+                completion.set_exit_status(1);
+                completion.set_error_message(message.clone());
+            }
+            return Err(anyhow!(message));
+        }
         let bracketed_paste_begin = vec![27, 91, 50, 48, 48, 126];
         let bracketed_paste_end = vec![27, 91, 50, 48, 49, 126];
-        let bytes = without_paste_markers(bytes);
+        let bytes = zellij_utils::input::paste::sanitize_paste_bytes(bytes);
 
         let mut should_update_ui = false;
         let writes = [
@@ -5609,6 +5620,57 @@ impl Tab {
         std::mem::take(&mut self.typed_into)
     }
 
+    pub fn paste_to_terminals_on_current_tab(
+        &mut self,
+        bytes: Vec<u8>,
+        client_id: ClientId,
+        completion: Option<NotificationEnd>,
+    ) -> Result<bool> {
+        self.clear_search(client_id);
+        self.mouse_help_text_visible.clear();
+        let mut pane_ids = self.get_static_and_floating_pane_ids();
+        pane_ids.extend(
+            self.stack_list_of_member
+                .keys()
+                .filter(|member| self.pane_is_hidden_stack_list_member(member))
+                .copied(),
+        );
+        let recipients: Vec<PaneId> = pane_ids
+            .into_iter()
+            .filter(|pane_id| {
+                self.get_pane_with_id(*pane_id)
+                    .is_some_and(|pane| !pane.is_held() && !pane.exclude_from_sync())
+            })
+            .collect();
+        if recipients.is_empty() {
+            let message = format!("no live pane to paste into for client {client_id}");
+            if let Some(mut completion) = completion {
+                completion.set_exit_status(1);
+                completion.set_error_message(message.clone());
+            }
+            return Err(anyhow!(message));
+        }
+        let mut should_update_ui = false;
+        let mut completion = completion;
+        let last_index = recipients.len() - 1;
+        for (idx, pane_id) in recipients.into_iter().enumerate() {
+            self.local_input.insert(pane_id);
+            self.typed_into.insert(pane_id);
+            let pane_completion = if idx == last_index {
+                completion.take()
+            } else {
+                None
+            };
+            if self
+                .paste_to_pane_id(bytes.clone(), pane_id, pane_completion)
+                .context("failed to paste to terminals on current tab")?
+            {
+                should_update_ui = true;
+            }
+        }
+        Ok(should_update_ui)
+    }
+
     pub fn paste_to_active_terminal(
         &mut self,
         bytes: Vec<u8>,
@@ -5616,8 +5678,11 @@ impl Tab {
         completion: Option<NotificationEnd>,
     ) -> Result<bool> {
         let err_context = || format!("failed to paste to active terminal for client {client_id}");
+        self.clear_search(client_id);
+        self.mouse_help_text_visible.clear();
         if let Some(PaneId::Plugin(plugin_id)) = self.live_view_focus(client_id) {
             if self.live_views.borrow().is_captured(plugin_id, client_id) {
+                let bytes = zellij_utils::input::paste::sanitize_paste_bytes(bytes);
                 self.live_views.borrow_mut().send_paste(client_id, bytes);
                 drop(completion);
                 return Ok(false);
@@ -5627,9 +5692,12 @@ impl Tab {
             .get_active_pane_id(client_id)
             .ok_or_else(|| anyhow!("no active pane for client {client_id}"))
             .with_context(err_context)?;
-        self.local_input.insert(active_pane_id);
-        self.typed_into.insert(active_pane_id);
-        self.paste_to_pane_id(bytes, active_pane_id, completion)
+        let result = self.paste_to_pane_id(bytes, active_pane_id, completion);
+        if result.is_ok() {
+            self.local_input.insert(active_pane_id);
+            self.typed_into.insert(active_pane_id);
+        }
+        result
     }
 
     pub fn write_to_pane_id(
@@ -10067,23 +10135,8 @@ fn private_scrollback_dump_path() -> PathBuf {
     file
 }
 
-fn without_paste_markers(mut bytes: Vec<u8>) -> Vec<u8> {
-    const MARKERS: [&[u8]; 2] = [b"\x1b[200~", b"\x1b[201~"];
-    loop {
-        let found = MARKERS.iter().find_map(|marker| {
-            bytes
-                .windows(marker.len())
-                .position(|window| window == *marker)
-                .map(|start| (start, marker.len()))
-        });
-        match found {
-            Some((start, len)) => {
-                bytes.drain(start..start + len);
-            },
-            None => return bytes,
-        }
-    }
-}
+#[cfg(test)]
+use zellij_utils::input::paste::without_paste_markers;
 
 pub fn pane_rect_for_pane(
     pane: &Box<dyn Pane>,

@@ -13,6 +13,7 @@ pub mod layout;
 pub mod mouse;
 pub mod mousebinds;
 pub mod options;
+pub mod paste;
 pub mod permission;
 pub mod plugins;
 pub mod session_suggestions;
