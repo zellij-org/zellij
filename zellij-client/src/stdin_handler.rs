@@ -700,6 +700,42 @@ mod tests {
         }
     }
 
+    #[test]
+    fn split_paste_decodes_invalid_utf8_like_an_unsplit_paste() {
+        let paste = b"\x1b[200~a\xffb\x1b[201~";
+        for (split, gap) in [
+            (0, Duration::ZERO),
+            (1, LONE_ESC_FLUSH_INTERVAL - Duration::from_millis(1)),
+            (2, LONE_ESC_FLUSH_INTERVAL),
+        ] {
+            let (events, focus) = decode_timed_chunks([
+                (Duration::ZERO, &paste[..split]),
+                (gap, &paste[split..]),
+                (Duration::ZERO, b"z".as_slice()),
+            ]);
+            assert!(focus.is_empty());
+            assert_eq!(events.len(), 2);
+            assert_paste(&events[0], "a\u{fffd}b", paste);
+            assert_plain_key(&events[1], 'z');
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_after_a_flushed_escape_does_not_block_keys() {
+        let (events, _) = decode_timed_chunks([
+            (Duration::ZERO, b"\x1b".as_slice()),
+            (LONE_ESC_FLUSH_INTERVAL, b"[200~a\xffb\x1b[201~"),
+            (Duration::ZERO, b"z"),
+        ]);
+        assert!(matches!(
+            &events[0],
+            InputInstruction::KeyEvent(InputEvent::Key(key), raw)
+                if key.key == zellij_utils::vendored::termwiz::input::KeyCode::Escape
+                    && raw == b"\x1b"
+        ));
+        assert_plain_key(events.last().unwrap(), 'z');
+    }
+
     fn assert_kitty_key(
         instruction: &InputInstruction,
         expected: KeyWithModifier,

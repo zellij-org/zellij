@@ -1593,7 +1593,9 @@ impl InputParser {
                         let (c, len) = Self::first_char_and_len(s);
                         Some((c, len))
                     },
-                    _ => None,
+                    // A malformed sequence cannot be repaired by more input.
+                    // Consume it so subsequent keys can still be decoded.
+                    _ => err.error_len().map(|len| ('\u{fffd}', len)),
                 }
             },
         }
