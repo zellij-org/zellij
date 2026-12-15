@@ -297,7 +297,9 @@ fn transmitted(
         ..Default::default()
     };
     let image = DecodedImage {
-        bytes: vec![0u8; (width * height * 4) as usize],
+        bytes: (0..width * height * 4)
+            .map(|index| (index * 7 % 251) as u8)
+            .collect(),
         width,
         height,
         format: KittyFormat::Rgba32,
@@ -384,26 +386,6 @@ fn a_scaled_placement_emits_from_the_origin_of_its_cropped_variant() {
     assert_eq!(placement.source_rect.y, 10);
 }
 
-fn transmitted_pixels(grid: &mut KittyGrid, width: u32, height: u32) -> (u32, InternalImageId) {
-    let command = KittyCommand {
-        image_id: Some(1),
-        pixel_width: Some(width),
-        pixel_height: Some(height),
-        ..Default::default()
-    };
-    let image = DecodedImage {
-        bytes: (0..width * height * 4)
-            .map(|index| (index * 7 % 251) as u8)
-            .collect(),
-        width,
-        height,
-        format: KittyFormat::Rgba32,
-    };
-    let pane_image_id = grid.transmit(&command, image).expect("a transmission");
-    let internal = grid.pane_image_id_map()[&pane_image_id];
-    (pane_image_id, internal)
-}
-
 fn placed(
     grid: &mut KittyGrid,
     image: (u32, InternalImageId),
@@ -429,7 +411,7 @@ fn placed(
 #[test]
 fn a_placement_sized_to_its_whole_image_keeps_no_scaled_variant() {
     let mut grid = test_grid();
-    let image = transmitted_pixels(&mut grid, 20, 40);
+    let image = transmitted(&mut grid, 20, 40);
     let command = KittyCommand {
         image_id: Some(1),
         columns: 2,
@@ -465,7 +447,7 @@ fn a_placement_sized_to_its_whole_image_keeps_no_scaled_variant() {
 #[test]
 fn a_placement_sized_to_its_whole_image_keeps_its_columns_and_rows_with_a_cell_offset() {
     let mut grid = test_grid();
-    let image = transmitted_pixels(&mut grid, 20, 40);
+    let image = transmitted(&mut grid, 20, 40);
     let command = KittyCommand {
         image_id: Some(1),
         columns: 2,
@@ -494,7 +476,7 @@ fn a_placement_sized_to_its_whole_image_keeps_its_columns_and_rows_with_a_cell_o
 #[test]
 fn a_placement_sized_to_a_part_of_its_image_keeps_the_cropped_pixels() {
     let mut grid = test_grid();
-    let image = transmitted_pixels(&mut grid, 64, 64);
+    let image = transmitted(&mut grid, 64, 64);
     let command = KittyCommand {
         image_id: Some(1),
         source_x: 8,
@@ -529,7 +511,7 @@ fn a_placement_sized_to_a_part_of_its_image_keeps_the_cropped_pixels() {
 #[test]
 fn a_placement_with_other_columns_and_rows_than_its_image_is_scaled() {
     let mut grid = test_grid();
-    let image = transmitted_pixels(&mut grid, 20, 40);
+    let image = transmitted(&mut grid, 20, 40);
     let command = KittyCommand {
         image_id: Some(1),
         columns: 3,
@@ -572,7 +554,7 @@ fn a_cell_size_change_scales_a_placement_away_from_the_size_of_its_image_and_bac
         cell.clone(),
         Rc::new(RefCell::new(KittyImageStore::default())),
     );
-    let image = transmitted_pixels(&mut grid, 20, 40);
+    let image = transmitted(&mut grid, 20, 40);
     let command = KittyCommand {
         image_id: Some(1),
         columns: 2,
