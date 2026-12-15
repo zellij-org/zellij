@@ -1018,7 +1018,7 @@ impl StdinAnsiParser {
     }
 
     pub fn finalize_force(&mut self) -> Vec<u8> {
-        self.in_bracketed_paste = false;
+        let was_pasting = std::mem::take(&mut self.in_bracketed_paste);
         let mut partial_nested_frame = self.nested_frame_extractor.take_partial();
         let mut out = Vec::with_capacity(
             self.partial_osc.len()
@@ -1029,12 +1029,14 @@ impl StdinAnsiParser {
         );
         self.partial_scanned = 0;
         self.partial_apc_scanned = 0;
+        // The reply, APC, and nested-frame scans can each hold back a
+        // suffix. Drain downstream buffers first to preserve input order.
         out.append(&mut self.partial_osc);
         out.append(&mut self.partial_csi);
         out.append(&mut self.partial_paste);
-        out.append(&mut partial_nested_frame);
         out.append(&mut self.partial_apc);
-        if !out.is_empty() {
+        out.append(&mut partial_nested_frame);
+        if was_pasting || !out.is_empty() {
             self.inner = InputParser::new();
         }
         out

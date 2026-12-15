@@ -14,6 +14,8 @@ const LONE_ESC_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 // Allow split markers to survive read gaps around 50 ms while bounding the
 // delay for ordinary input such as Alt+[.
 const PASTE_START_FLUSH_INTERVAL: Duration = Duration::from_millis(500);
+// Allow 1 s gaps between paste fragments and recover well within 6 s.
+const PASTE_IDLE_TIMEOUT: Duration = Duration::from_secs(3);
 const PARTIAL_REPLY_FLUSH_GUARD: Duration = Duration::from_millis(1000);
 use zellij_utils::{
     channels::SenderWithContext,
@@ -130,8 +132,8 @@ pub(crate) fn stdin_loop(
     let mut needs_finalization = false;
     let mut reply_in_progress_since: Option<Instant> = None;
     'stdin: loop {
-        let timeout =
-            needs_finalization.then(|| stdin_flush_interval(&stdin_ansi_parser.lock().unwrap()));
+        let timeout = needs_finalization
+            .then(|| stdin_flush_interval(&stdin_ansi_parser.lock().unwrap(), &input_parser));
         match if let Some(timeout) = timeout {
             stdin_rx.recv_timeout(timeout)
         } else {
@@ -247,6 +249,7 @@ pub(crate) fn stdin_loop(
                 }
                 let drained = finalize_stdin_partial(
                     &mut stdin_ansi_parser.lock().unwrap(),
+                    &input_parser,
                     reply_in_progress_since
                         .map(|since| since.elapsed())
                         .unwrap_or_default(),
@@ -271,16 +274,23 @@ pub(crate) fn stdin_loop(
     }
 }
 
-fn stdin_flush_interval(parser: &StdinAnsiParser) -> Duration {
-    if parser.has_partial_paste_start() {
+fn stdin_flush_interval(parser: &StdinAnsiParser, input_parser: &InputParser) -> Duration {
+    if input_parser.is_pasting() {
+        PASTE_IDLE_TIMEOUT
+    } else if parser.has_partial_paste_start() {
         PASTE_START_FLUSH_INTERVAL
     } else {
         LONE_ESC_FLUSH_INTERVAL
     }
 }
 
-fn finalize_stdin_partial(parser: &mut StdinAnsiParser, elapsed: Duration) -> Option<Vec<u8>> {
-    if parser.has_partial_paste_start()
+fn finalize_stdin_partial(
+    parser: &mut StdinAnsiParser,
+    input_parser: &InputParser,
+    elapsed: Duration,
+) -> Option<Vec<u8>> {
+    if input_parser.is_pasting()
+        || parser.has_partial_paste_start()
         || (parser.pending_partial().uses_reply_flush_guard()
             && elapsed >= PARTIAL_REPLY_FLUSH_GUARD)
     {
@@ -317,8 +327,13 @@ fn drain_partial_to_keyboard<F: FnMut(InputInstruction) -> bool>(
     mut send: F,
     drained: Vec<u8>,
 ) {
-    if !drained.is_empty() {
-        current_buffer.extend_from_slice(&drained);
+    current_buffer.extend_from_slice(&drained);
+    if let Some(paste) = input_parser.finish_paste(&drained) {
+        let _ = send(InputInstruction::KeyEvent(
+            paste,
+            std::mem::take(current_buffer),
+        ));
+        return;
     }
 
     let mut events: Vec<(InputEvent, usize)> = vec![];
@@ -606,7 +621,7 @@ mod tests {
         build_startup_query_string, drain_partial_to_keyboard, extract_focus_reports,
         finalize_stdin_partial, parse_residue, realign_current_buffer, stdin_flush_interval,
         Duration, InputEvent, InputInstruction, InputParser, LONE_ESC_FLUSH_INTERVAL,
-        PASTE_START_FLUSH_INTERVAL, PIXEL_SIZE_QUERY,
+        PASTE_IDLE_TIMEOUT, PASTE_START_FLUSH_INTERVAL, PIXEL_SIZE_QUERY,
     };
     use crate::keyboard_parser::KittyKeyboardParser;
     use crate::stdin_ansi_parser::StdinAnsiParser;
@@ -626,8 +641,9 @@ mod tests {
         let mut instructions = vec![];
         let mut focus_changes = vec![];
         for (gap, chunk) in chunks {
-            if gap >= stdin_flush_interval(&ansi_parser) {
-                if let Some(drained) = finalize_stdin_partial(&mut ansi_parser, gap) {
+            if gap >= stdin_flush_interval(&ansi_parser, &input_parser) {
+                if let Some(drained) = finalize_stdin_partial(&mut ansi_parser, &input_parser, gap)
+                {
                     drain_partial_to_keyboard(
                         &mut input_parser,
                         &mut current_buffer,
@@ -734,6 +750,41 @@ mod tests {
                     && raw == b"\x1b"
         ));
         assert_plain_key(events.last().unwrap(), 'z');
+    }
+
+    #[test]
+    fn idle_paste_delivers_its_payload_and_releases_later_keys() {
+        for tail in [b"".as_slice(), b"\x1b", b"\x1b[20", b"\x1b_Gfoo\x1b"] {
+            let first = [b"\x1b[200~a\xffb\n".as_slice(), tail].concat();
+            let (events, focus) = decode_timed_chunks([
+                (Duration::ZERO, first.as_slice()),
+                (PASTE_IDLE_TIMEOUT, b"z".as_slice()),
+            ]);
+            assert!(focus.is_empty());
+            assert_eq!(events.len(), 2);
+            assert_paste(
+                &events[0],
+                &format!("a\u{fffd}b\n{}", String::from_utf8_lossy(tail)),
+                &first[6..],
+            );
+            assert_plain_key(&events[1], 'z');
+        }
+    }
+
+    #[test]
+    fn one_second_gaps_keep_a_paste_open() {
+        let second = Duration::from_secs(1);
+        let (events, focus) = decode_timed_chunks([
+            (Duration::ZERO, b"\x1b[200~".as_slice()),
+            (second, b"a"),
+            (second, b"b"),
+            (second, b"c\x1b[20"),
+            (second, b"1~z"),
+        ]);
+        assert!(focus.is_empty());
+        assert_eq!(events.len(), 2);
+        assert_paste(&events[0], "abc", b"abc\x1b[201~");
+        assert_plain_key(&events[1], 'z');
     }
 
     fn assert_kitty_key(

@@ -1691,15 +1691,12 @@ impl InputParser {
                 InputState::Pasting(offset) => {
                     let end_paste = b"\x1b[201~";
                     if let Some(idx) = self.buf.find_subsequence(offset, end_paste) {
-                        let pasted =
-                            String::from_utf8_lossy(&self.buf.as_slice()[0..idx]).to_string();
                         // Advance by the raw delimiter offset, not the lossy
                         // decoded length: U+FFFD replacement can make the
                         // String longer than the source span and would
                         // otherwise consume following input.
-                        self.buf.advance(idx + end_paste.len());
-                        callback(InputEvent::Paste(pasted), self.buf.len());
-                        self.state = InputState::Normal;
+                        let event = self.take_paste(idx, idx + end_paste.len());
+                        callback(event, self.buf.len());
                     } else {
                         self.state =
                             InputState::Pasting(self.buf.len().saturating_sub(end_paste.len()));
@@ -1913,6 +1910,24 @@ impl InputParser {
     /// Whether a bracketed paste has started and its end has not arrived.
     pub fn is_pasting(&self) -> bool {
         matches!(self.state, InputState::Pasting(_))
+    }
+
+    /// Finish an open paste after the caller's idle timeout, including any
+    /// trailing bytes the caller held while looking for an end marker.
+    pub fn finish_paste(&mut self, trailing_bytes: &[u8]) -> Option<InputEvent> {
+        if !self.is_pasting() {
+            return None;
+        }
+        self.buf.extend_with(trailing_bytes);
+        let len = self.buf.len();
+        Some(self.take_paste(len, len))
+    }
+
+    fn take_paste(&mut self, payload_len: usize, consumed: usize) -> InputEvent {
+        let pasted = String::from_utf8_lossy(&self.buf.as_slice()[..payload_len]).into_owned();
+        self.buf.advance(consumed);
+        self.state = InputState::Normal;
+        InputEvent::Paste(pasted)
     }
 
     pub fn parse_as_vec(&mut self, bytes: &[u8], maybe_more: bool) -> Vec<InputEvent> {
