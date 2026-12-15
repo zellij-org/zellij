@@ -16098,6 +16098,48 @@ pub fn moving_a_plugin_to_the_tab_of_a_client_without_a_tab_keeps_the_plugin() {
 }
 
 #[test]
+pub fn focusing_a_plugin_uses_the_tab_position_not_the_tab_id() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let (mut screen, _capture) = create_new_screen_with_theme_capture(size);
+    new_tab(&mut screen, 1, 0);
+    new_tab(&mut screen, 2, 1);
+    let run_plugin =
+        RunPluginOrAlias::from_url("file:/path/to/fake/plugin", &None, None, None).unwrap();
+    // tab id 1 is the active tab, so the plugin pane is placed in it
+    screen
+        .tabs
+        .get_mut(&1)
+        .unwrap()
+        .new_pane(
+            PaneId::Plugin(5),
+            None,
+            Some(zellij_utils::input::layout::Run::Plugin(run_plugin.clone())),
+            false,
+            true,
+            NewPanePlacement::default(),
+            Some(1),
+            None,
+        )
+        .unwrap();
+    assert!(screen.has_pane_with_pid(&PaneId::Plugin(5)));
+    // tab id 1 is now at position 0 and tab id 0 at position 1
+    assert!(screen.move_tab_to_position(1, 0));
+    screen.go_to_tab(2, 1).unwrap();
+    assert_eq!(screen.get_active_tab(1).unwrap().id, 0);
+    assert!(screen
+        .focus_plugin_pane(&run_plugin, true, false, false, 1, &mut None)
+        .unwrap());
+    assert_eq!(
+        screen.get_active_tab(1).unwrap().id,
+        1,
+        "focusing the plugin must switch to the tab that holds it"
+    );
+}
+
+#[test]
 pub fn breaking_panes_to_a_tab_index_uses_the_tab_position_not_the_tab_id() {
     let size = Size {
         cols: 121,
