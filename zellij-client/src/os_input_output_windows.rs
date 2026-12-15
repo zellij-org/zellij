@@ -191,6 +191,29 @@ pub(crate) fn connect_ipc(
     IpcSenderWithContext<zellij_utils::ipc::ClientToServerMsg>,
     IpcReceiverWithContext<zellij_utils::ipc::ServerToClientMsg>,
 )> {
+    connect_ipc_inner(path, give_up_after, true)
+}
+
+/// Connects to a newly spawned server, retrying `NotFound` until the deadline
+/// because the server can legitimately take time to create its pipes.
+pub(crate) fn connect_ipc_for_new_server(
+    path: &Path,
+    give_up_after: std::time::Duration,
+) -> std::io::Result<(
+    IpcSenderWithContext<zellij_utils::ipc::ClientToServerMsg>,
+    IpcReceiverWithContext<zellij_utils::ipc::ServerToClientMsg>,
+)> {
+    connect_ipc_inner(path, Some(give_up_after), false)
+}
+
+fn connect_ipc_inner(
+    path: &Path,
+    give_up_after: Option<std::time::Duration>,
+    fail_fast_on_not_found: bool,
+) -> std::io::Result<(
+    IpcSenderWithContext<zellij_utils::ipc::ClientToServerMsg>,
+    IpcReceiverWithContext<zellij_utils::ipc::ServerToClientMsg>,
+)> {
     let started = std::time::Instant::now();
     let (socket, reply_socket) = loop {
         match zellij_utils::pipe_pairs::connect_pair(path) {
@@ -199,7 +222,9 @@ pub(crate) fn connect_ipc(
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return Err(e),
             Err(e) => {
                 if let Some(limit) = give_up_after {
-                    if started.elapsed() >= limit {
+                    if (fail_fast_on_not_found && e.kind() == std::io::ErrorKind::NotFound)
+                        || started.elapsed() >= limit
+                    {
                         return Err(e);
                     }
                 }
