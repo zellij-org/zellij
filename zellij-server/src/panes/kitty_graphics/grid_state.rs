@@ -377,11 +377,7 @@ impl KittyGrid {
             width: source_w,
             height: source_h,
         };
-        let scaled_px = if is_scaled {
-            Some((dst_w, dst_h))
-        } else {
-            None
-        };
+        let scaled_px = is_scaled.then_some((dst_w, dst_h));
         let source_is_whole_image =
             source_x == 0 && source_y == 0 && source_w == image_width && source_h == image_height;
         if let Some(variant_key) = scaled_image_key(source_rect, scaled_px, source_is_whole_image) {
