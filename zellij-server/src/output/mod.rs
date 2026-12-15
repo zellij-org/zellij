@@ -467,6 +467,16 @@ fn flatten_kitty_frame(kitty_input: KittyFrameInput, out: &mut Vec<GraphicsRecor
                 source_height: chunk.source_px_height as u32,
                 z: chunk.z_index,
             });
+            // the host tells placements apart by their image too, so the one under the image
+            // this placement had before is still there
+            if let Some((_, _, replaced_host_image_id)) = existing {
+                if replaced_host_image_id != host_image_id {
+                    out.push(GraphicsRecord::DeletePlacement {
+                        image_id: replaced_host_image_id as u64,
+                        placement_id: host_placement_id as u64,
+                    });
+                }
+            }
             host_state.live_placements.insert(
                 key,
                 HostPlacementRecord {
@@ -1394,6 +1404,18 @@ fn serialize_kitty_frame(kitty_input: KittyFrameInput) -> Result<String> {
                 chunk.z_index
             )
             .context(err_context)?;
+            // the host tells placements apart by their image too, so the one under the image
+            // this placement had before is still there
+            if let Some((_, _, replaced_host_image_id)) = existing {
+                if replaced_host_image_id != host_image_id {
+                    write!(
+                        out,
+                        "\u{1b}_Ga=d,q=2,d=i,i={},p={}\u{1b}\\",
+                        replaced_host_image_id, host_placement_id
+                    )
+                    .context(err_context)?;
+                }
+            }
             host_state.live_placements.insert(
                 key,
                 HostPlacementRecord {
