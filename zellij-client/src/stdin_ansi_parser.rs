@@ -547,6 +547,7 @@ pub struct StdinAnsiParser {
     partial_paste: Vec<u8>,
     nested_frame_extractor: nested_session::NestedFrameExtractor,
     in_bracketed_paste: bool,
+    paste_timed_out: bool,
     startup_kitty_probe: StartupKittyProbe,
     startup_kitty_zlib_probe: StartupKittyProbe,
     startup_grapheme_cluster_probe: StartupKittyProbe,
@@ -579,6 +580,7 @@ impl StdinAnsiParser {
             partial_paste: Vec::new(),
             nested_frame_extractor: nested_session::NestedFrameExtractor::new(),
             in_bracketed_paste: false,
+            paste_timed_out: false,
             startup_kitty_probe: StartupKittyProbe::NotSent,
             startup_kitty_zlib_probe: StartupKittyProbe::NotSent,
             startup_grapheme_cluster_probe: StartupKittyProbe::NotSent,
@@ -785,6 +787,35 @@ impl StdinAnsiParser {
     pub fn feed(&mut self, bytes: &[u8]) -> ParseOutput {
         let mut out = ParseOutput::default();
         self.expire_unanswered_batches();
+        let mut residue = Vec::new();
+        // A closer before any opener identifies this read's prefix as paste
+        // data. Restore its opener before passing it to the keyboard parser.
+        let bytes = if self.paste_timed_out
+            && ![&self.partial_osc, &self.partial_csi]
+                .into_iter()
+                .filter(|partial| !partial.is_empty())
+                .any(|partial| {
+                    PASTE_START_MARKER
+                        .strip_prefix(partial.as_slice())
+                        .is_some_and(|suffix| bytes.starts_with(suffix))
+                }) {
+            match bytes
+                .windows(PASTE_END_MARKER.len())
+                .position(|window| window == PASTE_START_MARKER || window == PASTE_END_MARKER)
+            {
+                Some(i) if bytes[i..].starts_with(PASTE_END_MARKER) => {
+                    let (late_paste, rest) = bytes.split_at(i + PASTE_END_MARKER.len());
+                    self.paste_timed_out = false;
+                    residue.extend_from_slice(PASTE_START_MARKER);
+                    residue.extend_from_slice(late_paste);
+                    out.paste_spans.push(0..residue.len());
+                    rest
+                },
+                _ => bytes,
+            }
+        } else {
+            bytes
+        };
         let (bytes, nested_frames) = self.nested_frame_extractor.extract(bytes);
         let bytes = &bytes[..];
         out.nested_frames = nested_frames;
@@ -792,7 +823,6 @@ impl StdinAnsiParser {
         // Collect events first (borrow-splits the InputParser across the
         // callback and the post-processing mutations).
         let mut events = Vec::new();
-        let mut residue = Vec::new();
         self.inner.parse(
             &sanitized,
             |event| {
@@ -942,9 +972,14 @@ impl StdinAnsiParser {
         // an OSC/CSI sequence split across `feed()` calls is buffered
         // rather than leaking into residue.
         let (residue_from_replies, paste_spans) = self.strip_replies(&sanitized);
+        let offset = residue.len();
+        out.paste_spans.extend(
+            paste_spans
+                .into_iter()
+                .map(|span| span.start + offset..span.end + offset),
+        );
         residue.extend(residue_from_replies);
         out.residue = residue;
-        out.paste_spans = paste_spans;
         out.has_partial_state = !self.partial_osc.is_empty()
             || !self.partial_csi.is_empty()
             || !self.partial_paste.is_empty()
@@ -1019,6 +1054,7 @@ impl StdinAnsiParser {
 
     pub fn finalize_force(&mut self) -> Vec<u8> {
         let was_pasting = std::mem::take(&mut self.in_bracketed_paste);
+        self.paste_timed_out |= was_pasting;
         let mut partial_nested_frame = self.nested_frame_extractor.take_partial();
         let mut out = Vec::with_capacity(
             self.partial_osc.len()
@@ -1213,6 +1249,7 @@ impl StdinAnsiParser {
                     let start = out.len();
                     out.extend_from_slice(PASTE_START_MARKER);
                     self.in_bracketed_paste = true;
+                    self.paste_timed_out = false;
                     paste_span_start = Some(start);
                     i += PASTE_START_MARKER.len();
                     continue;

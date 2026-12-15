@@ -772,6 +772,51 @@ mod tests {
     }
 
     #[test]
+    fn late_paste_tail_after_idle_is_paste_through_the_closer() {
+        let payload = b"\recho sentinel\r\x1b[I";
+        let late = [payload.as_slice(), b"\x1b[201~z"].concat();
+        let (events, focus) = decode_timed_chunks([
+            (Duration::ZERO, b"\x1b[200~echo one".as_slice()),
+            (Duration::from_secs(8), late.as_slice()),
+        ]);
+        assert!(focus.is_empty());
+        assert_eq!(events.len(), 3);
+        assert_paste(&events[0], "echo one", b"echo one");
+        assert_paste(
+            &events[1],
+            "\recho sentinel\r\x1b[I",
+            &[b"\x1b[200~".as_slice(), &late[..late.len() - 1]].concat(),
+        );
+        assert_plain_key(&events[2], 'z');
+    }
+
+    #[test]
+    fn stray_paste_closer_without_timeout_leaves_input_as_keys() {
+        let (events, _) = decode_timed_chunks([(Duration::ZERO, b"a\x1b[201~z".as_slice())]);
+        assert_plain_key(events.first().unwrap(), 'a');
+        assert_plain_key(events.last().unwrap(), 'z');
+        assert!(events
+            .iter()
+            .all(|event| matches!(event, InputInstruction::KeyEvent(InputEvent::Key(_), _))));
+    }
+
+    #[test]
+    fn new_split_paste_clears_the_timeout_state() {
+        let (events, _) = decode_timed_chunks([
+            (Duration::ZERO, b"\x1b[200~a".as_slice()),
+            (PASTE_IDLE_TIMEOUT, b"\x1b[20"),
+            (Duration::ZERO, b"0~b\x1b[201~"),
+            (Duration::ZERO, b"c\x1b[201~"),
+        ]);
+        assert_paste(&events[0], "a", b"a");
+        assert_paste(&events[1], "b", b"\x1b[200~b\x1b[201~");
+        assert_plain_key(&events[2], 'c');
+        assert!(events[2..]
+            .iter()
+            .all(|event| matches!(event, InputInstruction::KeyEvent(InputEvent::Key(_), _))));
+    }
+
+    #[test]
     fn one_second_gaps_keep_a_paste_open() {
         let second = Duration::from_secs(1);
         let (events, focus) = decode_timed_chunks([
