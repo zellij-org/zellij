@@ -2341,6 +2341,147 @@ fn kitty_cropped_placements_preserve_pixels_after_cell_resize() {
     }
 }
 
+fn kitty_whole_image_placed_by_columns_and_rows(
+    parts: &KittyTestParts,
+) -> (
+    crate::panes::kitty_graphics::grid_state::KittyGrid,
+    Rc<RefCell<Option<SizeInPixels>>>,
+) {
+    use crate::panes::kitty_graphics::grid_state::{KittyGrid, KittyVerticalAnchor};
+    use crate::panes::kitty_graphics::parser::KittyCommand;
+
+    let cell = Rc::new(RefCell::new(Some(SizeInPixels {
+        width: 10,
+        height: 20,
+    })));
+    let mut grid = KittyGrid::new(cell.clone(), parts.0.clone());
+    let image_id = grid
+        .transmit(
+            &KittyCommand {
+                image_id: Some(1),
+                ..Default::default()
+            },
+            DecodedImage {
+                bytes: vec![255; 20 * 40 * 4],
+                width: 20,
+                height: 40,
+                format: KittyFormat::Rgba32,
+            },
+        )
+        .unwrap();
+    let internal = grid.pane_image_id_map()[&image_id];
+    grid.place(
+        image_id,
+        internal,
+        &KittyCommand {
+            image_id: Some(image_id),
+            placement_id: Some(1),
+            columns: 2,
+            rows: 2,
+            ..Default::default()
+        },
+        (0, 0),
+        cell.borrow().unwrap(),
+        KittyVerticalAnchor {
+            canonical_line: 0,
+            offset_px_from_line_start: 0,
+        },
+    )
+    .unwrap();
+    (grid, cell)
+}
+
+#[test]
+fn kitty_placement_that_changes_its_host_image_leaves_no_placement_behind() {
+    let parts = create_test_kitty_parts();
+    let (mut grid, cell) = kitty_whole_image_placed_by_columns_and_rows(&parts);
+    let mut host_placements = HashSet::new();
+    for size in [(10, 20), (15, 30), (10, 20)] {
+        *cell.borrow_mut() = Some(SizeInPixels {
+            width: size.0,
+            height: size.1,
+        });
+        grid.character_cell_size_possibly_changed();
+        let chunks = grid.viewport_kitty_chunks(20, 0, 50, 0, 0);
+        let output = run_kitty_frame(&parts, chunks, None);
+        let mut parser = KittyCommandParser::new();
+        for raw in extract_kitty_commands(&output) {
+            if let Some(command) = parser.parse(&raw) {
+                let command = command.unwrap();
+                let image_id = command.image_id.unwrap();
+                match (command.action, command.placement_id) {
+                    (KittyAction::Display, Some(placement_id)) => {
+                        host_placements.insert((image_id, placement_id));
+                    },
+                    (KittyAction::Delete, Some(placement_id)) => {
+                        host_placements.remove(&(image_id, placement_id));
+                    },
+                    (KittyAction::Delete, None) => {
+                        host_placements.retain(|(placed_image, _)| *placed_image != image_id);
+                    },
+                    _ => {},
+                }
+            }
+        }
+        assert_eq!(host_placements.len(), 1, "cell={size:?}");
+    }
+}
+
+#[test]
+fn kitty_placement_that_changes_its_host_image_leaves_no_structured_placement_behind() {
+    use super::super::{flatten_kitty_frame, KittyFrameInput};
+    use zellij_utils::structured_render::GraphicsRecord;
+
+    let parts = create_test_kitty_parts();
+    let (mut grid, cell) = kitty_whole_image_placed_by_columns_and_rows(&parts);
+    let mut host_state = HostKittyState::default();
+    let mut host_placements = HashSet::new();
+    for size in [(10, 20), (15, 30), (10, 20)] {
+        *cell.borrow_mut() = Some(SizeInPixels {
+            width: size.0,
+            height: size.1,
+        });
+        grid.character_cell_size_possibly_changed();
+        let chunks = grid.viewport_kitty_chunks(20, 0, 50, 0, 0);
+        let mut records = Vec::new();
+        flatten_kitty_frame(
+            KittyFrameInput {
+                chunks_by_pane: HashMap::from([(PaneId::Terminal(1), chunks)]),
+                rendered_panes: HashSet::from([PaneId::Terminal(1)]),
+                visible_panes: None,
+                kitty_image_store: &mut *parts.0.borrow_mut(),
+                host_state: &mut host_state,
+                host_display_cleared: false,
+                compressed: false,
+                local_media: false,
+            },
+            &mut records,
+        );
+        for record in records {
+            match record {
+                GraphicsRecord::Placement {
+                    image_id,
+                    placement_id,
+                    ..
+                } => {
+                    host_placements.insert((image_id, placement_id));
+                },
+                GraphicsRecord::DeletePlacement {
+                    image_id,
+                    placement_id,
+                } => {
+                    host_placements.remove(&(image_id, placement_id));
+                },
+                GraphicsRecord::DeleteImage { id } => {
+                    host_placements.retain(|(placed_image, _)| *placed_image != id);
+                },
+                _ => {},
+            }
+        }
+        assert_eq!(host_placements.len(), 1, "cell={size:?}");
+    }
+}
+
 mod cursor_shape_on_the_wire {
     use super::super::super::wire_cursor_shape;
     use crate::panes::terminal_character::CursorShape;
