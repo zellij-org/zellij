@@ -317,6 +317,30 @@ fn every_bundled_theme_meets_the_contrast_targets_for_what_it_draws() {
 }
 
 #[test]
+fn the_classic_theme_keeps_maroon_ribbon_keys() {
+    // the shortcut letters in the mode tiles (e.g. the `g` in `<g> LOCK`) are painted with the
+    // ribbon's emphasis_0; in the classic theme this is a maroon, as in the pre-0.46 default
+    // look, rather than the ribbon's near-black base color
+    use crate::input::config_blocks::slot_colour;
+    use crate::input::theme_contrast::rgb;
+    let themes = bundled_themes();
+    let classic = themes
+        .get_theme("classic")
+        .expect("classic theme is bundled");
+    for slot in ["ribbon_unselected", "ribbon_selected", "ribbon_hover"] {
+        let maroon = slot_colour(&classic.palette, slot, "emphasis_0")
+            .unwrap_or_else(|| panic!("classic defines {}", slot));
+        let (red, green, blue) = rgb(maroon);
+        assert!(
+            red >= 100 && red >= 3 * green.max(blue),
+            "classic.{}.emphasis_0 should be a maroon, got {:?}",
+            slot,
+            maroon
+        );
+    }
+}
+
+#[test]
 fn every_bundled_theme_shows_a_selected_row_apart_from_the_page() {
     use crate::input::theme_contrast::contrast;
     for (name, theme) in bundled_themes().inner() {
