@@ -6546,6 +6546,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "wasmparser",
  "x11rb",
  "zellij-client",
  "zellij-server",

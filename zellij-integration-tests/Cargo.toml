@@ -30,6 +30,7 @@ isahc = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio-tungstenite = "0.28"
+wasmparser = { version = "0.239", default-features = false, features = ["std"] }
 zellij-client = { path = "../zellij-client", version = "0.47.0", features = ["web_server_capability"] }
 zellij-server = { path = "../zellij-server", version = "0.47.0", features = ["web_server_capability"] }
 zellij-terminal = { path = "../zellij-terminal", version = "0.47.0", features = ["test-support"] }
