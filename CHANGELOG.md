@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(keybinds): new panes, Clear and RenameSession written as keybinds read back with all their options (https://github.com/zellij-org/zellij/pull/6156)
 * fix(plugins): properly run compiled assets from newer rust versions (https://github.com/zellij-org/zellij/pull/6073)
 * fix: panes would occasionally freeze when scrolled up and resized beyond their scrollback (https://github.com/zellij-org/zellij/pull/5771)
+* fix(config): saving a single change no longer fails or drops other unsaved changes (https://github.com/zellij-org/zellij/pull/6160)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
