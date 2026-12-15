@@ -1906,6 +1906,7 @@ impl Grid {
                 &mut self.lines_above,
                 &mut self.sixel_grid,
                 &mut self.kitty_grid,
+                &mut self.lines_discarded,
                 rows_before - self.height,
                 self.width,
             );
