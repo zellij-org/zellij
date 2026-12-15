@@ -1,5 +1,5 @@
 use super::parser::{DecodedImage, KittyCommand, KittyError, KittyErrorCode};
-use super::store::{InternalImageId, KittyImageStore, ScaledImageKey};
+use super::store::{InternalImageId, KittyImage, KittyImageStore, ScaledImageKey};
 use crate::panes::sixel::PixelRect;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,6 +39,7 @@ pub struct KittyPlacement {
     pub emit_x: usize,
     pub emit_y: usize,
     pub scaled_px: Option<(usize, usize)>,
+    pub source_is_whole_image: bool,
     pub dest_cells: (u16, u16),
     pub cell_offset: (u32, u32),
     pub z_index: i32,
@@ -47,10 +48,43 @@ pub struct KittyPlacement {
 
 impl KittyPlacement {
     pub fn scaled_image(&self) -> Option<ScaledImageKey> {
-        self.scaled_px.map(|size| ScaledImageKey {
-            source: self.source_rect,
-            size,
-        })
+        scaled_image_key(self.source_rect, self.scaled_px, self.source_is_whole_image)
+    }
+}
+
+// a placement that shows its whole image at the size of that image needs no variant: the image
+// itself already holds its pixels
+fn scaled_image_key(
+    source: PixelRect,
+    scaled_px: Option<(usize, usize)>,
+    source_is_whole_image: bool,
+) -> Option<ScaledImageKey> {
+    scaled_px
+        .filter(|size| !(source_is_whole_image && *size == (source.width, source.height)))
+        .map(|size| ScaledImageKey { source, size })
+}
+
+fn scaled_variant_rgba(image: &KittyImage, key: ScaledImageKey) -> Vec<u8> {
+    let source = key.source;
+    let cropped = crop_rgba(
+        &image.rgba,
+        image.width as usize,
+        image.height as usize,
+        source.x,
+        source.y as usize,
+        source.width,
+        source.height,
+    );
+    if key.size == (source.width, source.height) {
+        cropped
+    } else {
+        scale_rgba(
+            &cropped,
+            source.width,
+            source.height,
+            key.size.0,
+            key.size.1,
+        )
     }
 }
 
@@ -343,11 +377,10 @@ impl KittyGrid {
             width: source_w,
             height: source_h,
         };
-        if is_scaled {
-            let variant_key = ScaledImageKey {
-                source: source_rect,
-                size: (dst_w, dst_h),
-            };
+        let scaled_px = is_scaled.then_some((dst_w, dst_h));
+        let source_is_whole_image =
+            source_x == 0 && source_y == 0 && source_w == image_width && source_h == image_height;
+        if let Some(variant_key) = scaled_image_key(source_rect, scaled_px, source_is_whole_image) {
             let fits = dst_w
                 .checked_mul(dst_h)
                 .and_then(|pixels| pixels.checked_mul(4))
@@ -367,16 +400,7 @@ impl KittyGrid {
                 let image = store
                     .get(internal)
                     .ok_or_else(|| enoent(command, "unknown image id"))?;
-                let cropped = crop_rgba(
-                    &image.rgba,
-                    image_width,
-                    image_height,
-                    source_x,
-                    source_y,
-                    source_w,
-                    source_h,
-                );
-                scale_rgba(&cropped, source_w, source_h, dst_w, dst_h)
+                scaled_variant_rgba(image, variant_key)
             };
             self.kitty_image_store.borrow_mut().add_scaled_variant(
                 internal,
@@ -424,11 +448,8 @@ impl KittyGrid {
             source_rect,
             emit_x: 0,
             emit_y: 0,
-            scaled_px: if is_scaled {
-                Some((dst_w, dst_h))
-            } else {
-                None
-            },
+            scaled_px,
+            source_is_whole_image,
             dest_cells,
             cell_offset: (off_x as u32, off_y as u32),
             z_index: command.z_index,
@@ -884,35 +905,17 @@ impl KittyGrid {
                             Some((placement.display_rect.width, placement.display_rect.height));
                         placement.emit_x = 0;
                         placement.emit_y = 0;
-                        regenerations
-                            .push((placement.internal_id, placement.scaled_image().unwrap()));
+                        if let Some(key) = placement.scaled_image() {
+                            regenerations.push((placement.internal_id, key));
+                        }
                     }
                 }
                 for (internal, key) in regenerations {
-                    let source_rect = key.source;
                     let scaled_bytes = {
                         let store = self.kitty_image_store.borrow();
-                        match store.get(internal) {
-                            Some(image) => {
-                                let cropped = crop_rgba(
-                                    &image.rgba,
-                                    image.width as usize,
-                                    image.height as usize,
-                                    source_rect.x,
-                                    source_rect.y as usize,
-                                    source_rect.width,
-                                    source_rect.height,
-                                );
-                                Some(scale_rgba(
-                                    &cropped,
-                                    source_rect.width,
-                                    source_rect.height,
-                                    key.size.0,
-                                    key.size.1,
-                                ))
-                            },
-                            None => None,
-                        }
+                        store
+                            .get(internal)
+                            .map(|image| scaled_variant_rgba(image, key))
                     };
                     if let Some(scaled_bytes) = scaled_bytes {
                         self.kitty_image_store.borrow_mut().add_scaled_variant(
@@ -1070,7 +1073,7 @@ impl KittyGrid {
                             .saturating_sub(line_index + scrollback_size_in_lines);
                     let cell_y =
                         viewport_y_offset + line_index + image_cell_distance_from_changed_rect_top;
-                    let (source_x, source_y) = if placement.scaled_px.is_some() {
+                    let (source_x, source_y) = if placement.scaled_image().is_some() {
                         (0, 0)
                     } else {
                         (placement.source_rect.x, placement.source_rect.y as usize)
