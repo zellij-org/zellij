@@ -157,14 +157,12 @@ macro_rules! register_plugin {
         }
 
         fn main() {
-            // Register custom panic handler
-            std::panic::set_hook(Box::new(|info| {
-                report_panic(info);
-            }));
+            $crate::shim::install_panic_hook();
         }
 
         #[no_mangle]
         fn load() {
+            $crate::shim::install_panic_hook();
             STATE.with(|state| {
                 use std::collections::BTreeMap;
                 use std::convert::TryFrom;
@@ -259,6 +257,7 @@ macro_rules! register_worker {
         }
         #[no_mangle]
         pub fn $worker_name() {
+            $crate::shim::install_panic_hook();
             use zellij_tile::shim::plugin_api::message::ProtobufMessage;
             use zellij_tile::shim::prost::Message;
             let worker_display_name = std::stringify!($worker_name);
@@ -284,9 +283,7 @@ macro_rules! register_shared_plugin {
         }
 
         fn main() {
-            std::panic::set_hook(Box::new(|info| {
-                $crate::shim::report_panic(info);
-            }));
+            $crate::shim::install_panic_hook();
         }
 
         #[no_mangle]
@@ -294,6 +291,7 @@ macro_rules! register_shared_plugin {
 
         #[no_mangle]
         fn load() {
+            $crate::shim::install_panic_hook();
             STATE.with(|state| {
                 use std::collections::BTreeMap;
                 use std::convert::TryFrom;

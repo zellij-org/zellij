@@ -52,7 +52,10 @@ fn workspace_members() -> &'static Vec<WorkspaceMember> {
             WorkspaceMember {
                 crate_name: "default-plugins/fixture-plugin-for-tests",
                 build: true,
-                extra_artifacts: &["fixture-shared-plugin-for-tests"],
+                extra_artifacts: &[
+                    "fixture-shared-plugin-for-tests",
+                    "fixture_library_plugin_for_tests",
+                ],
             },
             WorkspaceMember {
                 crate_name: "default-plugins/session-manager",
