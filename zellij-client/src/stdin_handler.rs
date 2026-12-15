@@ -14,8 +14,9 @@ const LONE_ESC_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
 // Allow split markers to survive read gaps around 50 ms while bounding the
 // delay for ordinary input such as Alt+[.
 const PASTE_START_FLUSH_INTERVAL: Duration = Duration::from_millis(500);
-// Allow 1 s gaps between paste fragments and recover well within 6 s.
-const PASTE_IDLE_TIMEOUT: Duration = Duration::from_secs(3);
+// Keep a paste whose fragments arrive 1 s apart whole even when the host
+// stalls for a few seconds, and still recover within 6 s; tmux uses 5 s too.
+const PASTE_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 const PARTIAL_REPLY_FLUSH_GUARD: Duration = Duration::from_millis(1000);
 use zellij_utils::{
     channels::SenderWithContext,
