@@ -2989,6 +2989,23 @@ macro_rules! send_to_screen_priority_or_retry_queue {
     }};
 }
 
+/// Whether images can be handed to a client's terminal as local files. Where this system has a
+/// shared memory folder (`server_shm_dir`, see `shared_memory::dir_identity`) they go through
+/// shared memory, which only works if the client sees the very same folder (containers and
+/// remote sessions do not, and neither do clients too old to say which folder they use). Where it
+/// has none (macOS, Windows) they go through the temporary folder, as they always have, and the
+/// client's word is all there is to go by.
+fn client_shares_local_media(
+    client_local_media: bool,
+    client_shm_dir: Option<(u64, u64)>,
+    server_shm_dir: Option<(u64, u64)>,
+) -> bool {
+    match server_shm_dir {
+        Some(server_shm_dir) => client_local_media && client_shm_dir == Some(server_shm_dir),
+        None => client_local_media,
+    }
+}
+
 pub(crate) fn route_thread_main(
     session_data: Arc<RwLock<Option<SessionMetaData>>>,
     session_state: Arc<RwLock<SessionState>>,
@@ -3399,7 +3416,13 @@ pub(crate) fn route_thread_main(
                         ClientToServerMsg::KittyGraphicsSupport {
                             supported,
                             local_media,
+                            shm_dir,
                         } => {
+                            let local_media = client_shares_local_media(
+                                local_media,
+                                shm_dir,
+                                zellij_utils::shared_memory::dir_identity(),
+                            );
                             send_to_screen_or_retry_queue!(
                                 senders,
                                 ScreenInstruction::SetKittyGraphicsSupport {
@@ -4487,6 +4510,23 @@ fn type_into_popup(senders: &ThreadSenders, client_id: ClientId, chars: &str) {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn local_media_needs_the_same_shared_memory_folder_where_the_server_has_one() {
+        let server = Some((1, 2));
+        assert!(client_shares_local_media(true, Some((1, 2)), server));
+        assert!(!client_shares_local_media(true, Some((1, 3)), server));
+        // clients that do not say which folder they use
+        assert!(!client_shares_local_media(true, None, server));
+        assert!(!client_shares_local_media(false, Some((1, 2)), server));
+    }
+
+    #[test]
+    fn local_media_follows_the_client_where_the_server_has_no_shared_memory_folder() {
+        assert!(client_shares_local_media(true, None, None));
+        assert!(client_shares_local_media(true, Some((1, 2)), None));
+        assert!(!client_shares_local_media(false, None, None));
+    }
     use zellij_utils::input::command::RunCommand;
 
     fn configured_shell() -> Option<TerminalAction> {

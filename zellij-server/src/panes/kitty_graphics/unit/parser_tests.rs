@@ -224,11 +224,150 @@ fn unicode_placeholder_key_is_enotsupported() {
     assert_eq!(err.code, KittyErrorCode::Enotsupported);
 }
 
+fn shm_test_object(tag: &str, bytes: &[u8]) -> Option<(String, std::path::PathBuf)> {
+    let shm = std::path::Path::new("/dev/shm");
+    if !shm.is_dir() {
+        return None;
+    }
+    let name = format!("zellij-parser-test-{}-{}", std::process::id(), tag);
+    let path = shm.join(&name);
+    std::fs::write(&path, bytes).unwrap();
+    Some((name, path))
+}
+
 #[test]
-fn shared_memory_medium_is_enotsupported() {
+fn shared_memory_medium_is_read_and_unlinked() {
+    let raster = raster_12_bytes();
+    let Some((name, path)) = shm_test_object("read", &raster) else {
+        return;
+    };
     let mut parser = KittyCommandParser::new();
-    let err = parse_one(&mut parser, &raw_cmd("a=T,t=s,s=1,v=1", b"/x")).unwrap_err();
-    assert_eq!(err.code, KittyErrorCode::Enotsupported);
+    let command = parse_one(
+        &mut parser,
+        &raw_cmd("a=T,f=24,s=2,v=2,t=s", format!("/{}", name).as_bytes()),
+    )
+    .unwrap();
+    assert_eq!(command.image.unwrap().bytes, raster);
+    assert!(!path.exists());
+}
+
+#[test]
+fn shared_memory_medium_honours_the_declared_size() {
+    let mut bytes = raster_12_bytes();
+    bytes.extend_from_slice(&[9; 4084]);
+    let Some((name, path)) = shm_test_object("size", &bytes) else {
+        return;
+    };
+    let mut parser = KittyCommandParser::new();
+    let command = parse_one(
+        &mut parser,
+        &raw_cmd("a=T,f=24,s=2,v=2,t=s,S=12", name.as_bytes()),
+    )
+    .unwrap();
+    assert_eq!(command.image.unwrap().bytes, raster_12_bytes());
+    assert!(!path.exists());
+}
+
+#[test]
+fn shared_memory_medium_with_a_missing_object_is_ebadf() {
+    let mut parser = KittyCommandParser::new();
+    let err = parse_one(
+        &mut parser,
+        &raw_cmd("a=T,f=24,t=s,s=1,v=1", b"/zellij-parser-test-missing"),
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err.code,
+        KittyErrorCode::Ebadf | KittyErrorCode::Enotsupported
+    ));
+}
+
+#[cfg(unix)]
+fn shm_command_result(name: &str) -> Result<KittyCommand, KittyError> {
+    let mut parser = KittyCommandParser::new();
+    parse_one(
+        &mut parser,
+        &raw_cmd("a=T,f=24,s=2,v=2,t=s", format!("/{}", name).as_bytes()),
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_memory_symlink_is_refused_and_left_alone() {
+    let Some((_, target)) = shm_test_object("symlink-target", &raster_12_bytes()) else {
+        return;
+    };
+    let link_name = format!("zellij-parser-test-{}-link", std::process::id());
+    let link = std::path::Path::new("/dev/shm").join(&link_name);
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let err = shm_command_result(&link_name).unwrap_err();
+    assert_eq!(err.code, KittyErrorCode::Ebadf);
+    let link_survived = link.symlink_metadata().is_ok();
+    let target_survived = target.exists();
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_file(&target);
+    assert!(link_survived, "a refused symlink must not be unlinked");
+    assert!(
+        target_survived,
+        "the target of a symlink must not be touched"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_memory_fifo_is_refused_without_blocking_and_left_alone() {
+    let shm = std::path::Path::new("/dev/shm");
+    if !shm.is_dir() {
+        return;
+    }
+    let name = format!("zellij-parser-test-{}-fifo", std::process::id());
+    let path = shm.join(&name);
+    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+    let err = shm_command_result(&name).unwrap_err();
+    let survived = path.exists();
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(err.code, KittyErrorCode::Ebadf);
+    assert!(survived, "a refused entry must not be unlinked");
+}
+
+#[cfg(unix)]
+#[test]
+fn shared_memory_that_fails_to_open_is_not_unlinked() {
+    use std::os::unix::fs::PermissionsExt;
+    let Some((name, path)) = shm_test_object("unreadable", &raster_12_bytes()) else {
+        return;
+    };
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // the superuser opens it regardless, which is not the case under test
+    let is_root = unsafe { libc::geteuid() } == 0;
+    let result = shm_command_result(&name);
+    let survived = path.exists();
+    let _ = std::fs::remove_file(&path);
+    if !is_root {
+        assert_eq!(result.unwrap_err().code, KittyErrorCode::Ebadf);
+        assert!(survived, "an object that could not be opened must stay");
+    }
+}
+
+#[test]
+fn shared_memory_name_cannot_escape_the_shared_memory_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("img.bin");
+    std::fs::write(&path, raster_12_bytes()).unwrap();
+    let mut parser = KittyCommandParser::new();
+    for name in [
+        path.to_str().unwrap().to_owned(),
+        format!("/..{}", path.to_str().unwrap()),
+        "/..".to_owned(),
+    ] {
+        let err = parse_one(
+            &mut parser,
+            &raw_cmd("a=T,f=24,s=2,v=2,t=s", name.as_bytes()),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, KittyErrorCode::Enotsupported);
+    }
+    assert!(path.exists());
 }
 
 #[test]

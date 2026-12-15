@@ -227,10 +227,7 @@ fn asserted_capabilities(geometry: Geometry, capabilities: Capabilities) -> Vec<
         ClientToServerMsg::TerminalPixelDimensions {
             pixel_dimensions: geometry.pixel_dimensions(),
         },
-        ClientToServerMsg::KittyGraphicsSupport {
-            supported: true,
-            local_media: capabilities.local_media,
-        },
+        ClientToServerMsg::kitty_graphics_support(true, capabilities.local_media),
         ClientToServerMsg::SixelSupport { supported: true },
         ClientToServerMsg::StructuredRenderSupport {
             supported: true,
@@ -531,7 +528,8 @@ mod tests {
             msgs[1],
             ClientToServerMsg::KittyGraphicsSupport {
                 supported: true,
-                local_media: false
+                local_media: false,
+                shm_dir: None
             }
         );
     }
@@ -562,7 +560,8 @@ mod tests {
             msgs[1],
             ClientToServerMsg::KittyGraphicsSupport {
                 supported: true,
-                local_media: true
+                local_media: true,
+                shm_dir: zellij_utils::shared_memory::dir_identity()
             }
         );
         assert_eq!(msgs[2], ClientToServerMsg::SixelSupport { supported: true });

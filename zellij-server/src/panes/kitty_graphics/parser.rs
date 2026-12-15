@@ -7,8 +7,9 @@ const BASE64_DECODER: GeneralPurpose = GeneralPurpose::new(
     GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
 );
 
-use std::io::{Read, Seek};
+use std::io::Read;
 use std::path::Path;
+use zellij_utils::shared_memory;
 
 pub const MAX_DECODED_BYTES: usize = 104_857_600;
 pub const MAX_DIMENSION: u32 = 10_000;
@@ -35,6 +36,7 @@ pub enum KittyMedium {
     Direct,
     File,
     TempFile,
+    SharedMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -361,12 +363,7 @@ pub fn parse_control_data(control: &[u8]) -> Result<KittyCommand, KittyError> {
                     b'd' => KittyMedium::Direct,
                     b'f' => KittyMedium::File,
                     b't' => KittyMedium::TempFile,
-                    b's' => {
-                        return Err(echo.error(
-                            KittyErrorCode::Enotsupported,
-                            "shared memory transfer is not supported",
-                        ));
-                    },
+                    b's' => KittyMedium::SharedMemory,
                     _ => {
                         return Err(
                             echo.error(KittyErrorCode::Einval, "invalid transmission medium")
@@ -530,13 +527,10 @@ fn resolve_parent(path: &Path) -> Option<std::path::PathBuf> {
 }
 
 fn is_deletable_temp_file(resolved: &Path) -> bool {
-    let roots = [
-        std::env::temp_dir(),
-        std::path::PathBuf::from("/tmp"),
-        std::path::PathBuf::from("/dev/shm"),
-    ];
+    let roots = [std::env::temp_dir(), std::path::PathBuf::from("/tmp")]
+        .into_iter()
+        .chain(shared_memory::dir().map(Path::to_path_buf));
     roots
-        .iter()
         .filter_map(|root| std::fs::canonicalize(root).ok())
         .any(|root| {
             resolved
@@ -548,6 +542,17 @@ fn is_deletable_temp_file(resolved: &Path) -> bool {
 
 fn read_file_range(
     path: &Path,
+    file_len: u64,
+    command: &KittyCommand,
+    echo: &EchoFields,
+) -> Result<Vec<u8>, KittyError> {
+    let file = std::fs::File::open(path)
+        .map_err(|_| echo.error(KittyErrorCode::Ebadf, "could not read file"))?;
+    read_open_file_range(file, file_len, command, echo)
+}
+
+fn read_open_file_range(
+    mut file: std::fs::File,
     file_len: u64,
     command: &KittyCommand,
     echo: &EchoFields,
@@ -564,16 +569,8 @@ fn read_file_range(
     if length > MAX_DECODED_BYTES as u64 {
         return Err(echo.error(KittyErrorCode::Einval, "image too large"));
     }
-    let read = |path: &Path| -> std::io::Result<Vec<u8>> {
-        let mut file = std::fs::File::open(path)?;
-        if start > 0 {
-            file.seek(std::io::SeekFrom::Start(start))?;
-        }
-        let mut bytes = Vec::new();
-        file.take(length).read_to_end(&mut bytes)?;
-        Ok(bytes)
-    };
-    read(path).map_err(|_| echo.error(KittyErrorCode::Ebadf, "could not read file"))
+    shared_memory::read_range(&mut file, start, length)
+        .map_err(|_| echo.error(KittyErrorCode::Ebadf, "could not read file"))
 }
 
 fn run_payload_pipeline(
@@ -591,6 +588,21 @@ fn run_payload_pipeline(
         .map_err(|_| echo.error(KittyErrorCode::Einval, "invalid base64 payload"))?;
     let data = match command.medium {
         KittyMedium::Direct => decoded,
+        KittyMedium::SharedMemory => {
+            let name = String::from_utf8(decoded)
+                .map_err(|_| echo.error(KittyErrorCode::Ebadf, "invalid shared memory name"))?;
+            let path = shared_memory::path_for(&name).ok_or_else(|| {
+                echo.error(
+                    KittyErrorCode::Enotsupported,
+                    "shared memory transfer is not supported",
+                )
+            })?;
+            // the protocol makes the terminal responsible for removing the object
+            shared_memory::read_and_unlink(&path, |file, len| {
+                read_open_file_range(file, len, &command, &echo)
+            })
+            .map_err(|_| echo.error(KittyErrorCode::Ebadf, "could not read shared memory"))??
+        },
         KittyMedium::File | KittyMedium::TempFile => {
             let path_string = String::from_utf8(decoded)
                 .map_err(|_| echo.error(KittyErrorCode::Ebadf, "invalid file path"))?;

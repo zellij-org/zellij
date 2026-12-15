@@ -154,6 +154,14 @@ message NestedSessionFrameFromHostMsg {
 message KittyGraphicsSupportMsg {
   bool supported = 1;
   bool local_media = 2;
+  // identity of the client's shared memory folder; absent (old clients) means
+  // the server cannot tell whether it is the same one, so media is not local
+  ShmDirId shm_dir = 3;
+}
+
+message ShmDirId {
+  uint64 dev = 1;
+  uint64 ino = 2;
 }
 
 message KittyZlibSupportMsg {

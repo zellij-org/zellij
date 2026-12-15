@@ -234,6 +234,9 @@ pub enum ClientToServerMsg {
     KittyGraphicsSupport {
         supported: bool,
         local_media: bool,
+        /// (device, inode) of the client's shared memory folder when `local_media`, see
+        /// `shared_memory::dir_identity`
+        shm_dir: Option<(u64, u64)>,
     },
     KittyZlibSupport {
         supported: bool,
@@ -385,6 +388,20 @@ pub enum ExitReason {
     KickedByHost,
     CustomExitStatus(i32),
     Error(String),
+}
+
+impl ClientToServerMsg {
+    /// Tells the server whether the host terminal supports graphics, and whether it can read
+    /// images from the shared memory this client sees (`local_media`).
+    pub fn kitty_graphics_support(supported: bool, local_media: bool) -> Self {
+        ClientToServerMsg::KittyGraphicsSupport {
+            supported,
+            local_media,
+            shm_dir: local_media
+                .then(crate::shared_memory::dir_identity)
+                .flatten(),
+        }
+    }
 }
 
 impl Display for ExitReason {

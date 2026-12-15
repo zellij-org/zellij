@@ -705,6 +705,7 @@ mod tests {
             ClientToServerMsg::KittyGraphicsSupport {
                 supported: true,
                 local_media: false,
+                shm_dir: None,
             },
             ClientToServerMsg::SixelSupport { supported: true },
             ClientToServerMsg::StructuredRenderSupport {

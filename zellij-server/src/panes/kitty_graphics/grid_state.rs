@@ -2,7 +2,7 @@ use super::parser::{DecodedImage, KittyCommand, KittyError, KittyErrorCode};
 use super::store::{InternalImageId, KittyImageStore, ScaledImageKey};
 use crate::panes::sixel::PixelRect;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use zellij_utils::pane_size::SizeInPixels;
 
@@ -20,7 +20,95 @@ pub struct KittyImageChunk {
     pub z_index: i32,
     pub scaled_image: Option<ScaledImageKey>,
     pub placement_uid: u64,
+    /// Set for placements whose scaling is left to the host terminal: the chunk is emitted
+    /// against the unscaled image, as the part of it given by `host_crop`. Clients that cannot
+    /// have the host scale it get the scaled raster described by `key` generated on demand.
+    pub host_scale: Option<HostScale>,
 }
+
+impl KittyImageChunk {
+    /// The scaling to hand to the host terminal if this chunk shows its whole placement, ie.
+    /// nothing crops or covers it. Otherwise the host cannot be told to scale the placement, as
+    /// it would scale the visible part to the size of the whole.
+    pub fn whole_host_scale(&self) -> Option<HostScale> {
+        let host_scale = self.host_scale?;
+        let whole = self.source_px_x == 0
+            && self.source_px_y == 0
+            && self.source_px_width == host_scale.key.size.0
+            && self.source_px_height == host_scale.key.size.1
+            && self.cell_offset_x == 0
+            && self.cell_offset_y == 0;
+        whole.then_some(host_scale)
+    }
+
+    /// For a chunk of a placement scaled by the host terminal, the part of the unscaled image
+    /// and the cells it is to be shown over. The visible cells of the placement are cut out of
+    /// its source in proportion (the edges between cells are rounded to whole pixels, so that
+    /// neighbouring pieces tile the source), which is how a cropped, scrolled or partly covered
+    /// placement is shown without rasterizing it. Placements scaled by the host start at a cell
+    /// boundary and have no offsets, so what is visible is a whole number of cells.
+    pub fn host_crop(&self) -> Option<HostCrop> {
+        let host_scale = self.host_scale?;
+        let (cols, rows) = (host_scale.cols as usize, host_scale.rows as usize);
+        if cols == 0 || rows == 0 {
+            return None;
+        }
+        let cell_width = (host_scale.key.size.0 / cols).max(1);
+        let cell_height = (host_scale.key.size.1 / rows).max(1);
+        let first_col = (self.source_px_x / cell_width).min(cols - 1);
+        let end_col = (self.source_px_x + self.source_px_width)
+            .div_ceil(cell_width)
+            .clamp(first_col + 1, cols);
+        let first_row = (self.source_px_y / cell_height).min(rows - 1);
+        let end_row = (self.source_px_y + self.source_px_height)
+            .div_ceil(cell_height)
+            .clamp(first_row + 1, rows);
+        let source = host_scale.key.source;
+        let x_edge = |col: usize| source.x + col * source.width / cols;
+        let y_edge = |row: usize| source.y + (row * source.height / rows) as isize;
+        Some(HostCrop {
+            source: PixelRect {
+                x: x_edge(first_col),
+                y: y_edge(first_row),
+                width: (x_edge(end_col) - x_edge(first_col)).max(1),
+                height: (y_edge(end_row) - y_edge(first_row)).max(1) as usize,
+            },
+            cols: (end_col - first_col) as u16,
+            rows: (end_row - first_row) as u16,
+        })
+    }
+}
+
+/// What to tell the host terminal to show for a (part of a) host scaled placement: the part of
+/// the unscaled image, stretched over `cols` x `rows` cells.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HostCrop {
+    pub source: PixelRect,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// A scaled placement the host terminal can scale: the part of the image shown and the cells it
+/// is stretched over.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HostScale {
+    pub key: ScaledImageKey,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+/// The most pixels the source of a placement may have, per pixel it is shown at, for the host
+/// terminal to be left to scale it (see `HostScale`). Placements drawn a cell at a time from a
+/// source of about the size of a cell are well within; shrinking a large image is not, as the
+/// raster at the shown size is then much smaller than the source the host would be sent.
+pub const HOST_SCALE_MAX_SOURCE_AREA_RATIO: usize = 2;
+
+/// The most a placement may be enlarged, per axis, for the host terminal to be left to scale it
+/// unless its source divides evenly into its cells. A placement that is cropped or partly covered
+/// is shown as the part of its source under the visible cells (see `KittyImageChunk::host_crop`),
+/// whose edges are rounded to whole source pixels: enlarged this much at most, an edge is off by
+/// less than this many screen pixels. A tiny image blown up over many cells is rasterized.
+pub const HOST_SCALE_MAX_INEXACT_UPSCALE: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct KittyVerticalAnchor {
@@ -38,19 +126,39 @@ pub struct KittyPlacement {
     pub source_rect: PixelRect,
     pub emit_x: usize,
     pub emit_y: usize,
-    pub scaled_px: Option<(usize, usize)>,
+    pub scale: PlacementScale,
     pub dest_cells: (u16, u16),
     pub cell_offset: (u32, u32),
     pub z_index: i32,
     pub vertical_anchor: KittyVerticalAnchor,
 }
 
+/// How a placement is scaled to its size on screen
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlacementScale {
+    /// Shown at the size of its image
+    None,
+    /// Rasterized by us at that size, into a variant of the image
+    Raster(ScaledImageKey),
+    /// Scaled by the host terminal: no raster was generated for it (see `HostScale`)
+    Host(HostScale),
+}
+
 impl KittyPlacement {
     pub fn scaled_image(&self) -> Option<ScaledImageKey> {
-        self.scaled_px.map(|size| ScaledImageKey {
-            source: self.source_rect,
-            size,
-        })
+        match self.scale {
+            PlacementScale::Raster(key) => Some(key),
+            _ => None,
+        }
+    }
+    pub fn host_scale(&self) -> Option<HostScale> {
+        match self.scale {
+            PlacementScale::Host(host_scale) => Some(host_scale),
+            _ => None,
+        }
+    }
+    fn is_scaled(&self) -> bool {
+        self.scale != PlacementScale::None
     }
 }
 
@@ -73,13 +181,76 @@ impl KittyReplyData {
     }
 }
 
+/// The placements of a grid, with the (image id, placement id) pairs among them, so that placing
+/// can tell whether it replaces one without scanning them all. The list can only be changed
+/// through methods that keep the pairs in step, so they cannot go stale.
+#[derive(Debug, Clone, Default)]
+struct Placements {
+    list: Vec<KittyPlacement>,
+    keys: HashSet<(u32, u32)>,
+}
+
+impl Placements {
+    /// Placements can be changed in place; the index follows if their ids are
+    fn update(&mut self, mut change: impl FnMut(&mut KittyPlacement)) {
+        let mut ids_changed = false;
+        for placement in self.list.iter_mut() {
+            let ids = (placement.image_id, placement.placement_id);
+            change(placement);
+            ids_changed |= ids != (placement.image_id, placement.placement_id);
+        }
+        if ids_changed {
+            self.reindex();
+        }
+    }
+    fn iter_mut(&mut self) -> std::slice::IterMut<'_, KittyPlacement> {
+        self.list.iter_mut()
+    }
+    fn has(&self, image_id: u32, placement_id: u32) -> bool {
+        self.keys.contains(&(image_id, placement_id))
+    }
+    fn push(&mut self, placement: KittyPlacement) {
+        self.keys
+            .insert((placement.image_id, placement.placement_id));
+        self.list.push(placement);
+    }
+    fn retain(&mut self, keep: impl FnMut(&KittyPlacement) -> bool) {
+        self.list.retain(keep);
+        self.reindex();
+    }
+    /// Empties the list, handing its placements over
+    fn take(&mut self) -> Vec<KittyPlacement> {
+        self.keys.clear();
+        std::mem::take(&mut self.list)
+    }
+    /// Replaces the list, normally with what is left of what `take` returned
+    fn set(&mut self, list: Vec<KittyPlacement>) {
+        self.list = list;
+        self.reindex();
+    }
+    fn reindex(&mut self) {
+        self.keys = self
+            .list
+            .iter()
+            .map(|placement| (placement.image_id, placement.placement_id))
+            .collect();
+    }
+}
+
+impl std::ops::Deref for Placements {
+    type Target = [KittyPlacement];
+    fn deref(&self) -> &[KittyPlacement] {
+        &self.list
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct KittyGrid {
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     pub kitty_image_store: Rc<RefCell<KittyImageStore>>,
     image_ids: HashMap<u32, InternalImageId>,
     image_numbers: HashMap<u32, Vec<u32>>,
-    placements: Vec<KittyPlacement>,
+    placements: Placements,
     next_synthetic_image_id: u32,
     front_drops: u64,
     merged_rows: u64,
@@ -128,7 +299,7 @@ impl KittyGrid {
             kitty_image_store,
             image_ids: HashMap::new(),
             image_numbers: HashMap::new(),
-            placements: Vec::new(),
+            placements: Placements::default(),
             next_synthetic_image_id: u32::MAX,
             front_drops: 0,
             merged_rows: 0,
@@ -156,20 +327,22 @@ impl KittyGrid {
     pub fn placements(&self) -> &[KittyPlacement] {
         &self.placements
     }
-    pub fn placements_mut(&mut self) -> &mut [KittyPlacement] {
-        &mut self.placements
+    /// Changes the placements in place. Should `change` alter the ids of one, the index of
+    /// (image id, placement id) pairs is rebuilt, so that it cannot go stale.
+    pub fn update_placements(&mut self, change: impl FnMut(&mut KittyPlacement)) {
+        self.placements.update(change);
     }
     pub fn retain_placements<F: FnMut(&KittyPlacement) -> bool>(&mut self, mut keep: F) {
         let mut store = self.kitty_image_store.borrow_mut();
         let mut kept = Vec::with_capacity(self.placements.len());
-        for placement in self.placements.drain(..) {
+        for placement in self.placements.take() {
             if keep(&placement) {
                 kept.push(placement);
             } else {
                 store.free(placement.internal_id);
             }
         }
-        self.placements = kept;
+        self.placements.set(kept);
     }
     pub fn placement_count(&self) -> usize {
         self.placements.len()
@@ -206,14 +379,14 @@ impl KittyGrid {
             if let Some(old_internal) = self.image_ids.get(&pane_image_id).copied() {
                 let mut store = self.kitty_image_store.borrow_mut();
                 let mut kept = Vec::with_capacity(self.placements.len());
-                for placement in self.placements.drain(..) {
+                for placement in self.placements.take() {
                     if placement.image_id == pane_image_id {
                         store.free(placement.internal_id);
                     } else {
                         kept.push(placement);
                     }
                 }
-                self.placements = kept;
+                self.placements.set(kept);
                 if store.get(old_internal).is_some() {
                     store.free(old_internal);
                 }
@@ -343,49 +516,41 @@ impl KittyGrid {
             width: source_w,
             height: source_h,
         };
+        // Rather than rasterizing a copy of the image at each size an application places it at
+        // (thousands of them for one picture drawn a cell at a time), let the host terminal scale
+        // placements that start on a cell boundary and cover a whole number of cells. Those the
+        // host cannot be told exactly (offsets, aspect ratio derived sizes that end mid cell)
+        // are rasterized, and so are those shown much smaller than their source: the host would
+        // have to be sent the whole source, which for a photograph shrunk to a few cells is far
+        // more than the raster of the size it is shown at. So are small sources blown up over
+        // cells they do not divide into evenly, which the host could not be told to crop exactly.
+        let crops_closely = |source: usize, cells: usize, shown: usize| {
+            source.is_multiple_of(cells) || source.saturating_mul(HOST_SCALE_MAX_INEXACT_UPSCALE) >= shown
+        };
+        let host_scaled = is_scaled
+            && crops_closely(source_w, cols, dst_w)
+            && crops_closely(source_h, rows, dst_h)
+            && off_x == 0
+            && off_y == 0
+            && dst_w == cols * cell.width
+            && dst_h == rows * cell.height
+            && source_w.saturating_mul(source_h)
+                <= HOST_SCALE_MAX_SOURCE_AREA_RATIO.saturating_mul(dst_w.saturating_mul(dst_h));
+        let variant_key = ScaledImageKey {
+            source: source_rect,
+            size: (dst_w, dst_h),
+        };
         if is_scaled {
-            let variant_key = ScaledImageKey {
-                source: source_rect,
-                size: (dst_w, dst_h),
+            let mut store = self.kitty_image_store.borrow_mut();
+            let fits = if host_scaled {
+                // nothing is generated, but what could never be is still refused
+                scaled_bytes(variant_key.size).is_some_and(|bytes| bytes <= store.quota_bytes())
+            } else {
+                ensure_scaled_variant(&mut store, internal, variant_key)
             };
-            let fits = dst_w
-                .checked_mul(dst_h)
-                .and_then(|pixels| pixels.checked_mul(4))
-                .map(|bytes| {
-                    self.kitty_image_store.borrow_mut().reserve_scaled_variant(
-                        internal,
-                        variant_key,
-                        bytes,
-                    )
-                })
-                .unwrap_or(false);
             if !fits {
                 return Err(einval(command, "placement too large"));
             }
-            let scaled_bytes = {
-                let store = self.kitty_image_store.borrow();
-                let image = store
-                    .get(internal)
-                    .ok_or_else(|| enoent(command, "unknown image id"))?;
-                let cropped = crop_rgba(
-                    &image.rgba,
-                    image_width,
-                    image_height,
-                    source_x,
-                    source_y,
-                    source_w,
-                    source_h,
-                );
-                scale_rgba(&cropped, source_w, source_h, dst_w, dst_h)
-            };
-            self.kitty_image_store.borrow_mut().add_scaled_variant(
-                internal,
-                ScaledImageKey {
-                    source: source_rect,
-                    size: (dst_w, dst_h),
-                },
-                scaled_bytes,
-            );
         }
         let display_rect = PixelRect {
             x: cursor_px.0 + off_x,
@@ -399,7 +564,10 @@ impl KittyGrid {
             0
         };
         let mut reused_uid: Option<u64> = None;
-        if pane_image_id != 0 && placement_id != 0 {
+        if pane_image_id != 0
+            && placement_id != 0
+            && self.placements.has(pane_image_id, placement_id)
+        {
             let mut store = self.kitty_image_store.borrow_mut();
             self.placements.retain(|placement| {
                 if placement.image_id == pane_image_id && placement.placement_id == placement_id {
@@ -424,10 +592,14 @@ impl KittyGrid {
             source_rect,
             emit_x: 0,
             emit_y: 0,
-            scaled_px: if is_scaled {
-                Some((dst_w, dst_h))
-            } else {
-                None
+            scale: match (is_scaled, host_scaled) {
+                (false, _) => PlacementScale::None,
+                (true, false) => PlacementScale::Raster(variant_key),
+                (true, true) => PlacementScale::Host(HostScale {
+                    key: variant_key,
+                    cols: dest_cells.0,
+                    rows: dest_cells.1,
+                }),
             },
             dest_cells,
             cell_offset: (off_x as u32, off_y as u32),
@@ -577,7 +749,7 @@ impl KittyGrid {
         {
             let mut store = self.kitty_image_store.borrow_mut();
             let mut kept = Vec::with_capacity(self.placements.len());
-            for placement in self.placements.drain(..) {
+            for placement in self.placements.take() {
                 if matches_placement(&placement) {
                     if uppercase {
                         store.free(placement.internal_id);
@@ -588,7 +760,7 @@ impl KittyGrid {
                     kept.push(placement);
                 }
             }
-            self.placements = kept;
+            self.placements.set(kept);
         }
         if uppercase {
             match lower {
@@ -686,7 +858,7 @@ impl KittyGrid {
             let height_to_reduce = cell.height as isize;
             let mut store = self.kitty_image_store.borrow_mut();
             let mut kept = Vec::with_capacity(self.placements.len());
-            for mut placement in self.placements.drain(..) {
+            for mut placement in self.placements.take() {
                 placement.display_rect.y -= height_to_reduce;
                 if placement.display_rect.y + placement.display_rect.height as isize <= 0 {
                     store.free(placement.internal_id);
@@ -694,7 +866,7 @@ impl KittyGrid {
                     kept.push(placement);
                 }
             }
-            self.placements = kept;
+            self.placements.set(kept);
         }
     }
     pub fn merge_rows_into_line_start(&mut self, line_start_row: usize, merged_row_count: usize) {
@@ -792,7 +964,7 @@ impl KittyGrid {
         let shifted_region_bottom = region_bottom_px + la_delta_px;
         let mut store = self.kitty_image_store.borrow_mut();
         let mut kept = Vec::with_capacity(self.placements.len());
-        for mut placement in self.placements.drain(..) {
+        for mut placement in self.placements.take() {
             let top = placement.display_rect.y;
             let bottom = top + placement.display_rect.height as isize;
             if bottom <= viewport_top_px {
@@ -856,7 +1028,7 @@ impl KittyGrid {
                 kept.push(placement);
             }
         }
-        self.placements = kept;
+        self.placements.set(kept);
     }
     pub fn character_cell_size_possibly_changed(&mut self) {
         if let (Some(previous_cell_size), Some(character_cell_size)) =
@@ -876,50 +1048,27 @@ impl KittyGrid {
                     placement.display_rect.y = (placement.display_rect.y
                         / previous_cell_size.height as isize)
                         * character_cell_size.height as isize;
-                    if placement.scaled_px.is_some() {
+                    if placement.is_scaled() {
                         let (cols, rows) = placement.dest_cells;
                         placement.display_rect.width = cols as usize * character_cell_size.width;
                         placement.display_rect.height = rows as usize * character_cell_size.height;
-                        placement.scaled_px =
-                            Some((placement.display_rect.width, placement.display_rect.height));
+                        let size = (placement.display_rect.width, placement.display_rect.height);
                         placement.emit_x = 0;
                         placement.emit_y = 0;
-                        regenerations
-                            .push((placement.internal_id, placement.scaled_image().unwrap()));
+                        match &mut placement.scale {
+                            PlacementScale::None => {},
+                            PlacementScale::Raster(key) => {
+                                key.size = size;
+                                regenerations.push((placement.internal_id, *key));
+                            },
+                            PlacementScale::Host(host_scale) => host_scale.key.size = size,
+                        }
                     }
                 }
+                let mut store = self.kitty_image_store.borrow_mut();
                 for (internal, key) in regenerations {
-                    let source_rect = key.source;
-                    let scaled_bytes = {
-                        let store = self.kitty_image_store.borrow();
-                        match store.get(internal) {
-                            Some(image) => {
-                                let cropped = crop_rgba(
-                                    &image.rgba,
-                                    image.width as usize,
-                                    image.height as usize,
-                                    source_rect.x,
-                                    source_rect.y as usize,
-                                    source_rect.width,
-                                    source_rect.height,
-                                );
-                                Some(scale_rgba(
-                                    &cropped,
-                                    source_rect.width,
-                                    source_rect.height,
-                                    key.size.0,
-                                    key.size.1,
-                                ))
-                            },
-                            None => None,
-                        }
-                    };
-                    if let Some(scaled_bytes) = scaled_bytes {
-                        self.kitty_image_store.borrow_mut().add_scaled_variant(
-                            internal,
-                            key,
-                            scaled_bytes,
-                        );
+                    if let Some(scaled_bytes) = rasterize_scaled_variant(&store, internal, key) {
+                        store.add_scaled_variant(internal, key, scaled_bytes);
                     }
                 }
             }
@@ -928,7 +1077,7 @@ impl KittyGrid {
     }
     pub fn clear_all_placements(&mut self) {
         let mut store = self.kitty_image_store.borrow_mut();
-        for placement in self.placements.drain(..) {
+        for placement in self.placements.take() {
             store.free(placement.internal_id);
         }
     }
@@ -944,7 +1093,7 @@ impl KittyGrid {
         let scrollback_top = scrollback_size_in_lines as isize * cell_height;
         let mut store = self.kitty_image_store.borrow_mut();
         let mut kept = Vec::with_capacity(self.placements.len());
-        for placement in self.placements.drain(..) {
+        for placement in self.placements.take() {
             let screen_relative_top_row =
                 (placement.display_rect.y - scrollback_top).div_euclid(cell_height);
             let dest_rows = placement.dest_cells.1 as isize;
@@ -954,7 +1103,7 @@ impl KittyGrid {
                 kept.push(placement);
             }
         }
-        self.placements = kept;
+        self.placements.set(kept);
     }
     pub fn image_cell_coordinates_in_viewport(
         &self,
@@ -1035,7 +1184,7 @@ impl KittyGrid {
     ) -> Vec<KittyImageChunk> {
         let mut changed_kitty_image_chunks = vec![];
         if let Some(character_cell_size) = { *self.character_cell_size.borrow() } {
-            for placement in &self.placements {
+            for placement in self.placements.iter() {
                 let image_pixel_rect = &placement.display_rect;
                 for (line_index, line_count) in &changed_rects {
                     let changed_rect_pixel_height = line_count * character_cell_size.height;
@@ -1070,7 +1219,7 @@ impl KittyGrid {
                             .saturating_sub(line_index + scrollback_size_in_lines);
                     let cell_y =
                         viewport_y_offset + line_index + image_cell_distance_from_changed_rect_top;
-                    let (source_x, source_y) = if placement.scaled_px.is_some() {
+                    let (source_x, source_y) = if placement.is_scaled() {
                         (0, 0)
                     } else {
                         (placement.source_rect.x, placement.source_rect.y as usize)
@@ -1106,12 +1255,67 @@ impl KittyGrid {
                             z_index: placement.z_index,
                             scaled_image: placement.scaled_image(),
                             placement_uid: placement.placement_uid,
+                            host_scale: placement.host_scale(),
                         });
                     }
                 }
             }
         }
         changed_kitty_image_chunks
+    }
+}
+
+/// How many bytes a raster of `size` takes, `None` if that does not even fit a number
+fn scaled_bytes(size: (usize, usize)) -> Option<usize> {
+    size.0.checked_mul(size.1)?.checked_mul(4)
+}
+
+/// The raster of the scaled variant `key` of image `id`: its source rectangle, scaled to its size.
+pub fn rasterize_scaled_variant(
+    store: &KittyImageStore,
+    id: InternalImageId,
+    key: ScaledImageKey,
+) -> Option<Vec<u8>> {
+    let image = store.get(id)?;
+    let cropped = crop_rgba(
+        &image.rgba,
+        image.width as usize,
+        image.height as usize,
+        key.source.x,
+        key.source.y.max(0) as usize,
+        key.source.width,
+        key.source.height,
+    );
+    Some(scale_rgba(
+        &cropped,
+        key.source.width,
+        key.source.height,
+        key.size.0,
+        key.size.1,
+    ))
+}
+
+/// Makes sure the scaled variant `key` of image `id` is in the store, generating it if needed.
+/// `false` if it does not fit the store or the image is gone.
+pub fn ensure_scaled_variant(
+    store: &mut KittyImageStore,
+    id: InternalImageId,
+    key: ScaledImageKey,
+) -> bool {
+    if store.scaled_variant(id, key).is_some() {
+        return true;
+    }
+    let fits =
+        scaled_bytes(key.size).is_some_and(|bytes| store.reserve_scaled_variant(id, key, bytes));
+    match fits
+        .then(|| rasterize_scaled_variant(store, id, key))
+        .flatten()
+    {
+        Some(bytes) => {
+            store.add_scaled_variant(id, key, bytes);
+            true
+        },
+        None => false,
     }
 }
 
