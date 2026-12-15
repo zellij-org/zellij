@@ -2341,22 +2341,132 @@ fn kitty_cropped_placements_preserve_pixels_after_cell_resize() {
     }
 }
 
-fn kitty_whole_image_placed_by_columns_and_rows(
-    parts: &KittyTestParts,
-) -> (
-    crate::panes::kitty_graphics::grid_state::KittyGrid,
-    Rc<RefCell<Option<SizeInPixels>>>,
-) {
+mod kitty_placements_on_the_host {
+    use super::super::super::{flatten_kitty_frame, HostKittyState, KittyFrameInput};
+    use super::{create_test_kitty_parts, extract_kitty_commands, run_kitty_frame, KittyTestParts};
     use crate::panes::kitty_graphics::grid_state::{KittyGrid, KittyVerticalAnchor};
-    use crate::panes::kitty_graphics::parser::KittyCommand;
+    use crate::panes::kitty_graphics::parser::{
+        DecodedImage, KittyAction, KittyCommand, KittyCommandParser, KittyFormat,
+    };
+    use crate::panes::PaneId;
+    use std::cell::RefCell;
+    use std::collections::{HashMap, HashSet};
+    use std::rc::Rc;
+    use zellij_utils::pane_size::SizeInPixels;
+    use zellij_utils::structured_render::GraphicsRecord;
 
-    let cell = Rc::new(RefCell::new(Some(SizeInPixels {
+    const CELL: SizeInPixels = SizeInPixels {
         width: 10,
         height: 20,
-    })));
-    let mut grid = KittyGrid::new(cell.clone(), parts.0.clone());
-    let image_id = grid
-        .transmit(
+    };
+
+    struct Host {
+        parts: KittyTestParts,
+        structured: Option<HostKittyState>,
+        images: HashSet<u64>,
+        placements: HashSet<(u64, u64)>,
+    }
+
+    impl Host {
+        fn new(structured: bool) -> Self {
+            Host {
+                parts: create_test_kitty_parts(),
+                structured: structured.then(HostKittyState::default),
+                images: HashSet::new(),
+                placements: HashSet::new(),
+            }
+        }
+        fn frame(&mut self, grid: &KittyGrid) -> usize {
+            let chunks = grid.viewport_kitty_chunks(20, 0, 50, 0, 0);
+            match self.structured.as_mut() {
+                Some(host_state) => {
+                    let mut records = Vec::new();
+                    flatten_kitty_frame(
+                        KittyFrameInput {
+                            chunks_by_pane: HashMap::from([(PaneId::Terminal(1), chunks)]),
+                            rendered_panes: HashSet::from([PaneId::Terminal(1)]),
+                            visible_panes: None,
+                            kitty_image_store: &mut *self.parts.0.borrow_mut(),
+                            host_state,
+                            host_display_cleared: false,
+                            compressed: false,
+                            local_media: false,
+                        },
+                        &mut records,
+                    );
+                    let sent = records.len();
+                    for record in records {
+                        match record {
+                            GraphicsRecord::Residency { id, .. } => self.transmit(id),
+                            GraphicsRecord::Placement {
+                                image_id,
+                                placement_id,
+                                ..
+                            } => self.place(image_id, placement_id),
+                            GraphicsRecord::DeletePlacement {
+                                image_id,
+                                placement_id,
+                            } => self.delete_placement(image_id, placement_id),
+                            GraphicsRecord::DeleteImage { id } => self.delete_image(id),
+                            other => panic!("the host got {:?}", other),
+                        }
+                    }
+                    sent
+                },
+                None => {
+                    let output = run_kitty_frame(&self.parts, chunks, None);
+                    let commands = extract_kitty_commands(&output);
+                    let sent = commands.len();
+                    let mut parser = KittyCommandParser::new();
+                    for raw in commands {
+                        let Some(command) = parser.parse(&raw) else {
+                            continue;
+                        };
+                        let command = command.unwrap();
+                        let image = command.image_id.unwrap() as u64;
+                        match (
+                            command.action,
+                            command.delete_specifier,
+                            command.placement_id,
+                        ) {
+                            (KittyAction::Transmit, _, _) => self.transmit(image),
+                            (KittyAction::Display, _, Some(placement)) => {
+                                self.place(image, placement as u64)
+                            },
+                            (KittyAction::Delete, Some('i'), Some(placement)) => {
+                                self.delete_placement(image, placement as u64)
+                            },
+                            (KittyAction::Delete, Some('I'), None) => self.delete_image(image),
+                            other => panic!("the host got {:?}", other),
+                        }
+                    }
+                    sent
+                },
+            }
+        }
+        fn transmit(&mut self, image: u64) {
+            self.images.insert(image);
+        }
+        fn place(&mut self, image: u64, placement: u64) {
+            assert!(
+                self.images.contains(&image),
+                "a placement of an image the host does not have"
+            );
+            self.placements.insert((image, placement));
+        }
+        fn delete_placement(&mut self, image: u64, placement: u64) {
+            self.placements.remove(&(image, placement));
+        }
+        fn delete_image(&mut self, image: u64) {
+            self.images.remove(&image);
+            self.placements.retain(|(placed, _)| *placed != image);
+        }
+    }
+
+    fn grid_with_an_image(host: &Host) -> (KittyGrid, Rc<RefCell<Option<SizeInPixels>>>) {
+        let cell = Rc::new(RefCell::new(Some(CELL)));
+        let mut grid = KittyGrid::new(cell.clone(), host.parts.0.clone());
+        grid.transmit(
             &KittyCommand {
                 image_id: Some(1),
                 ..Default::default()
@@ -2369,116 +2479,110 @@ fn kitty_whole_image_placed_by_columns_and_rows(
             },
         )
         .unwrap();
-    let internal = grid.pane_image_id_map()[&image_id];
-    grid.place(
-        image_id,
-        internal,
-        &KittyCommand {
-            image_id: Some(image_id),
-            placement_id: Some(1),
-            columns: 2,
-            rows: 2,
-            ..Default::default()
-        },
-        (0, 0),
-        cell.borrow().unwrap(),
-        KittyVerticalAnchor {
-            canonical_line: 0,
-            offset_px_from_line_start: 0,
-        },
-    )
-    .unwrap();
-    (grid, cell)
-}
-
-#[test]
-fn kitty_placement_that_changes_its_host_image_leaves_no_placement_behind() {
-    let parts = create_test_kitty_parts();
-    let (mut grid, cell) = kitty_whole_image_placed_by_columns_and_rows(&parts);
-    let mut host_placements = HashSet::new();
-    for size in [(10, 20), (15, 30), (10, 20)] {
-        *cell.borrow_mut() = Some(SizeInPixels {
-            width: size.0,
-            height: size.1,
-        });
-        grid.character_cell_size_possibly_changed();
-        let chunks = grid.viewport_kitty_chunks(20, 0, 50, 0, 0);
-        let output = run_kitty_frame(&parts, chunks, None);
-        let mut parser = KittyCommandParser::new();
-        for raw in extract_kitty_commands(&output) {
-            if let Some(command) = parser.parse(&raw) {
-                let command = command.unwrap();
-                let image_id = command.image_id.unwrap();
-                match (command.action, command.placement_id) {
-                    (KittyAction::Display, Some(placement_id)) => {
-                        host_placements.insert((image_id, placement_id));
-                    },
-                    (KittyAction::Delete, Some(placement_id)) => {
-                        host_placements.remove(&(image_id, placement_id));
-                    },
-                    (KittyAction::Delete, None) => {
-                        host_placements.retain(|(placed_image, _)| *placed_image != image_id);
-                    },
-                    _ => {},
-                }
-            }
-        }
-        assert_eq!(host_placements.len(), 1, "cell={size:?}");
+        (grid, cell)
     }
-}
 
-#[test]
-fn kitty_placement_that_changes_its_host_image_leaves_no_structured_placement_behind() {
-    use super::super::{flatten_kitty_frame, KittyFrameInput};
-    use zellij_utils::structured_render::GraphicsRecord;
-
-    let parts = create_test_kitty_parts();
-    let (mut grid, cell) = kitty_whole_image_placed_by_columns_and_rows(&parts);
-    let mut host_state = HostKittyState::default();
-    let mut host_placements = HashSet::new();
-    for size in [(10, 20), (15, 30), (10, 20)] {
-        *cell.borrow_mut() = Some(SizeInPixels {
-            width: size.0,
-            height: size.1,
-        });
-        grid.character_cell_size_possibly_changed();
-        let chunks = grid.viewport_kitty_chunks(20, 0, 50, 0, 0);
-        let mut records = Vec::new();
-        flatten_kitty_frame(
-            KittyFrameInput {
-                chunks_by_pane: HashMap::from([(PaneId::Terminal(1), chunks)]),
-                rendered_panes: HashSet::from([PaneId::Terminal(1)]),
-                visible_panes: None,
-                kitty_image_store: &mut *parts.0.borrow_mut(),
-                host_state: &mut host_state,
-                host_display_cleared: false,
-                compressed: false,
-                local_media: false,
+    fn place(grid: &mut KittyGrid, placement_id: u32, x: usize, columns: u32, rows: u32) {
+        let internal = grid.pane_image_id_map()[&1];
+        grid.place(
+            1,
+            internal,
+            &KittyCommand {
+                image_id: Some(1),
+                placement_id: Some(placement_id),
+                columns,
+                rows,
+                ..Default::default()
             },
-            &mut records,
-        );
-        for record in records {
-            match record {
-                GraphicsRecord::Placement {
-                    image_id,
-                    placement_id,
-                    ..
-                } => {
-                    host_placements.insert((image_id, placement_id));
-                },
-                GraphicsRecord::DeletePlacement {
-                    image_id,
-                    placement_id,
-                } => {
-                    host_placements.remove(&(image_id, placement_id));
-                },
-                GraphicsRecord::DeleteImage { id } => {
-                    host_placements.retain(|(placed_image, _)| *placed_image != id);
-                },
-                _ => {},
-            }
+            (x, 0),
+            CELL,
+            KittyVerticalAnchor {
+                canonical_line: 0,
+                offset_px_from_line_start: 0,
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_placement_that_a_cell_size_change_moves_to_another_image_leaves_none_behind() {
+        for structured in [false, true] {
+            let mut host = Host::new(structured);
+            let (mut grid, cell) = grid_with_an_image(&host);
+            place(&mut grid, 1, 0, 2, 2);
+            host.frame(&grid);
+            let at_the_size_of_the_image = host.placements.clone();
+            let the_image = host.images.clone();
+            assert_eq!(at_the_size_of_the_image.len(), 1, "structured={structured}");
+            assert_eq!(the_image.len(), 1, "structured={structured}");
+
+            *cell.borrow_mut() = Some(SizeInPixels {
+                width: 15,
+                height: 30,
+            });
+            grid.character_cell_size_possibly_changed();
+            host.frame(&grid);
+            assert_eq!(host.placements.len(), 1, "structured={structured}");
+            assert!(
+                host.placements
+                    .iter()
+                    .all(|(image, _)| !the_image.contains(image)),
+                "structured={structured}"
+            );
+            assert_eq!(host.images.len(), 2, "structured={structured}");
+            assert!(
+                host.images.is_superset(&the_image),
+                "structured={structured}"
+            );
+
+            *cell.borrow_mut() = Some(CELL);
+            grid.character_cell_size_possibly_changed();
+            host.frame(&grid);
+            assert_eq!(host.placements.len(), 1, "structured={structured}");
+            assert_eq!(host.images, the_image, "structured={structured}");
         }
-        assert_eq!(host_placements.len(), 1, "cell={size:?}");
+    }
+
+    #[test]
+    fn a_placement_that_moves_to_another_image_leaves_the_others_of_its_former_image() {
+        for structured in [false, true] {
+            let mut host = Host::new(structured);
+            let (mut grid, _cell) = grid_with_an_image(&host);
+            place(&mut grid, 1, 0, 3, 1);
+            place(&mut grid, 2, 40, 3, 1);
+            host.frame(&grid);
+            let both_on_one_image = host.placements.clone();
+            let the_former_image = host.images.clone();
+            assert_eq!(both_on_one_image.len(), 2, "structured={structured}");
+            assert_eq!(the_former_image.len(), 1, "structured={structured}");
+
+            place(&mut grid, 1, 0, 4, 1);
+            host.frame(&grid);
+            assert_eq!(host.placements.len(), 2, "structured={structured}");
+            assert_eq!(
+                host.placements.intersection(&both_on_one_image).count(),
+                1,
+                "structured={structured}"
+            );
+            assert_eq!(
+                host.placements
+                    .iter()
+                    .filter(|(image, _)| the_former_image.contains(image))
+                    .count(),
+                1,
+                "structured={structured}"
+            );
+            assert_eq!(host.images.len(), 2, "structured={structured}");
+            assert_eq!(host.frame(&grid), 0, "structured={structured}");
+
+            place(&mut grid, 1, 0, 3, 1);
+            host.frame(&grid);
+            assert_eq!(
+                host.placements, both_on_one_image,
+                "structured={structured}"
+            );
+            assert_eq!(host.images.len(), 2, "structured={structured}");
+        }
     }
 }
 
