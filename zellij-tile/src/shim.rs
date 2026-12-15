@@ -1398,6 +1398,15 @@ pub fn go_to_previous_tab() {
     unsafe { host_run_plugin_command() };
 }
 
+pub fn install_panic_hook() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            report_panic(info);
+        }));
+    });
+}
+
 pub fn report_panic(info: &std::panic::PanicHookInfo) {
     let panic_payload = if let Some(s) = info.payload().downcast_ref::<&str>() {
         format!("{}", s)
