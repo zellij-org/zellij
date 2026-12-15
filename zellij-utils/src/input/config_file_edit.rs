@@ -2784,6 +2784,9 @@ pub fn rebased_expected_config(
                         if let Some(mode_changes) = changes.modes.get_mut(mode) {
                             mode_changes.bind.remove(key);
                             mode_changes.unbind.remove(key);
+                            if mode_changes.is_empty() {
+                                changes.modes.remove(mode);
+                            }
                         }
                     },
                 }

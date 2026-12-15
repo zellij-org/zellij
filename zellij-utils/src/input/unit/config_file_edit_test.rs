@@ -1034,6 +1034,31 @@ fn saving_one_key_while_another_is_unsaved_writes_and_saves_only_that_key() {
 }
 
 #[test]
+fn a_saved_key_reset_to_the_preset_leaves_nothing_unsaved() {
+    let file = "keybinds {\n    normal {\n        unbind \"Alt n\"\n    }\n}\n";
+    let (_dir, path) = temp_config(Some(file));
+    let saved = load(file);
+    let mut runtime = saved.clone();
+    runtime
+        .keybinds_layers
+        .user
+        .changes
+        .modes
+        .remove(&InputMode::Normal);
+    runtime.resolve_keybinds();
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(file),
+        &saved,
+        &saved,
+        &runtime,
+        false,
+    ));
+    assert!(!contents.contains("Alt n"), "{}", contents);
+    assert_eq!(differing_settings(&saved_config, &runtime), vec![]);
+}
+
+#[test]
 fn saving_one_theme_colour_while_another_is_unsaved_writes_and_saves_only_that_colour() {
     let (_dir, path) = temp_config(Some(THEME_FILE));
     let saved = load(THEME_FILE);
