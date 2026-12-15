@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+* fix: start the server in the socket directory instead of panicking when the working directory of the client cannot be entered (https://github.com/zellij-org/zellij/pull/6095)
 * fix: render after toggling pane pin mode (https://github.com/zellij-org/zellij/pull/5978)
 * fix: break tabs by position rather than index (https://github.com/zellij-org/zellij/pull/5990)
 * fix: reload config when starting new sessions from the desktop (https://github.com/zellij-org/zellij/pull/6006)
