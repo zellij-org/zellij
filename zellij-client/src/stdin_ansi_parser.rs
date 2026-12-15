@@ -953,6 +953,14 @@ impl StdinAnsiParser {
         out
     }
 
+    pub(crate) fn has_partial_paste_start(&self) -> bool {
+        self.partial_csi.len() >= 2
+            && matches!(
+                marker_match(&self.partial_csi, PASTE_START_MARKER),
+                MarkerMatch::Prefix
+            )
+    }
+
     pub fn pending_partial(&self) -> PendingPartial {
         match self.classify_partial() {
             PendingPartial::LoneEsc | PendingPartial::BareIntroducer if self.awaiting_replies() => {

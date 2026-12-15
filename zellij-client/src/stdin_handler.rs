@@ -11,6 +11,9 @@ use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const LONE_ESC_FLUSH_INTERVAL: Duration = Duration::from_millis(50);
+// Allow split markers to survive read gaps around 50 ms while bounding the
+// delay for ordinary input such as Alt+[.
+const PASTE_START_FLUSH_INTERVAL: Duration = Duration::from_millis(500);
 const PARTIAL_REPLY_FLUSH_GUARD: Duration = Duration::from_millis(1000);
 use zellij_utils::{
     channels::SenderWithContext,
@@ -127,8 +130,10 @@ pub(crate) fn stdin_loop(
     let mut needs_finalization = false;
     let mut reply_in_progress_since: Option<Instant> = None;
     'stdin: loop {
-        match if needs_finalization {
-            stdin_rx.recv_timeout(LONE_ESC_FLUSH_INTERVAL)
+        let timeout =
+            needs_finalization.then(|| stdin_flush_interval(&stdin_ansi_parser.lock().unwrap()));
+        match if let Some(timeout) = timeout {
+            stdin_rx.recv_timeout(timeout)
         } else {
             stdin_rx
                 .recv()
@@ -240,30 +245,17 @@ pub(crate) fn stdin_loop(
                     reply_in_progress_since = None;
                     continue;
                 }
-                let pending = stdin_ansi_parser.lock().unwrap().pending_partial();
-                if pending.uses_reply_flush_guard() {
-                    let elapsed = reply_in_progress_since
+                let drained = finalize_stdin_partial(
+                    &mut stdin_ansi_parser.lock().unwrap(),
+                    reply_in_progress_since
                         .map(|since| since.elapsed())
-                        .unwrap_or_default();
-                    if elapsed >= PARTIAL_REPLY_FLUSH_GUARD {
-                        let drained = stdin_ansi_parser.lock().unwrap().finalize_force();
-                        drain_partial_to_keyboard(
-                            &mut input_parser,
-                            &mut current_buffer,
-                            send_input_instructions.clone(),
-                            drained,
-                        );
-                        needs_finalization = false;
-                        reply_in_progress_since = None;
-                    } else {
-                        needs_finalization = true;
-                    }
-                } else {
-                    let drained = stdin_ansi_parser.lock().unwrap().finalize_fast_partial();
+                        .unwrap_or_default(),
+                );
+                if let Some(drained) = drained {
                     drain_partial_to_keyboard(
                         &mut input_parser,
                         &mut current_buffer,
-                        send_input_instructions.clone(),
+                        |instruction| send_input_instructions.send(instruction).is_ok(),
                         drained,
                     );
                     needs_finalization = false;
@@ -276,6 +268,27 @@ pub(crate) fn stdin_loop(
                 break;
             },
         }
+    }
+}
+
+fn stdin_flush_interval(parser: &StdinAnsiParser) -> Duration {
+    if parser.has_partial_paste_start() {
+        PASTE_START_FLUSH_INTERVAL
+    } else {
+        LONE_ESC_FLUSH_INTERVAL
+    }
+}
+
+fn finalize_stdin_partial(parser: &mut StdinAnsiParser, elapsed: Duration) -> Option<Vec<u8>> {
+    if parser.has_partial_paste_start()
+        || (parser.pending_partial().uses_reply_flush_guard()
+            && elapsed >= PARTIAL_REPLY_FLUSH_GUARD)
+    {
+        Some(parser.finalize_force())
+    } else if parser.pending_partial().uses_reply_flush_guard() {
+        None
+    } else {
+        Some(parser.finalize_fast_partial())
     }
 }
 
@@ -298,10 +311,10 @@ fn schedule_finalization(
     }
 }
 
-fn drain_partial_to_keyboard(
+fn drain_partial_to_keyboard<F: FnMut(InputInstruction) -> bool>(
     input_parser: &mut InputParser,
     current_buffer: &mut Vec<u8>,
-    send_input_instructions: SenderWithContext<InputInstruction>,
+    mut send: F,
     drained: Vec<u8>,
 ) {
     if !drained.is_empty() {
@@ -319,7 +332,7 @@ fn drain_partial_to_keyboard(
     for (input_event, consumed) in events {
         let take = consumed.min(current_buffer.len());
         let raw_bytes: Vec<u8> = current_buffer.drain(..take).collect();
-        let _ = send_input_instructions.send(InputInstruction::KeyEvent(input_event, raw_bytes));
+        let _ = send(InputInstruction::KeyEvent(input_event, raw_bytes));
     }
     realign_current_buffer(current_buffer, input_parser);
 }
@@ -590,21 +603,42 @@ pub(crate) const PROGRAM_STATUS_QUERY: &str = "\u{1b}]7501;?\u{1b}\u{5c}";
 #[cfg(test)]
 mod tests {
     use super::{
-        build_startup_query_string, extract_focus_reports, parse_residue, realign_current_buffer,
-        InputEvent, InputInstruction, InputParser, PIXEL_SIZE_QUERY,
+        build_startup_query_string, drain_partial_to_keyboard, extract_focus_reports,
+        finalize_stdin_partial, parse_residue, realign_current_buffer, stdin_flush_interval,
+        Duration, InputEvent, InputInstruction, InputParser, LONE_ESC_FLUSH_INTERVAL,
+        PASTE_START_FLUSH_INTERVAL, PIXEL_SIZE_QUERY,
     };
     use crate::keyboard_parser::KittyKeyboardParser;
     use crate::stdin_ansi_parser::StdinAnsiParser;
     use zellij_utils::data::{BareKey, KeyWithModifier};
 
     fn decode_chunks(chunks: &[&[u8]]) -> (Vec<InputInstruction>, Vec<bool>) {
+        decode_timed_chunks(chunks.iter().map(|&chunk| (Duration::ZERO, chunk)))
+    }
+
+    fn decode_timed_chunks<'a>(
+        chunks: impl IntoIterator<Item = (Duration, &'a [u8])>,
+    ) -> (Vec<InputInstruction>, Vec<bool>) {
         let mut ansi_parser = StdinAnsiParser::new();
         let mut input_parser = InputParser::new();
         let mut kitty_parser = KittyKeyboardParser::new();
         let mut current_buffer = vec![];
         let mut instructions = vec![];
         let mut focus_changes = vec![];
-        for chunk in chunks {
+        for (gap, chunk) in chunks {
+            if gap >= stdin_flush_interval(&ansi_parser) {
+                if let Some(drained) = finalize_stdin_partial(&mut ansi_parser, gap) {
+                    drain_partial_to_keyboard(
+                        &mut input_parser,
+                        &mut current_buffer,
+                        |instruction| {
+                            instructions.push(instruction);
+                            true
+                        },
+                        drained,
+                    );
+                }
+            }
             let output = ansi_parser.feed(chunk);
             let (residue, focus, paste_spans) =
                 extract_focus_reports(output.residue, &output.paste_spans);
@@ -630,6 +664,40 @@ mod tests {
             current_buffer
         );
         (instructions, focus_changes)
+    }
+
+    #[test]
+    fn paste_start_prefixes_survive_the_escape_timeout() {
+        let paste = b"\x1b[200~a\x1b[Ob\x1b[Ic\x1b[201~";
+        for split in 2..6 {
+            let (events, focus) = decode_timed_chunks([
+                (Duration::ZERO, &paste[..split]),
+                (LONE_ESC_FLUSH_INTERVAL, &paste[split..]),
+            ]);
+            assert!(focus.is_empty());
+            assert_eq!(events.len(), 1);
+            assert_paste(&events[0], "a\x1b[Ob\x1b[Ic", paste);
+        }
+    }
+
+    #[test]
+    fn unfinished_paste_start_prefixes_expire_as_keys() {
+        let marker = b"\x1b[200~";
+        for split in 2..marker.len() {
+            let (events, focus) = decode_timed_chunks([
+                (Duration::ZERO, &marker[..split]),
+                (PASTE_START_FLUSH_INTERVAL, b"z".as_slice()),
+            ]);
+            assert!(focus.is_empty());
+            let raw: Vec<_> = events
+                .iter()
+                .flat_map(|event| match event {
+                    InputInstruction::KeyEvent(InputEvent::Key(_), raw) => raw.iter().copied(),
+                    other => panic!("expected key, got {:?}", other),
+                })
+                .collect();
+            assert_eq!(raw, [&marker[..split], b"z"].concat());
+        }
     }
 
     fn assert_kitty_key(
