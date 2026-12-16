@@ -10129,8 +10129,7 @@ impl Tab {
 }
 
 fn private_scrollback_dump_path() -> PathBuf {
-    let mut file = temp_dir();
-    file.push(format!("{}.dump", Uuid::new_v4()));
+    let session_name = zellij_utils::envs::get_session_name().unwrap_or_default();
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -10138,10 +10137,44 @@ fn private_scrollback_dump_path() -> PathBuf {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    if let Err(e) = options.open(&file) {
-        log::warn!("failed to create scrollback dump file {:?}: {}", file, e);
+    let mut attempts_left = 3;
+    loop {
+        // the first 12 hex digits of a v4 UUID are random
+        let id = Uuid::new_v4().simple().to_string();
+        let file = temp_dir().join(scrollback_dump_file_name(&session_name, &id[..12]));
+        attempts_left -= 1;
+        match options.open(&file) {
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && attempts_left > 0 => {
+                continue
+            },
+            Err(e) => {
+                log::warn!("failed to create scrollback dump file {:?}: {}", file, e);
+                return file;
+            },
+            Ok(_) => return file,
+        }
     }
-    file
+}
+
+fn scrollback_dump_file_name(session_name: &str, id: &str) -> String {
+    // the file name goes to the editor as an argument, through cmd.exe for a `.cmd` editor
+    let mut name = String::new();
+    for c in session_name.chars() {
+        let c = if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') {
+            c
+        } else {
+            '_'
+        };
+        if name.len() + c.len_utf8() > 64 {
+            break;
+        }
+        name.push(c);
+    }
+    if name.is_empty() {
+        format!("zellij-scrollback-{}.dump", id)
+    } else {
+        format!("zellij-scrollback-{}-{}.dump", name, id)
+    }
 }
 
 pub fn without_control_bytes(mut bytes: Vec<u8>) -> Vec<u8> {

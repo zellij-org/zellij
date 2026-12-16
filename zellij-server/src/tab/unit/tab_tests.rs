@@ -21867,3 +21867,28 @@ fn a_paste_reaches_a_plugin_as_pasted_text_for_its_client() {
     }
     assert_eq!(pasted, vec![(Some(1), Some(1), "hello".to_owned())]);
 }
+
+#[test]
+fn scrollback_dumps_are_named_after_the_session() {
+    use super::scrollback_dump_file_name;
+    assert_eq!(
+        scrollback_dump_file_name("work", "0123456789ab"),
+        "zellij-scrollback-work-0123456789ab.dump"
+    );
+    assert_eq!(
+        scrollback_dump_file_name("my session&1", "0123456789ab"),
+        "zellij-scrollback-my_session_1-0123456789ab.dump"
+    );
+    assert_eq!(
+        scrollback_dump_file_name("проект.v2", "0123456789ab"),
+        "zellij-scrollback-проект.v2-0123456789ab.dump"
+    );
+    assert_eq!(
+        scrollback_dump_file_name(&"a".repeat(100), "0123456789ab"),
+        format!("zellij-scrollback-{}-0123456789ab.dump", "a".repeat(64))
+    );
+    assert_eq!(
+        scrollback_dump_file_name("", "0123456789ab"),
+        "zellij-scrollback-0123456789ab.dump"
+    );
+}
