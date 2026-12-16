@@ -741,7 +741,8 @@ impl Tab {
         pane.set_content_offset(Offset::frame(1));
         pane.set_should_render(true);
         pane.render_full_viewport();
-        if !self.are_floating_panes_visible() {
+        let floating_panes_were_hidden = !self.are_floating_panes_visible();
+        if floating_panes_were_hidden {
             self.show_floating_panes();
         }
         self.add_floating_pane(
@@ -751,6 +752,10 @@ impl Tab {
             true,
             Some(client_id),
         )?;
+        if floating_panes_were_hidden {
+            // a popup is transient: when it closes, the floating panes it revealed hide again
+            self.hide_floating_panes_when_pane_leaves(PaneId::Plugin(plugin_id));
+        }
         self.set_force_render();
         Ok(Some(client_id))
     }

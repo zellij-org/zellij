@@ -20098,6 +20098,178 @@ fn f9_opens_the_session_manager_as_a_floating_pane_at_its_final_size() {
     );
 }
 
+fn add_floating_terminal(screen: &mut Screen, client_id: ClientId, terminal_id: u32) {
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .new_pane(
+            PaneId::Terminal(terminal_id),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::Floating(None),
+            Some(client_id),
+            None,
+        )
+        .unwrap();
+}
+
+fn toggle_floating_panes(screen: &mut Screen, client_id: ClientId) {
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+}
+
+fn floating_panes_visible(screen: &Screen, client_id: ClientId) -> bool {
+    screen
+        .get_active_tab(client_id)
+        .unwrap()
+        .are_floating_panes_visible()
+}
+
+// a tab with one floating terminal pane, which the user hid
+fn screen_with_hidden_floating_pane(
+    client_id: ClientId,
+) -> (Screen, Receiver<(PluginInstruction, ErrorContext)>) {
+    let (mut screen, plugin_receiver) = screen_capturing_plugin_instructions();
+    add_floating_terminal(&mut screen, client_id, 10);
+    toggle_floating_panes(&mut screen, client_id);
+    assert!(!floating_panes_visible(&screen, client_id));
+    (screen, plugin_receiver)
+}
+
+// what the AddPlugin reply to the inbox key's Load does
+fn add_inbox_pane(screen: &mut Screen, client_id: ClientId, plugin_id: u32) {
+    let run_plugin_or_alias =
+        RunPluginOrAlias::from_url("session-manager", &None, None, None).unwrap();
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .new_pane(
+            PaneId::Plugin(plugin_id),
+            None,
+            Some(Run::Plugin(run_plugin_or_alias)),
+            false,
+            true,
+            NewPanePlacement::Floating(None),
+            Some(client_id),
+            None,
+        )
+        .unwrap();
+    screen.session_manager_pane_added(client_id, plugin_id);
+}
+
+fn open_inbox_with_the_inbox_key(screen: &mut Screen, client_id: ClientId, plugin_id: u32) {
+    screen.toggle_session_card(client_id);
+    add_inbox_pane(screen, client_id, plugin_id);
+    assert!(floating_panes_visible(screen, client_id));
+}
+
+#[test]
+fn closing_the_inbox_hides_the_floating_panes_that_were_hidden_before_it_opened() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_with_hidden_floating_pane(client_id);
+    open_inbox_with_the_inbox_key(&mut screen, client_id, 70);
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .close_pane(PaneId::Plugin(70), false, None);
+    let tab = screen.get_active_tab(client_id).unwrap();
+    assert!(!tab.are_floating_panes_visible());
+    assert!(tab.pane_id_is_floating(&PaneId::Terminal(10)));
+}
+
+#[test]
+fn hiding_the_inbox_hides_the_floating_panes_that_were_hidden_before_it_opened() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_with_hidden_floating_pane(client_id);
+    open_inbox_with_the_inbox_key(&mut screen, client_id, 71);
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .suppress_pane(PaneId::Plugin(71), Some(client_id));
+    let tab = screen.get_active_tab(client_id).unwrap();
+    assert!(!tab.are_floating_panes_visible());
+    assert!(tab.pane_id_is_floating(&PaneId::Terminal(10)));
+}
+
+#[test]
+fn closing_an_inbox_the_inbox_key_revealed_hides_the_floating_panes_again() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_capturing_plugin_instructions();
+    add_floating_terminal(&mut screen, client_id, 10);
+    add_inbox_pane(&mut screen, client_id, 72);
+    toggle_floating_panes(&mut screen, client_id);
+    assert!(!floating_panes_visible(&screen, client_id));
+    screen.toggle_session_card(client_id);
+    assert!(floating_panes_visible(&screen, client_id));
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .close_pane(PaneId::Plugin(72), false, None);
+    assert!(!floating_panes_visible(&screen, client_id));
+}
+
+#[test]
+fn closing_a_session_card_expanded_into_a_floating_pane_hides_the_floating_panes_again() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_with_session_card(73);
+    add_floating_terminal(&mut screen, client_id, 10);
+    toggle_floating_panes(&mut screen, client_id);
+    assert!(!floating_panes_visible(&screen, client_id));
+    assert!(screen.popup_to_floating_pane(73, None));
+    assert!(floating_panes_visible(&screen, client_id));
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .close_pane(PaneId::Plugin(73), false, None);
+    assert!(!floating_panes_visible(&screen, client_id));
+}
+
+#[test]
+fn closing_the_inbox_keeps_floating_panes_that_were_visible_before_it_opened() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_capturing_plugin_instructions();
+    add_floating_terminal(&mut screen, client_id, 10);
+    open_inbox_with_the_inbox_key(&mut screen, client_id, 74);
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .close_pane(PaneId::Plugin(74), false, None);
+    assert!(floating_panes_visible(&screen, client_id));
+}
+
+#[test]
+fn closing_the_inbox_keeps_floating_panes_the_user_showed_while_it_was_open() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_with_hidden_floating_pane(client_id);
+    open_inbox_with_the_inbox_key(&mut screen, client_id, 75);
+    toggle_floating_panes(&mut screen, client_id);
+    toggle_floating_panes(&mut screen, client_id);
+    assert!(floating_panes_visible(&screen, client_id));
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .close_pane(PaneId::Plugin(75), false, None);
+    assert!(floating_panes_visible(&screen, client_id));
+}
+
+#[test]
+fn closing_the_inbox_keeps_a_floating_pane_the_user_opened_while_it_was_open() {
+    let client_id = 1;
+    let (mut screen, _plugin_receiver) = screen_with_hidden_floating_pane(client_id);
+    open_inbox_with_the_inbox_key(&mut screen, client_id, 76);
+    add_floating_terminal(&mut screen, client_id, 11);
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .close_pane(PaneId::Plugin(76), false, None);
+    assert!(floating_panes_visible(&screen, client_id));
+}
+
 #[test]
 fn the_startup_session_card_is_unfocused_and_says_so() {
     let client_id = 1;

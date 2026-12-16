@@ -1098,6 +1098,8 @@ impl Screen {
             log::error!("Failed to show the session manager: {}", e);
             return;
         }
+        // the floating layer was hidden, so it hides again when the session manager closes
+        tab.hide_floating_panes_when_pane_leaves(PaneId::Plugin(plugin_id));
         self.render(None).non_fatal();
         self.log_and_report_session_state().non_fatal();
     }
@@ -1177,6 +1179,13 @@ impl Screen {
         };
         let (coordinates, content) = session_manager_coordinates(tab);
         let tab_index = tab.position;
+        if !tab.are_floating_panes_visible() {
+            self.inbox_opened_over_hidden_floating_panes
+                .insert(client_id);
+        } else {
+            self.inbox_opened_over_hidden_floating_panes
+                .remove(&client_id);
+        }
         let configuration = BTreeMap::from([("role".to_owned(), SESSION_MANAGER_ROLE.to_owned())]);
         let run_plugin_or_alias = match RunPluginOrAlias::from_url(
             SESSION_MANAGER_PLUGIN_ALIAS,
@@ -1207,6 +1216,23 @@ impl Screen {
             Some(coordinates),
             None,
         ));
+    }
+    /// Called when a plugin pane is added for `client_id`. If it is the session manager that
+    /// `open_session_manager` loaded over hidden floating panes, the floating layer hides again
+    /// when the session manager closes.
+    pub fn session_manager_pane_added(&mut self, client_id: ClientId, plugin_id: u32) {
+        if !self
+            .inbox_opened_over_hidden_floating_panes
+            .remove(&client_id)
+        {
+            return;
+        }
+        let Ok(tab) = self.get_active_tab_mut(client_id) else {
+            return;
+        };
+        if tab.floating_plugin_for_location(SESSION_MANAGER_PLUGIN_ALIAS) == Some(plugin_id) {
+            tab.hide_floating_panes_when_pane_leaves(PaneId::Plugin(plugin_id));
+        }
     }
     pub fn terminal_input_submitted(&mut self, client_id: ClientId) {
         if self.terminal_command_submitted {

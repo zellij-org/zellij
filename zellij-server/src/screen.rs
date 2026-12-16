@@ -2257,6 +2257,9 @@ pub(crate) struct Screen {
         HashMap<ClientId, zellij_utils::session_history::SessionHistoryInfo>,
     remote_actions: crate::session_link::RemoteActions,
     pub(crate) pending_session_card_away_since: HashMap<ClientId, u64>,
+    // clients whose inbox is loading in a tab whose floating panes were hidden: once it is
+    // added, closing it hides the floating panes again
+    pub(crate) inbox_opened_over_hidden_floating_panes: HashSet<ClientId>,
     pane_mirrors: mirror::PaneMirrors,
     mirror_connector: Arc<dyn zellij_utils::pane_mirror::MirrorConnector>,
     live_views: crate::pane_mirror::SharedLiveViews,
@@ -2635,6 +2638,7 @@ impl Screen {
             last_session_history_infos: HashMap::new(),
             remote_actions: crate::session_link::RemoteActions::default(),
             pending_session_card_away_since: HashMap::new(),
+            inbox_opened_over_hidden_floating_panes: HashSet::new(),
         }
     }
 
@@ -13574,6 +13578,9 @@ pub(crate) fn screen_thread_main(
                 screen.client_session_histories.remove(&client_id);
                 screen.last_session_history_infos.remove(&client_id);
                 screen.pending_session_card_away_since.remove(&client_id);
+                screen
+                    .inbox_opened_over_hidden_floating_panes
+                    .remove(&client_id);
                 let was_attached = screen.connected_clients.borrow().contains_key(&client_id);
                 screen.clear_live_views_of_client(client_id);
                 screen.mode_hints_requested.remove(&client_id);
@@ -14307,7 +14314,9 @@ pub(crate) fn screen_thread_main(
                             None,
                         )
                     }, ?);
-                    if !found_tab {
+                    if found_tab {
+                        screen.session_manager_pane_added(client_id, plugin_id);
+                    } else {
                         screen.close_pane_that_was_not_created(
                             PaneId::Plugin(plugin_id),
                             None,

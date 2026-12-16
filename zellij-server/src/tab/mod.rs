@@ -468,6 +468,9 @@ pub(crate) struct Tab {
     auto_layout: bool,
     pending_vte_events: HashMap<u32, Vec<VteBytes>>,
     pub selecting_with_mouse_in_pane: Option<PaneId>, // this is only pub for the tests
+    // a pane that showed the floating layer while it was hidden: when it leaves the layer, the
+    // layer is hidden again, unless the user changed the layer in the meantime
+    floating_layer_borrowed_by: Option<PaneId>,
     pane_being_resized_with_mouse: Option<PaneResizeState>,
     // the client whose press started the selection, resize or move held above
     mouse_gesture_owner: Option<ClientId>,
@@ -1376,6 +1379,7 @@ impl Tab {
             pending_vte_events: HashMap::new(),
             connected_clients,
             selecting_with_mouse_in_pane: None,
+            floating_layer_borrowed_by: None,
             pane_being_resized_with_mouse: None,
             mouse_gesture_owner: None,
             link_handler: Rc::new(RefCell::new(LinkHandler::new())),
@@ -7331,6 +7335,7 @@ impl Tab {
                 self.swap_layouts.reset_floating_damage();
                 self.hide_floating_panes();
             }
+            self.restore_borrowed_floating_layer(id);
             self.set_force_render();
             self.floating_panes.set_force_render();
             if self.auto_layout
@@ -7417,6 +7422,7 @@ impl Tab {
                 self.swap_layouts.reset_floating_damage();
                 self.hide_floating_panes();
             }
+            self.restore_borrowed_floating_layer(id);
             self.set_force_render();
             self.floating_panes.set_force_render();
             if self.auto_layout
@@ -8580,12 +8586,32 @@ impl Tab {
     pub fn hide_floating_panes(&mut self) {
         // this function is to be preferred to directly invoking
         // floating_panes.toggle_show_panes(false)
+        // once the layer is hidden, there is nothing left for a pane that borrowed it to restore
+        self.floating_layer_borrowed_by = None;
         if self.floating_panes.fullscreen_is_active() {
             self.floating_panes.unset_fullscreen();
         }
         self.floating_panes.toggle_show_panes(false);
         self.tiled_panes.focus_all_panes();
         self.set_force_render();
+    }
+
+    /// Hide the floating layer again when `pane_id` leaves it (closes, hides itself, or moves
+    /// out of the layer). For a pane that showed the floating layer while it was hidden, so
+    /// that the user's other floating panes go back to being hidden. The user hiding the layer
+    /// or adding another floating pane in the meantime cancels this.
+    pub fn hide_floating_panes_when_pane_leaves(&mut self, pane_id: PaneId) {
+        self.floating_layer_borrowed_by = Some(pane_id);
+    }
+
+    fn restore_borrowed_floating_layer(&mut self, leaving_pane_id: PaneId) {
+        if self.floating_layer_borrowed_by != Some(leaving_pane_id) {
+            return;
+        }
+        self.floating_layer_borrowed_by = None;
+        if self.floating_panes.panes_are_visible() {
+            self.hide_floating_panes();
+        }
     }
 
     pub fn all_plugin_ids(&self) -> Vec<PluginId> {
@@ -8991,6 +9017,14 @@ impl Tab {
         client_id: Option<ClientId>,
     ) -> Result<Option<Box<dyn Pane>>> {
         let err_context = || format!("failed to add floating pane");
+        if self
+            .floating_layer_borrowed_by
+            .is_some_and(|borrowed_by| borrowed_by != pane_id)
+        {
+            // the user is using the floating layer now, so it stays as it is when the pane that
+            // borrowed it leaves
+            self.floating_layer_borrowed_by = None;
+        }
         if self.floating_panes.fullscreen_is_active() {
             self.floating_panes.unset_fullscreen();
         }
