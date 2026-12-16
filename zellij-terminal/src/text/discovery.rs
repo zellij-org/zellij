@@ -505,9 +505,7 @@ mod fontconfig {
                                 0,
                                 &mut spacing,
                             ) == FC_RESULT_MATCH
-                            && (spacing == FC_DUAL
-                                || spacing == FC_MONO
-                                || spacing == FC_CHARCELL)
+                            && (spacing == FC_DUAL || spacing == FC_MONO || spacing == FC_CHARCELL)
                             && (api.pattern_get_string)(
                                 font,
                                 FAMILY.as_ptr() as *const c_char,
