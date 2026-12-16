@@ -9681,6 +9681,7 @@ fn palette_query(index: u8) -> HostQuery {
     HostQuery::PaletteRegister {
         index,
         terminator: OscTerminator::St,
+        pane_color: None,
     }
 }
 
@@ -10356,6 +10357,107 @@ fn empty_reply_falls_back_to_cached_palette_register() {
         std::str::from_utf8(&writes[0].0).unwrap(),
         "\u{1b}]4;42;rgb:abab/cdcd/efef\u{1b}\\",
     );
+}
+
+fn pane_palette_query(index: u8, terminator: OscTerminator, rgb: (u8, u8, u8)) -> HostQuery {
+    HostQuery::PaletteRegister {
+        index,
+        terminator,
+        pane_color: Some(rgb),
+    }
+}
+
+#[test]
+fn pane_color_wins_over_a_conflicting_host_reply() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+    let pane = PaneId::Terminal(1);
+    screen.update_terminal_color_registers(vec![(1, "rgb:0000/ffff/0000".to_string())]);
+    let token = screen.forward_host_query(
+        pane,
+        pane_palette_query(1, OscTerminator::Bel, (0xff, 0x00, 0x00)),
+    );
+    let forwards = capture.drain_forward_queries();
+    assert_eq!(
+        forwards[0].1, b"\x1b]4;1;?\x07",
+        "the host gets a plain query"
+    );
+
+    screen
+        .handle_forwarded_reply_from_host(token, b"\x1b]4;1;rgb:0000/ffff/0000\x07".to_vec())
+        .expect("ok");
+
+    let writes = capture.drain_pty_writes();
+    assert_eq!(
+        writes,
+        vec![(b"\x1b]4;1;rgb:ffff/0000/0000\x07".to_vec(), 1)]
+    );
+    assert_eq!(
+        screen
+            .terminal_emulator_color_codes
+            .borrow()
+            .get(&1)
+            .map(String::as_str),
+        Some("rgb:0000/ffff/0000"),
+        "the host palette cache keeps the host's color"
+    );
+}
+
+#[test]
+fn pane_color_wins_over_an_empty_timeout_reply() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+    let pane = PaneId::Terminal(1);
+    screen.update_terminal_color_registers(vec![(1, "rgb:0000/ffff/0000".to_string())]);
+    let token = screen.forward_host_query(
+        pane,
+        pane_palette_query(1, OscTerminator::St, (0xff, 0x00, 0x00)),
+    );
+    let _ = capture.drain_forward_queries();
+
+    screen
+        .handle_forwarded_reply_from_host(token, Vec::new())
+        .expect("ok");
+
+    let writes = capture.drain_pty_writes();
+    assert_eq!(
+        writes,
+        vec![(b"\x1b]4;1;rgb:ffff/0000/0000\x1b\\".to_vec(), 1)]
+    );
+}
+
+#[test]
+fn mixed_pane_and_host_palette_replies_keep_the_order_asked() {
+    // (query, what the host answers, what the pane gets)
+    let pane_set = (
+        pane_palette_query(1, OscTerminator::St, (0xff, 0x00, 0x00)),
+        b"\x1b]4;1;rgb:0000/0000/ffff\x1b\\".to_vec(),
+        b"\x1b]4;1;rgb:ffff/0000/0000\x1b\\".to_vec(),
+    );
+    let host_set = (
+        palette_query(2),
+        b"\x1b]4;2;rgb:0000/ffff/0000\x1b\\".to_vec(),
+        b"\x1b]4;2;rgb:0000/ffff/0000\x1b\\".to_vec(),
+    );
+    for order in [
+        [pane_set.clone(), host_set.clone()],
+        [host_set.clone(), pane_set.clone()],
+    ] {
+        let size = Size { cols: 80, rows: 20 };
+        let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+        let pane = PaneId::Terminal(1);
+        let tokens: Vec<u32> = order
+            .iter()
+            .map(|(query, ..)| screen.forward_host_query(pane, query.clone()))
+            .collect();
+        for (token, (_, host_answer, _)) in tokens.into_iter().zip(&order) {
+            screen
+                .handle_forwarded_reply_from_host(token, host_answer.clone())
+                .expect("ok");
+        }
+        let expected: Vec<_> = order.iter().map(|(.., write)| (write.clone(), 1)).collect();
+        assert_eq!(capture.drain_pty_writes(), expected);
+    }
 }
 
 #[test]

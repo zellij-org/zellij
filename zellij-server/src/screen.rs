@@ -4164,7 +4164,9 @@ impl Screen {
             let PendingForwardEntry { pane_id, query } = entry;
             match pane_id {
                 PaneId::Terminal(_) => {
-                    let payload = if reply_bytes.is_empty() {
+                    let payload = if let Some(pane_reply) = query.pane_reply_bytes() {
+                        pane_reply
+                    } else if reply_bytes.is_empty() {
                         self.synthesize_cached_reply(&query)
                     } else {
                         reply_bytes
@@ -5831,7 +5833,9 @@ impl Screen {
                     Vec::new()
                 }
             },
-            HostQuery::PaletteRegister { index, terminator } => {
+            HostQuery::PaletteRegister {
+                index, terminator, ..
+            } => {
                 let codes = self.terminal_emulator_color_codes.borrow();
                 if let Some(color) = codes.get(&(*index as usize)) {
                     let mut out = format!("\x1b]4;{};{}", index, color).into_bytes();

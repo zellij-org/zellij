@@ -55,6 +55,11 @@ pub enum HostQuery {
     PaletteRegister {
         index: u8,
         terminator: OscTerminator,
+        /// The color the pane had set for `index` when it asked, if any.
+        /// The query still goes to the host so replies keep their order,
+        /// but the pane gets this color back instead of the host's. Any
+        /// batching of these queries must keep it per register.
+        pane_color: Option<(u8, u8, u8)>,
     },
     ClipboardContent {
         selection: char,
@@ -89,7 +94,9 @@ impl HostQuery {
                 v.extend_from_slice(terminator.as_bytes());
                 v
             },
-            HostQuery::PaletteRegister { index, terminator } => {
+            HostQuery::PaletteRegister {
+                index, terminator, ..
+            } => {
                 let mut v = format!("\x1b]4;{};?", index).into_bytes();
                 v.extend_from_slice(terminator.as_bytes());
                 v
@@ -108,6 +115,24 @@ impl HostQuery {
             // bypass `Screen::forward_host_query` for this variant
             // shouldn't be calling `to_query_bytes` on it at all.
             HostQuery::ColorPaletteMode => Vec::new(),
+        }
+    }
+
+    /// The reply the pane gets whatever the host answers: the color
+    /// the pane set for a palette register it asked about.
+    pub fn pane_reply_bytes(&self) -> Option<Vec<u8>> {
+        match self {
+            HostQuery::PaletteRegister {
+                index,
+                terminator,
+                pane_color: Some(rgb),
+            } => {
+                let body = crate::panes::grid::osc_color_reply_body(*rgb);
+                let mut v = format!("\x1b]4;{};{}", index, body).into_bytes();
+                v.extend_from_slice(terminator.as_bytes());
+                Some(v)
+            },
+            _ => None,
         }
     }
 
@@ -178,6 +203,7 @@ mod tests {
             HostQuery::PaletteRegister {
                 index: 5,
                 terminator: OscTerminator::Bel,
+                pane_color: None,
             }
             .to_query_bytes(),
             b"\x1b]4;5;?\x07",
@@ -186,6 +212,7 @@ mod tests {
             HostQuery::PaletteRegister {
                 index: 255,
                 terminator: OscTerminator::St,
+                pane_color: Some((1, 2, 3)),
             }
             .to_query_bytes(),
             b"\x1b]4;255;?\x1b\\",
