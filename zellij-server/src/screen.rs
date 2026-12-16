@@ -770,7 +770,12 @@ pub enum ScreenInstruction {
         bool,
     ), // Option<String> is an
     // optional pane title, first bool is skip cache, second bool is close_replaced_pane
-    StartOrReloadPluginPane(RunPluginOrAlias, Option<String>, Option<NotificationEnd>),
+    StartOrReloadPluginPane(
+        RunPluginOrAlias,
+        Option<String>,
+        ClientId,
+        Option<NotificationEnd>,
+    ),
     AddPlugin(
         Option<bool>, // should_float
         bool,         // should be opened in place
@@ -7443,6 +7448,12 @@ impl Screen {
         Ok(tab_infos)
     }
 
+    fn tab_names_in_position_order(&self) -> Vec<String> {
+        let mut tabs: Vec<&Tab> = self.tabs.values().collect();
+        tabs.sort_by_key(|tab| tab.position);
+        tabs.into_iter().map(|tab| tab.name.clone()).collect()
+    }
+
     fn get_current_tab_info(&self, client_id: ClientId) -> Result<Option<TabInfo>> {
         match self.active_tab_ids.get(&client_id) {
             Some(active_tab_id) => Ok(self.get_tab_info(*active_tab_id)),
@@ -14017,11 +14028,7 @@ pub(crate) fn screen_thread_main(
                 drop(completion_tx); // action ends here, notify the action initiator
             },
             ScreenInstruction::QueryTabNames(client_id, completion_tx) => {
-                let tab_names = screen
-                    .get_tabs_mut()
-                    .values()
-                    .map(|tab| tab.name.clone())
-                    .collect::<Vec<String>>();
+                let tab_names = screen.tab_names_in_position_order();
                 screen.bus.senders.send_to_server(ServerInstruction::Log(
                     tab_names,
                     client_id,
@@ -14156,8 +14163,17 @@ pub(crate) fn screen_thread_main(
                     },
                 }
             },
-            ScreenInstruction::StartOrReloadPluginPane(run_plugin, pane_title, completion_tx) => {
-                let tab_index = screen.active_tab_ids.values().next().unwrap_or(&1);
+            ScreenInstruction::StartOrReloadPluginPane(
+                run_plugin,
+                pane_title,
+                client_id,
+                completion_tx,
+            ) => {
+                let tab_index = screen
+                    .active_tab_ids
+                    .get(&client_id)
+                    .or_else(|| screen.active_tab_ids.values().next())
+                    .unwrap_or(&1);
                 let size = Size::default();
                 let should_float = Some(false);
 
