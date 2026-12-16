@@ -55,6 +55,7 @@ fn every_option_set() -> Options {
         support_kitty_keyboard_protocol: Some(false),
         support_kitty_graphics_protocol: Some(false),
         grapheme_clusters: Some(false),
+        nested_session_host_check: Some(false),
         mirror_resizes_source_pane: Some(false),
         live_view_release_key: Some("Ctrl Alt End".to_owned()),
         web_server: Some(true),

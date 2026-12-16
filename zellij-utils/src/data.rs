@@ -5653,6 +5653,7 @@ setting_keys! {
     SupportKittyKeyboardProtocol => (TopLevel, "support_kitty_keyboard_protocol", true, Flag),
     SupportKittyGraphicsProtocol => (TopLevel, "support_kitty_graphics_protocol", true, Flag),
     GraphemeClusters => (TopLevel, "grapheme_clusters", false, Flag),
+    NestedSessionHostCheck => (TopLevel, "nested_session_host_check", false, Flag),
     MirrorResizesSourcePane => (TopLevel, "mirror_resizes_source_pane", false, Flag),
     LiveViewReleaseKey => (TopLevel, "live_view_release_key", false, Text),
     WebServer => (TopLevel, "web_server", true, Flag),

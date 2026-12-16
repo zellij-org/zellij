@@ -2187,3 +2187,43 @@ fn grapheme_cluster_mode_is_not_settled_by_a_pane_barrier() {
     let own = parser.feed(b"\x1b[?62;22c");
     assert_eq!(grapheme_cluster_replies(&own.replies), vec![0]);
 }
+
+#[test]
+fn a_terminal_name_reply_is_classified_and_stripped() {
+    let mut p = StdinAnsiParser::new();
+    let (replies, residue) = feed_once(&mut p, b"a\x1bP>|Zellij(0.47.0)\x1b\\b");
+    assert_eq!(residue, b"ab".to_vec());
+    assert!(
+        matches!(replies.as_slice(), [HostReply::TerminalName(name)] if name == "Zellij(0.47.0)"),
+        "{:?}",
+        replies
+    );
+}
+
+#[test]
+fn a_terminal_name_reply_split_across_reads_is_classified_once_complete() {
+    let mut p = StdinAnsiParser::new();
+    let first = p.feed(b"\x1bP>|Zel");
+    assert!(first.residue.is_empty());
+    assert!(first.replies.is_empty());
+    assert!(first.has_partial_state);
+    let second = p.feed(b"lij(0.47.0)\x1b\\x");
+    assert_eq!(second.residue, b"x".to_vec());
+    assert!(
+        matches!(second.replies.as_slice(), [HostReply::TerminalName(name)] if name == "Zellij(0.47.0)"),
+        "{:?}",
+        second.replies
+    );
+}
+
+#[test]
+fn another_terminals_name_reply_is_stripped_too() {
+    let mut p = StdinAnsiParser::new();
+    let (replies, residue) = feed_once(&mut p, b"\x1bP>|iTerm2 3.5.0\x1b\\");
+    assert!(residue.is_empty(), "residue: {:?}", residue);
+    assert!(
+        matches!(replies.as_slice(), [HostReply::TerminalName(name)] if name == "iTerm2 3.5.0"),
+        "{:?}",
+        replies
+    );
+}

@@ -231,3 +231,38 @@ fn a_detaching_client_waits_for_the_host_to_stop_reporting_and_drops_input_meanw
     );
     zellij.kill_session();
 }
+
+#[test]
+fn the_nested_session_announcement_is_not_written_to_a_host_that_is_not_zellij() {
+    let mut zellij = start_zellij_with_a_silent_host();
+    claim_first_terminal_and_wait_for_prompt(&zellij);
+    zellij.send_stdin(b"\x1bP>|iTerm2 3.5.0\x1b\\");
+    zellij.send_stdin(PRIMARY_DA_REPLY);
+    sleep(IDLE_BEYOND_SHORT_FLUSH);
+    let raw_output = zellij.raw_bytes();
+    assert!(
+        !contains_bytes(
+            &raw_output,
+            zellij_utils::nested_session::NESTED_FRAME_HEADER
+        ),
+        "a nested-session announcement was written to a host that is not zellij"
+    );
+    assert!(
+        contains_bytes(&raw_output, b"\x1b[>q"),
+        "the host terminal was not asked for its name"
+    );
+    zellij.quit();
+}
+
+#[test]
+fn with_the_host_check_off_the_announcement_is_sent_at_startup() {
+    let mut zellij = TestRunner::new(TERMINAL_SIZE)
+        .with_host_terminal(HostTerminal::Manual)
+        .with_config("nested_session_host_check false")
+        .start();
+    claim_first_terminal_and_wait_for_prompt(&zellij);
+    zellij.wait_until_raw_output("the nested-session announcement was sent", |bytes| {
+        contains_bytes(bytes, zellij_utils::nested_session::NESTED_FRAME_HEADER)
+    });
+    zellij.quit();
+}
