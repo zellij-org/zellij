@@ -1138,6 +1138,14 @@ impl TestSession {
         &mut self,
         target: BackgroundTestSession,
     ) -> (ConnectToSession, BackgroundTestSession) {
+        self.follow_switch_into_preparing(target, |_| {})
+    }
+
+    pub fn follow_switch_into_preparing(
+        &mut self,
+        target: BackgroundTestSession,
+        prepare_client: impl FnOnce(&FakeClientHandle),
+    ) -> (ConnectToSession, BackgroundTestSession) {
         let connect_to_session = self
             .main_client
             .join()
@@ -1149,6 +1157,7 @@ impl TestSession {
         );
         let target = target.session_context;
         let (fake_client_os_api, fake_client_handle) = FakeClientOsApi::new(self.size, None);
+        prepare_client(&fake_client_handle);
         let client_thread = spawn_client_thread_with_reconnect(
             fake_client_os_api,
             target.cli_args.clone(),

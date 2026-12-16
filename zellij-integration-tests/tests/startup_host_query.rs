@@ -264,5 +264,34 @@ fn with_the_host_check_off_the_announcement_is_sent_at_startup() {
     zellij.wait_until_raw_output("the nested-session announcement was sent", |bytes| {
         contains_bytes(bytes, zellij_utils::nested_session::NESTED_FRAME_HEADER)
     });
+    zellij.send_stdin(PRIMARY_DA_REPLY);
+    sleep(IDLE_BEYOND_SHORT_FLUSH);
+    assert!(
+        !contains_bytes(&zellij.raw_bytes(), b"\x1b[>q"),
+        "the host terminal was asked for its name although the host check is off"
+    );
+    zellij.quit();
+}
+
+#[test]
+fn alt_p_followed_by_greater_than_reaches_the_pane_without_a_stall() {
+    let mut zellij = start_zellij();
+    let terminal = claim_first_terminal_and_wait_for_prompt(&zellij);
+    lock_interface(&zellij);
+    terminal.disable_echo();
+
+    let sent_at = std::time::Instant::now();
+    zellij.send_stdin(b"\x1bP>");
+    terminal.wait_for_stdin("alt p and greater-than reached the pane", |stdin_bytes| {
+        contains_bytes(stdin_bytes, b"\x1bP>")
+    });
+    let elapsed = sent_at.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "alt p followed by greater-than was held back for {:?}",
+        elapsed
+    );
+
+    unlock_interface(&zellij);
     zellij.quit();
 }

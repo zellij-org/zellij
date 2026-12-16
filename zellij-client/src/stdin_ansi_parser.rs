@@ -837,10 +837,17 @@ impl StdinAnsiParser {
     }
 
     fn classify_partial(&self) -> PendingPartial {
-        if !self.partial_paste.is_empty()
-            || !self.partial_apc.is_empty()
-            || !self.terminal_name_extractor.partial_bytes().is_empty()
-        {
+        if !self.terminal_name_extractor.partial_bytes().is_empty() {
+            if self.terminal_name_extractor.partial_bytes().len()
+                <= TERMINAL_NAME_REPLY_HEADER.len()
+                && self.partial_paste.is_empty()
+                && self.partial_apc.is_empty()
+            {
+                PendingPartial::BareIntroducer
+            } else {
+                PendingPartial::ReplyInProgress
+            }
+        } else if !self.partial_paste.is_empty() || !self.partial_apc.is_empty() {
             PendingPartial::ReplyInProgress
         } else if self.partial_csi.is_empty()
             && self.partial_osc.is_empty()
@@ -873,7 +880,9 @@ impl StdinAnsiParser {
     fn take_fast_partial(&mut self) -> Vec<u8> {
         match self.pending_partial() {
             PendingPartial::LoneEsc | PendingPartial::BareIntroducer => {
-                if !self.nested_frame_extractor.partial_bytes().is_empty() {
+                if !self.terminal_name_extractor.partial_bytes().is_empty() {
+                    self.terminal_name_extractor.take_partial()
+                } else if !self.nested_frame_extractor.partial_bytes().is_empty() {
                     self.nested_frame_extractor.take_partial()
                 } else if !self.partial_osc.is_empty() {
                     std::mem::take(&mut self.partial_osc)

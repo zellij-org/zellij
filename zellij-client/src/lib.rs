@@ -1233,6 +1233,7 @@ pub fn start_client(
     let support_kitty_graphics_protocol = config_options
         .support_kitty_graphics_protocol
         .unwrap_or(true);
+    let nested_session_host_check = config_options.nested_session_host_check.unwrap_or(true);
     let mut reconnect_to_session = None;
     os_input.unset_raw_mode().unwrap();
 
@@ -1319,7 +1320,7 @@ pub fn start_client(
         os_input.clone(),
         own_session_name.clone(),
     );
-    if !config_options.nested_session_host_check.unwrap_or(true) {
+    if !nested_session_host_check {
         nested_reannounce.note_host_is_zellij();
     }
 
@@ -1367,6 +1368,7 @@ pub fn start_client(
                     explicitly_disable_kitty_keyboard_protocol,
                     support_kitty_graphics_protocol,
                     !is_a_reconnect,
+                    nested_session_host_check,
                     Some(resize_sender),
                 )
             }
