@@ -233,6 +233,16 @@ impl Screen {
             closed_plugin_ids.append(&mut tab.close_info_popups(client_id));
         }
         self.unload_popups(&closed_plugin_ids);
+        // a server notice asked for just before (eg. `ToggleBars; DismissInfoPopups` in
+        // one keybinding) is still loading and so not closed above
+        let _ = self
+            .bus
+            .senders
+            .send_to_plugin(PluginInstruction::WithdrawPrompt(PromptCaller {
+                plugin_id: SERVER_NOTICE_CALLER_ID,
+                client_id,
+                request_id: 0,
+            }));
         !closed_plugin_ids.is_empty()
     }
     pub fn close_popups_with_missing_anchor(&mut self) -> bool {
