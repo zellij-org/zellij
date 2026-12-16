@@ -643,6 +643,7 @@ mod tests {
         retained.refresh(
             SceneInputs {
                 state: &state,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: scene::BlinkPhase::On,
                 paints: &color::Paints::default(),
                 cursor: scene::CursorOptions::default(),
@@ -1369,6 +1370,7 @@ mod tests {
         retained.refresh(
             SceneInputs {
                 state: state,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: scene::BlinkPhase::On,
                 paints: &see_through_paints(),
                 cursor: scene::CursorOptions::default(),

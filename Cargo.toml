@@ -5,7 +5,7 @@ build = "src/build.rs"
 authors = ["Aram Drevekenin <aram@poor.dev>"]
 description = "A terminal workspace with batteries included"
 homepage = "https://zellij.dev"
-include = ["src/**/*", "assets/layouts/*", "assets/config/*", "LICENSE.md", "README.md", "!**/*_test.*", "!**/tests/**/*"]
+include = ["src/**/*", "assets/layouts/*", "assets/config/*", "LICENSE.md", "THIRD_PARTY_LICENSES.md", "README.md", "!**/*_test.*", "!**/tests/**/*"]
 # See 'workspace.package' for concrete values
 license.workspace = true
 repository.workspace = true
@@ -92,7 +92,7 @@ crossterm = { version = "0.29", default-features = false, features = ["windows"]
 daemonize = { package = "daemonix", version = "0.1", default-features = false }
 dialoguer = { version = "0.11", default-features = false, features = ["password", "completion"] }
 fuzzy-matcher = { version = "0.3.7", default-features = false }
-glow = { version = "0.17", default-features = false }
+glow = { version = "0.18", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["egl", "x11", "wayland", "libloading"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "x11", "wayland"] }
 humantime = { version = "2.1.0", default-features = false }
@@ -125,6 +125,7 @@ tempfile = { version = "3.2.0", default-features = false }
 tokio = { version = "1.40", default-features = false, features = ["fs", "rt-multi-thread", "macros", "time", "process", "signal", "io-util", "io-std", "net"] }
 thiserror = { version = "2.0.18", default-features = false, features = ["std"] }
 tokio-util = { version = "0.7.15" }
+unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data", "std"] }
 unicode-segmentation = { version = "1.13.3", default-features = false }
 unicode-width = { version = "0.2.2", default-features = false }
 url = { version = "2.2.2", default-features = false, features = ["serde"] }
@@ -194,6 +195,9 @@ default = ["plugins_from_target", "vendored_curl", "web_server_capability", "ter
 terminal = ["dep:zellij-terminal"]
 plugins_from_target = ["zellij-utils/plugins_from_target"]
 disable_automatic_asset_installation = ["zellij-utils/disable_automatic_asset_installation"]
+regenerate_protobuf = ["zellij-utils/regenerate_protobuf"]
+regenerate_web_assets = ["zellij-client/regenerate_web_assets"]
+system_fonts = ["zellij-terminal?/system_fonts"]
 vendored_curl = ["zellij-utils/vendored_curl"]
 unstable = ["zellij-client/unstable", "zellij-utils/unstable"]
 web_server_capability = ["zellij-client/web_server_capability", "zellij-server/web_server_capability", "zellij-utils/web_server_capability", "zellij-terminal?/web_server_capability"]

@@ -29,8 +29,14 @@ pub mod style;
 //    include!(concat!(env!("OUT_DIR"), "/generated_plugin_api.rs"));
 //}
 pub mod generated_api {
+    #[cfg(not(feature = "regenerate_protobuf"))]
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
+        "/assets/prost/generated_plugin_api.rs"
+    ));
+    #[cfg(feature = "regenerate_protobuf")]
+    include!(concat!(
+        env!("OUT_DIR"),
         "/assets/prost/generated_plugin_api.rs"
     ));
 }

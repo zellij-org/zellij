@@ -2754,6 +2754,63 @@ pub fn scroll_up_increase_width_and_scroll_down() {
 }
 
 #[test]
+pub fn scroll_up_increase_height_and_reset_viewport() {
+    // Growing beyond available scrollback leaves the viewport shorter than the pane.
+    // Resetting must still reach the bottom.
+    let mut vte_parser = vt_parser::Parser::new();
+    let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
+    let terminal_emulator_color_codes = Rc::new(RefCell::new(HashMap::new()));
+    let debug = false;
+    let arrow_fonts = true;
+    let styled_underlines = true;
+    let osc8_hyperlinks = true;
+    let explicitly_disable_kitty_keyboard_protocol = false;
+    let mut grid = Grid::new(
+        10,
+        50,
+        Rc::new(RefCell::new(Palette::default())),
+        terminal_emulator_color_codes,
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        sixel_image_store,
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        debug,
+        arrow_fonts,
+        styled_underlines,
+        osc8_hyperlinks,
+        explicitly_disable_kitty_keyboard_protocol,
+    );
+    let content: Vec<String> = (1..=11).map(|i| format!("line {i}")).collect();
+    vte_parser.feed(&mut grid, content.join("\r\n").as_bytes());
+    // save the cursor at the end of "line 11", then park it at the start of "line 6"
+    vte_parser.feed(&mut grid, b"\x1b7\x1b[5;1H");
+    grid.scroll_up_one_line();
+    assert!(grid.is_scrolled);
+    grid.change_size(15, 50);
+    grid.reset_viewport();
+    assert!(!grid.is_scrolled);
+    vte_parser.feed(&mut grid, b"L\x1b8 end");
+    assert_snapshot!(format!("{:?}", grid));
+}
+
+#[test]
+pub fn scroll_up_line_feed_below_scroll_region_and_reset_viewport() {
+    // A line feed on the last row below the scroll region appends a viewport row.
+    // While scrolled, this makes the viewport taller than the pane; resetting must recover.
+    let content: Vec<String> = (1..=21).map(|i| format!("line {i}")).collect();
+    let mut grid = create_grid_with_content(&content.join("\r\n"));
+    let mut vte_parser = vt_parser::Parser::new();
+    grid.scroll_up_one_line();
+    assert!(grid.is_scrolled);
+    vte_parser.feed(&mut grid, b"\x1b[1;5r\x1b[20;1H\n");
+    assert!(grid.viewport.len() > grid.height);
+    grid.reset_viewport();
+    assert!(!grid.is_scrolled);
+    assert!(grid.viewport.len() <= grid.height);
+}
+
+#[test]
 fn saved_cursor_across_resize() {
     let mut vte_parser = vt_parser::Parser::new();
     let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
@@ -6687,6 +6744,177 @@ fn osc_4_set_stays_local() {
         .changed_colors
         .expect("changed_colors should be populated by OSC 4 set");
     assert!(changed[5].is_some(), "index 5 should have been written");
+}
+
+#[test]
+fn osc_4_sets_every_color_in_one_sequence() {
+    use crate::panes::terminal_character::AnsiCode;
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(
+        &mut grid,
+        b"\x1b]4;1;rgb:ff/00/00;2;#00ff00;3;rgb:00/00/ff\x07",
+    );
+    let changed = grid
+        .changed_colors
+        .expect("OSC 4 set populates changed_colors");
+    assert_eq!(changed[1], Some(AnsiCode::RgbCode((255, 0, 0))));
+    assert_eq!(changed[2], Some(AnsiCode::RgbCode((0, 255, 0))));
+    assert_eq!(changed[3], Some(AnsiCode::RgbCode((0, 0, 255))));
+}
+
+#[test]
+fn osc_4_sets_all_sixteen_ansi_colors_in_one_sequence() {
+    use crate::panes::terminal_character::AnsiCode;
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    let pairs: Vec<String> = (0..16)
+        .map(|index| format!("{};rgb:{:02x}/00/00", index, index))
+        .collect();
+    parser.feed(
+        &mut grid,
+        format!("\x1b]4;{}\x07", pairs.join(";")).as_bytes(),
+    );
+    let changed = grid
+        .changed_colors
+        .expect("OSC 4 set populates changed_colors");
+    for index in 0..16u8 {
+        assert_eq!(
+            changed[index as usize],
+            Some(AnsiCode::RgbCode((index, 0, 0)))
+        );
+    }
+}
+
+#[test]
+fn osc_4_query_answers_with_the_color_the_pane_set() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00;3;rgb:00/00/ff\x07");
+    parser.feed(&mut grid, b"\x1b]4;3;?;1;?\x07");
+    assert_eq!(
+        grid.pending_messages_to_pty,
+        vec![
+            b"\x1b]4;3;rgb:0000/0000/ffff\x07".to_vec(),
+            b"\x1b]4;1;rgb:ffff/0000/0000\x07".to_vec(),
+        ],
+        "the pane set both colors, so it answers, in the order asked"
+    );
+    assert!(grid.pending_forwarded_queries.is_empty());
+}
+
+#[test]
+fn osc_4_query_answers_with_the_color_set_at_that_point_in_the_sequence() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    parser.feed(&mut grid, b"\x1b]4;1;?;1;rgb:00/ff/00;1;?\x07");
+    assert_eq!(
+        grid.pending_messages_to_pty,
+        vec![
+            b"\x1b]4;1;rgb:ffff/0000/0000\x07".to_vec(),
+            b"\x1b]4;1;rgb:0000/ffff/0000\x07".to_vec(),
+        ],
+    );
+}
+
+fn palette_query(
+    index: u8,
+    terminator: crate::host_query::OscTerminator,
+    pane_color: Option<(u8, u8, u8)>,
+) -> crate::host_query::HostQuery {
+    crate::host_query::HostQuery::PaletteRegister {
+        index,
+        terminator,
+        pane_color,
+    }
+}
+
+#[test]
+fn osc_4_query_mixing_pane_and_host_colors_goes_to_the_host_with_the_pane_color() {
+    // Answering index 1 locally would send its reply before the host
+    // answers index 2, out of the order the program asked in.
+    use crate::host_query::OscTerminator::{Bel, St};
+    let red = Some((0xff, 0x00, 0x00));
+    for (query, terminator, expected) in [
+        (&b"\x1b]4;2;?;1;?\x1b\\"[..], St, [(2, None), (1, red)]),
+        (&b"\x1b]4;1;?;2;?\x07"[..], Bel, [(1, red), (2, None)]),
+    ] {
+        let mut parser = vt_parser::Parser::new();
+        let mut grid = new_grid_for_forwarding_test();
+        parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+        parser.feed(&mut grid, query);
+        assert!(grid.pending_messages_to_pty.is_empty());
+        assert_eq!(
+            grid.pending_forwarded_queries,
+            expected
+                .map(|(index, pane_color)| palette_query(index, terminator, pane_color))
+                .to_vec(),
+        );
+    }
+}
+
+#[test]
+fn osc_4_query_set_query_forwards_the_color_set_at_each_query() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;?;1;rgb:ff/00/00;1;?\x07");
+    assert!(grid.pending_messages_to_pty.is_empty());
+    assert_eq!(
+        grid.pending_forwarded_queries,
+        vec![
+            palette_query(1, crate::host_query::OscTerminator::Bel, None),
+            palette_query(
+                1,
+                crate::host_query::OscTerminator::Bel,
+                Some((0xff, 0x00, 0x00))
+            ),
+        ],
+    );
+}
+
+#[test]
+fn osc_104_sends_palette_queries_back_to_the_host() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    parser.feed(&mut grid, b"\x1b]104;1\x07");
+    parser.feed(&mut grid, b"\x1b]4;1;?\x07");
+    assert!(grid.pending_messages_to_pty.is_empty());
+    assert_eq!(grid.pending_forwarded_queries.len(), 1);
+}
+
+#[test]
+fn osc_4_and_104_redraw_text_already_on_screen() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    let redrawn_rows = |grid: &mut Grid| -> Vec<usize> {
+        grid.render(0, 0, &Style::default())
+            .unwrap()
+            .map(|(chunks, ..)| chunks.iter().map(|chunk| chunk.y).collect())
+            .unwrap_or_default()
+    };
+    parser.feed(&mut grid, b"\x1b[31mold\r\n\x1b[0m");
+    redrawn_rows(&mut grid);
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    assert!(redrawn_rows(&mut grid).contains(&0), "OSC 4 set");
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    assert!(redrawn_rows(&mut grid).is_empty(), "same color again");
+    parser.feed(&mut grid, b"\x1b]104;1\x07");
+    assert!(redrawn_rows(&mut grid).contains(&0), "OSC 104 with indexes");
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    redrawn_rows(&mut grid);
+    parser.feed(&mut grid, b"\x1b]104\x07");
+    assert!(redrawn_rows(&mut grid).contains(&0), "OSC 104 reset all");
+}
+
+#[test]
+fn osc_104_with_an_empty_parameter_resets_every_color() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]4;1;rgb:ff/00/00\x07");
+    parser.feed(&mut grid, b"\x1b]104;\x07");
+    assert!(grid.changed_colors.is_none());
 }
 
 #[test]

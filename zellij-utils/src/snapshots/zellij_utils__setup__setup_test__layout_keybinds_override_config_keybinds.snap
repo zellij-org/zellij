@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/setup.rs
-assertion_line: 1007
 expression: "format!(\"{:#?}\", config)"
 ---
 Config {
@@ -5525,6 +5524,7 @@ Config {
         font_size: None,
         system_fonts: None,
         ligatures: None,
+        bidi: None,
         cursor_style: None,
         cursor_blink: None,
         paste_keys: None,

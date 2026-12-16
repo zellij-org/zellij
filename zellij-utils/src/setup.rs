@@ -323,6 +323,15 @@ pub struct Setup {
     #[clap(long, value_name = "SHELL", value_parser)]
     pub generate_auto_start: Option<String>,
 
+    #[clap(
+        long,
+        value_name = "DIR",
+        value_parser,
+        help = "Write man pages for zellij and each of its subcommands to DIR"
+    )]
+    #[serde(default)]
+    pub generate_man_pages: Option<PathBuf>,
+
     /// Install the desktop entry, as the setup screen does: a launcher and icons on Linux, a
     /// Start menu shortcut and an "Open Zellij here" Explorer item on Windows
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
@@ -357,7 +366,7 @@ pub struct Setup {
     pub keybinding_preset: Option<String>,
 }
 
-const SETUP_ONLY_FLAGS: [&str; 9] = [
+const SETUP_ONLY_FLAGS: [&str; 10] = [
     "dump_config",
     "clean",
     "check",
@@ -367,6 +376,7 @@ const SETUP_ONLY_FLAGS: [&str; 9] = [
     "dump_plugins",
     "generate_completion",
     "generate_auto_start",
+    "generate_man_pages",
 ];
 
 impl Setup {
@@ -487,6 +497,11 @@ impl Setup {
 
         if let Some(shell) = &self.generate_auto_start {
             Self::generate_auto_start(shell);
+            std::process::exit(0);
+        }
+
+        if let Some(dir) = &self.generate_man_pages {
+            Self::generate_man_pages(dir)?;
             std::process::exit(0);
         }
 
@@ -763,6 +778,84 @@ impl Setup {
             },
             _ => {},
         };
+    }
+
+    fn generate_man_pages(dir: &PathBuf) -> Result<()> {
+        fs::create_dir_all(dir)
+            .with_context(|| format!("failed to create man page folder {}", dir.display()))?;
+        let mut command = CliArgs::command_for_distribution().disable_help_subcommand(true);
+        command.build();
+        Self::write_man_page(&command, dir, false)?;
+        for subcommand in command.get_subcommands().filter(|s| !s.is_hide_set()) {
+            Self::write_man_page(subcommand, dir, true)?;
+        }
+        Ok(())
+    }
+
+    fn write_man_page(command: &clap::Command, dir: &PathBuf, with_nested: bool) -> Result<()> {
+        let man = clap_mangen::Man::new(command.clone());
+        let mut page = Vec::new();
+        man.render(&mut page)?;
+        if with_nested {
+            page = Self::name_subcommands_in_place(command, &page).into_bytes();
+            Self::append_nested_commands(command, &mut page)?;
+        }
+        let path = dir.join(man.get_filename());
+        fs::write(&path, page)
+            .with_context(|| format!("failed to write man page {}", path.display()))?;
+        Ok(())
+    }
+
+    fn name_subcommands_in_place(command: &clap::Command, page: &[u8]) -> String {
+        let parent = command
+            .get_display_name()
+            .unwrap_or_else(|| command.get_name())
+            .to_owned();
+        let mut page = String::from_utf8_lossy(page).into_owned();
+        for subcommand in command.get_subcommands().filter(|s| !s.is_hide_set()) {
+            let reference = format!("{}-{}(1)", parent, subcommand.get_name()).replace('-', "\\-");
+            let name = format!("\\fB{}\\fR", subcommand.get_name().replace('-', "\\-"));
+            page = page
+                .lines()
+                .map(|line| {
+                    if line == reference {
+                        name.as_str()
+                    } else {
+                        line
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+        }
+        page
+    }
+
+    fn append_nested_commands(command: &clap::Command, page: &mut Vec<u8>) -> Result<()> {
+        for subcommand in command.get_subcommands().filter(|s| !s.is_hide_set()) {
+            let man = clap_mangen::Man::new(subcommand.clone());
+            let mut section = Vec::new();
+            man.render_description_section(&mut section)?;
+            man.render_synopsis_section(&mut section)?;
+            man.render_options_section(&mut section)?;
+            let name = subcommand
+                .get_bin_name()
+                .unwrap_or_else(|| subcommand.get_name())
+                .to_uppercase();
+            writeln!(page, ".SH \"{}\"", name)?;
+            for line in String::from_utf8_lossy(&section).lines() {
+                if line.starts_with(".ie ") || line.starts_with(".el ") || line == ".SH DESCRIPTION"
+                {
+                    continue;
+                }
+                match line.strip_prefix(".SH ") {
+                    Some(heading) => writeln!(page, ".SS {}", heading)?,
+                    None => writeln!(page, "{}", line)?,
+                }
+            }
+            Self::append_nested_commands(subcommand, page)?;
+        }
+        Ok(())
     }
 
     fn generate_auto_start(shell: &str) {

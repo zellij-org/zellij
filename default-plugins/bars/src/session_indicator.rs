@@ -403,10 +403,12 @@ impl SessionIndicator {
 
     pub fn clicked(&self, _line: usize, _column: usize) {
         if let Some(ClickAction::Toggle) = self.click_action() {
-            run_action(
+            if let Err(error) = run_action(
                 zellij_tile::prelude::actions::Action::ToggleSessionCard,
                 BTreeMap::new(),
-            );
+            ) {
+                eprintln!("{error}");
+            }
         }
     }
 }

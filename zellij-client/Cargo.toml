@@ -72,8 +72,14 @@ tempfile = "3"
 # forward-timeout timer tests to drive virtual time deterministically.
 tokio = { workspace = true, features = ["test-util"] }
 
+[build-dependencies]
+anyhow = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+
 [features]
 unstable = []
+regenerate_web_assets = ["dep:anyhow", "dep:serde_json", "dep:sha2"]
 web_server_capability = [
     "dep:futures",
     "dep:axum",

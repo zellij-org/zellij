@@ -206,6 +206,59 @@ pub fn eightbit_to_rgb(c: u8) -> (u8, u8, u8) {
     Ansi256::new(c).as_rgb().into()
 }
 
+/// Parse colors in XParseColor format: `#r(rrr)g(ggg)b(bbb)` or `rgb:r(rrr)/g(ggg)/b(bbb)`.
+pub fn xparse_rgb(color: &[u8]) -> Option<(u8, u8, u8)> {
+    if !color.is_empty() && color[0] == b'#' {
+        parse_legacy_color(&color[1..])
+    } else if color.len() >= 4 && &color[..4] == b"rgb:" {
+        parse_rgb_color(&color[4..])
+    } else {
+        None
+    }
+}
+
+/// Parse colors in `rgb:r(rrr)/g(ggg)/b(bbb)` format.
+fn parse_rgb_color(color: &[u8]) -> Option<(u8, u8, u8)> {
+    let colors = std::str::from_utf8(color)
+        .ok()?
+        .split('/')
+        .collect::<Vec<_>>();
+
+    if colors.len() != 3 {
+        return None;
+    }
+
+    // Scale values instead of filling with `0`s.
+    let scale = |input: &str| {
+        if input.len() > 4 {
+            None
+        } else {
+            let max = u32::pow(16, input.len() as u32) - 1;
+            let value = u32::from_str_radix(input, 16).ok()?;
+            Some((255 * value / max) as u8)
+        }
+    };
+
+    Some((scale(colors[0])?, scale(colors[1])?, scale(colors[2])?))
+}
+
+/// Parse colors in `#r(rrr)g(ggg)b(bbb)` format.
+fn parse_legacy_color(color: &[u8]) -> Option<(u8, u8, u8)> {
+    let item_len = color.len() / 3;
+
+    // Truncate/Fill to two byte precision.
+    let color_from_slice = |slice: &[u8]| {
+        let col = usize::from_str_radix(std::str::from_utf8(slice).ok()?, 16).ok()? << 4;
+        Some((col >> (4 * slice.len().saturating_sub(1))) as u8)
+    };
+
+    Some((
+        color_from_slice(&color[0..item_len])?,
+        color_from_slice(&color[item_len..item_len * 2])?,
+        color_from_slice(&color[item_len * 2..])?,
+    ))
+}
+
 pub fn default_palette() -> Palette {
     Palette {
         source: PaletteSource::Default,
@@ -249,6 +302,25 @@ pub fn detect_theme_hue(bg: PaletteColor) -> ThemeHue {
 }
 
 // (this was shamelessly copied from alacritty)
+//
+// The following license refers to the `version_number` function only.
+//
+// Copyright 2020 The Alacritty Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+// The full text of the License is included in
+// zellij-server/src/panes/alacritty_functions.rs.
 //
 // This returns the current terminal version as a unique number based on the
 // semver version. The different versions are padded to ensure that a higher semver version will
@@ -327,6 +399,57 @@ pub fn parse_base_url(url: &str) -> Result<ServerAddress> {
         .ok_or_else(|| anyhow!("No port in URL"))?;
 
     Ok(ServerAddress { ip, port })
+}
+
+pub fn current_program() -> std::io::Result<std::path::PathBuf> {
+    let program = std::env::current_exe()?;
+    Ok(replacement_of_deleted_program(&program, |path| path.is_file()).unwrap_or(program))
+}
+
+const DELETED_PROGRAM_SUFFIX: &str = " (deleted)";
+
+fn replacement_of_deleted_program(
+    program: &std::path::Path,
+    exists: impl Fn(&std::path::Path) -> bool,
+) -> Option<std::path::PathBuf> {
+    if !cfg!(target_os = "linux") || exists(program) {
+        return None;
+    }
+    let path = program.to_str()?.strip_suffix(DELETED_PROGRAM_SUFFIX)?;
+    let replacement = std::path::PathBuf::from(path);
+    exists(&replacement).then_some(replacement)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod current_program_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_program_replaced_on_disk_is_started_from_its_new_file() {
+        let replaced = Path::new("/usr/bin/zellij (deleted)");
+        assert_eq!(
+            replacement_of_deleted_program(replaced, |path| path == Path::new("/usr/bin/zellij")),
+            Some(PathBuf::from("/usr/bin/zellij"))
+        );
+    }
+
+    #[test]
+    fn a_program_removed_without_a_replacement_keeps_its_own_path() {
+        let removed = Path::new("/usr/bin/zellij (deleted)");
+        assert_eq!(replacement_of_deleted_program(removed, |_| false), None);
+    }
+
+    #[test]
+    fn a_program_still_on_disk_keeps_its_own_path() {
+        let present = Path::new("/home/me/bin/zellij (deleted)");
+        assert_eq!(
+            replacement_of_deleted_program(present, |path| path == present),
+            None
+        );
+        let plain = Path::new("/usr/bin/zellij");
+        assert_eq!(replacement_of_deleted_program(plain, |_| false), None);
+    }
 }
 
 #[cfg(test)]
@@ -429,5 +552,42 @@ mod adjust_to_size_tests {
         let title = make_terminal_title("a\u{7}b\u{1b}c");
         assert!(title.ends_with("abc\u{7}"));
         assert_eq!(title.matches('\u{1b}').count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod xparse_rgb_tests {
+    use super::*;
+
+    #[test]
+    fn hash_colors_of_one_to_four_digits_per_channel() {
+        assert_eq!(xparse_rgb(b"#335577"), Some((0x33, 0x55, 0x77)));
+        assert_eq!(xparse_rgb(b"#357"), Some((0x30, 0x50, 0x70)));
+        assert_eq!(xparse_rgb(b"#333555777"), Some((0x33, 0x55, 0x77)));
+        assert_eq!(xparse_rgb(b"#333355557777"), Some((0x33, 0x55, 0x77)));
+    }
+
+    #[test]
+    fn rgb_colors_are_scaled_to_eight_bits() {
+        assert_eq!(xparse_rgb(b"rgb:33/55/77"), Some((0x33, 0x55, 0x77)));
+        assert_eq!(xparse_rgb(b"rgb:f/0/8"), Some((0xff, 0x00, 0x88)));
+        assert_eq!(xparse_rgb(b"rgb:ffff/0000/8080"), Some((0xff, 0x00, 0x80)));
+    }
+
+    #[test]
+    fn other_values_are_not_colors() {
+        for color in [
+            &b"335577"[..],
+            b"red",
+            b"",
+            b"#",
+            b"#zzzzzz",
+            b"rgb:33/55",
+            b"rgb:33/55/77/99",
+            b"rgb:12345/0/0",
+            "#é".as_bytes(),
+        ] {
+            assert_eq!(xparse_rgb(color), None, "{:?}", color);
+        }
     }
 }
