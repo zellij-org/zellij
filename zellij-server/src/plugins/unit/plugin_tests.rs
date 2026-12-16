@@ -15194,3 +15194,167 @@ pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
         "a `zellij pipe` to a built-in that doesn't exist stays blocked"
     );
 }
+
+fn keybind_pipe_to(
+    plugin: &str,
+    pressing_client_id: zellij_utils::data::ClientId,
+) -> PluginInstruction {
+    PluginInstruction::KeybindPipe {
+        name: "message_name".to_owned(),
+        payload: None,
+        plugin: Some(plugin.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: pressing_client_id,
+        plugin_and_client_id: None,
+        notification_end: None,
+    }
+}
+fn client_of_pane_opened_for_alias(
+    received_screen_instructions: &Arc<Mutex<Vec<ScreenInstruction>>>,
+    alias: &str,
+) -> Option<Option<zellij_utils::data::ClientId>> {
+    let opened = || {
+        received_screen_instructions
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|instruction| match instruction {
+                ScreenInstruction::AddPlugin(
+                    _,
+                    _,
+                    _,
+                    RunPluginOrAlias::Alias(plugin_alias),
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    client_id,
+                    _,
+                ) if plugin_alias.name == alias => Some(*client_id),
+                _ => None,
+            })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while opened().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    opened()
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_to_an_unknown_alias_is_released_with_its_error() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let _screen_thread = log_actions_in_thread!(
+        received_screen_instructions,
+        ScreenInstruction::AddPlugin,
+        screen_receiver,
+        1
+    );
+    let attached_client_id = 1;
+    let cli_client_id = 2;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(attached_client_id));
+    let _ = plugin_thread_sender.send(cli_pipe_to("input_pipe_id", "no-such-alias", cli_client_id));
+    let released = pipes_released(&received_server_instruction, &["input_pipe_id"]);
+    let pane_client =
+        client_of_pane_opened_for_alias(&received_screen_instructions, "no-such-alias");
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to an unknown alias stays blocked"
+    );
+    let errors_to_the_cli: Vec<Vec<String>> = received_server_instruction
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|instruction| match instruction {
+            ServerInstruction::LogError(lines, client_id, _) if *client_id == cli_client_id => {
+                Some(lines.clone())
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        errors_to_the_cli,
+        vec![vec![
+            "Failed to resolve plugin alias \"no-such-alias\"".to_owned()
+        ]]
+    );
+    assert_eq!(
+        pane_client,
+        Some(Some(attached_client_id)),
+        "a pane saying why opens for the attached client"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_keybind_message_to_an_unknown_alias_opens_a_pane_saying_why() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let _screen_thread = log_actions_in_thread!(
+        received_screen_instructions,
+        ScreenInstruction::AddPlugin,
+        screen_receiver,
+        1
+    );
+    let pressing_client_id = 1;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(pressing_client_id));
+    let _ = plugin_thread_sender.send(keybind_pipe_to("no-such-alias", pressing_client_id));
+    let pane_client =
+        client_of_pane_opened_for_alias(&received_screen_instructions, "no-such-alias");
+    teardown();
+    assert_eq!(
+        pane_client,
+        Some(Some(pressing_client_id)),
+        "a pane saying why opens for the client that pressed the key"
+    );
+    let errors_shown: Vec<String> = received_screen_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|instruction| match instruction {
+            ScreenInstruction::UpdatePluginLoadingStage(_, loading_indication)
+                if loading_indication.is_error() =>
+            {
+                Some(loading_indication.to_string())
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(
+        errors_shown
+            .iter()
+            .any(|shown| shown.contains("Failed to resolve plugin alias \"no-such-alias\"")),
+        "the pane names the alias: {errors_shown:?}"
+    );
+    let errors: Vec<ServerInstruction> = server_receiver
+        .try_iter()
+        .map(|(instruction, _)| instruction)
+        .filter(|instruction| matches!(instruction, ServerInstruction::LogError(..)))
+        .collect();
+    assert!(errors.is_empty(), "the pane says it: {errors:?}");
+}
