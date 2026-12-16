@@ -440,6 +440,53 @@ impl WasmBridge {
         client_id: Option<ClientId>,
         is_background: bool,
     ) -> Result<(PluginId, ClientId)> {
+        self.load_plugin_named(
+            run,
+            None,
+            tab_index,
+            size,
+            cwd,
+            skip_cache,
+            client_id,
+            is_background,
+        )
+    }
+    /// Loads the plugin `run_plugin_or_alias` names. An alias that names none fails at once:
+    /// its pane and error log say which alias, and reports name it.
+    pub fn load_plugin_or_alias(
+        &mut self,
+        run_plugin_or_alias: &RunPluginOrAlias,
+        tab_index: Option<usize>,
+        size: Size,
+        cwd: Option<PathBuf>,
+        skip_cache: bool,
+        client_id: Option<ClientId>,
+        is_background: bool,
+    ) -> Result<(PluginId, ClientId)> {
+        let run = run_plugin_or_alias.get_run_plugin();
+        let unresolved_alias = run.is_none().then(|| run_plugin_or_alias.location_string());
+        self.load_plugin_named(
+            &run,
+            unresolved_alias,
+            tab_index,
+            size,
+            cwd,
+            skip_cache,
+            client_id,
+            is_background,
+        )
+    }
+    fn load_plugin_named(
+        &mut self,
+        run: &Option<RunPlugin>,
+        unresolved_alias: Option<String>,
+        tab_index: Option<usize>,
+        size: Size,
+        cwd: Option<PathBuf>,
+        skip_cache: bool,
+        client_id: Option<ClientId>,
+        is_background: bool,
+    ) -> Result<(PluginId, ClientId)> {
         let _err_context = move || format!("failed to load plugin");
 
         let client_id = client_id
@@ -676,13 +723,25 @@ impl WasmBridge {
             None => {
                 self.next_plugin_id += 1;
                 let mut loading_indication = LoadingIndication::new(format!("{}", plugin_id));
-                handle_plugin_loading_failure(
-                    &self.senders,
-                    plugin_id,
-                    &mut loading_indication,
-                    "Failed to resolve plugin alias",
-                    None,
-                );
+                match unresolved_alias {
+                    Some(alias) => {
+                        self.unresolved_aliases.insert(plugin_id, alias.clone());
+                        handle_plugin_loading_failure(
+                            &self.senders,
+                            plugin_id,
+                            &mut loading_indication,
+                            super::error_log::UnresolvedAlias(alias),
+                            None,
+                        );
+                    },
+                    None => handle_plugin_loading_failure(
+                        &self.senders,
+                        plugin_id,
+                        &mut loading_indication,
+                        "Failed to resolve plugin alias",
+                        None,
+                    ),
+                }
             },
         }
         Ok((plugin_id, client_id))
@@ -834,19 +893,6 @@ impl WasmBridge {
             }
         }
         self.send_pipe_releases(releases);
-    }
-    /// After a load: a plugin asked for by an alias that resolved to
-    /// nothing failed under that alias, and its error log says so.
-    pub fn remember_unresolved_alias(
-        &mut self,
-        plugin_id: PluginId,
-        run_plugin: &Option<RunPlugin>,
-        run_plugin_or_alias: &RunPluginOrAlias,
-    ) {
-        if run_plugin.is_none() {
-            self.unresolved_aliases
-                .insert(plugin_id, run_plugin_or_alias.location_string());
-        }
     }
     pub fn unload_plugin(&mut self, pid: PluginId) -> Result<()> {
         info!("Bye from plugin {}", &pid);
@@ -2915,87 +2961,85 @@ impl WasmBridge {
                 return targets;
             }
         }
-        match run_plugin {
+        let failure_message = match run_plugin.as_ref() {
             Some(run_plugin) => {
                 let all_plugin_ids = self.all_plugin_and_client_ids_for_plugin_location(
                     &run_plugin.location,
                     &run_plugin.configuration,
                 );
-                if all_plugin_ids.is_empty() {
-                    if let Some(loading_plugin_id) = self.plugin_id_of_loading_plugin(
-                        &run_plugin.location,
-                        &run_plugin.configuration,
-                    ) {
-                        return vec![(loading_plugin_id, None)];
-                    }
-                    let location = run_plugin.location.to_string();
-                    match self.load_plugin(
-                        &Some(run_plugin),
-                        None,
-                        size,
-                        cwd.clone(),
-                        skip_cache,
-                        cli_client_id,
-                    ) {
-                        Ok((plugin_id, client_id)) => {
-                            let is_shared = self.shared_slot_owner.contains_key(&plugin_id);
-                            // Failed before any load began, as a built-in that
-                            // doesn't exist: its pane shows why, and the pipe
-                            // has no recipient, so it's released.
-                            let failed_outright = self.load_never_began(plugin_id);
-                            let start_suppressed = false;
-                            drop(self.senders.send_to_screen(ScreenInstruction::AddPlugin(
-                                Some(should_float),
-                                should_be_open_in_place,
-                                false, // close_replaced_pane
-                                run_plugin_or_alias,
-                                pane_title,
-                                None,
-                                plugin_id,
-                                pane_id_to_replace,
-                                cwd,
-                                start_suppressed,
-                                floating_pane_coordinates,
-                                Some(should_focus),
-                                Some(client_id),
-                                None,
-                            )));
-                            if failed_outright {
-                                if let Some(cli_client_id) =
-                                    cli_client_id.filter(|cli| *cli != client_id)
-                                {
-                                    let _ =
-                                        self.senders.send_to_server(ServerInstruction::LogError(
-                                            vec![format!("Failed to resolve plugin {location}")],
-                                            cli_client_id,
-                                            None,
-                                        ));
-                                }
-                                vec![]
-                            } else if is_shared {
-                                vec![(plugin_id, pressing_client)]
-                            } else {
-                                vec![(plugin_id, Some(client_id))]
-                            }
-                        },
-                        Err(e) => {
-                            log::error!("Failed to load plugin: {e}");
-                            if let Some(cli_client_id) = cli_client_id {
-                                let _ = self.senders.send_to_server(ServerInstruction::LogError(
-                                    vec![format!("Failed to log plugin: {e}")],
-                                    cli_client_id,
-                                    None,
-                                ));
-                            }
-                            vec![]
-                        },
-                    }
-                } else {
-                    all_plugin_ids
+                if !all_plugin_ids.is_empty() {
+                    return all_plugin_ids;
                 }
+                if let Some(loading_plugin_id) = self
+                    .plugin_id_of_loading_plugin(&run_plugin.location, &run_plugin.configuration)
+                {
+                    return vec![(loading_plugin_id, None)];
+                }
+                format!("Failed to resolve plugin {}", run_plugin.location)
             },
             None => {
-                log::error!("Plugin not found for alias");
+                let alias = run_plugin_or_alias.location_string();
+                log::error!("Plugin not found for alias {alias}");
+                // loaded anyway, as `Load` does, so its pane says why
+                format!("{:?}", super::error_log::UnresolvedAlias(alias))
+            },
+        };
+        match self.load_plugin_or_alias(
+            &run_plugin_or_alias,
+            None,
+            size,
+            cwd.clone(),
+            skip_cache,
+            cli_client_id,
+            false,
+        ) {
+            Ok((plugin_id, client_id)) => {
+                let is_shared = self.shared_slot_owner.contains_key(&plugin_id);
+                // Failed before any load began, as a built-in that doesn't exist or an
+                // unknown alias: its pane shows why, and the pipe has no recipient, so
+                // it's released.
+                let failed_outright = self.load_never_began(plugin_id);
+                let start_suppressed = false;
+                drop(self.senders.send_to_screen(ScreenInstruction::AddPlugin(
+                    Some(should_float),
+                    should_be_open_in_place,
+                    false, // close_replaced_pane
+                    run_plugin_or_alias,
+                    pane_title,
+                    None,
+                    plugin_id,
+                    pane_id_to_replace,
+                    cwd,
+                    start_suppressed,
+                    floating_pane_coordinates,
+                    Some(should_focus),
+                    Some(client_id),
+                    None,
+                )));
+                if failed_outright {
+                    if let Some(cli_client_id) = cli_client_id.filter(|cli| *cli != client_id) {
+                        let _ = self.senders.send_to_server(ServerInstruction::LogError(
+                            vec![failure_message],
+                            cli_client_id,
+                            None,
+                        ));
+                    }
+                    vec![]
+                } else if is_shared {
+                    vec![(plugin_id, pressing_client)]
+                } else {
+                    vec![(plugin_id, Some(client_id))]
+                }
+            },
+            Err(e) => {
+                log::error!("Failed to load plugin: {e}");
+                if let Some(cli_client_id) = cli_client_id {
+                    let _ = self.senders.send_to_server(ServerInstruction::LogError(
+                        vec![format!("Failed to log plugin: {e}")],
+                        cli_client_id,
+                        None,
+                    ));
+                }
                 vec![]
             },
         }
