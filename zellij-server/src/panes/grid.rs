@@ -1118,7 +1118,7 @@ impl Grid {
 /// Extract the RGB triple from an `AnsiCode`, or `None` for any
 /// other variant. Used at the ingress points that populate
 /// `Grid::pane_default_{fg,bg}` to keep those fields narrow to
-/// literal RGB.
+/// literal RGB, and to answer OSC 4 queries from the pane palette.
 fn rgb_of_ansi_code(code: AnsiCode) -> Option<(u8, u8, u8)> {
     match code {
         AnsiCode::RgbCode(rgb) => Some(rgb),
@@ -1130,11 +1130,11 @@ fn rgb_to_hex_string((r, g, b): (u8, u8, u8)) -> String {
     format!("#{:02x}{:02x}{:02x}", r, g, b)
 }
 
-/// Format an RGB triple as the body of an OSC 10/11 reply —
+/// Format an RGB triple as the body of an OSC 4/10/11 reply —
 /// `rgb:RRRR/GGGG/BBBB` per xterm's ctlseqs, where each 8-bit
 /// component is widened to the 16-bit hex form by repetition
 /// (`0xAB` → `0xABAB`).
-fn osc_color_reply_body((r, g, b): (u8, u8, u8)) -> String {
+pub(crate) fn osc_color_reply_body((r, g, b): (u8, u8, u8)) -> String {
     let expand = |c: u8| (c as u16) * 0x0101;
     format!("rgb:{:04x}/{:04x}/{:04x}", expand(r), expand(g), expand(b))
 }
@@ -5705,33 +5705,63 @@ impl Handler for Grid {
 
             // Set color index.
             b"4" => {
+                let palette_before = self.changed_colors;
+                let mut queried = vec![];
                 for chunk in params[1..].chunks(2) {
                     let index = chunk.get(0).and_then(|index| parse_number(index));
                     let color = chunk.get(1).and_then(|color| xparse_color(color));
                     if let (Some(i), Some(c)) = (index, color) {
-                        if self.changed_colors.is_none() {
-                            self.changed_colors = Some([None; 256]);
-                        }
-                        self.changed_colors.as_mut().unwrap()[i as usize] = Some(c);
-                        return;
-                    } else if chunk.get(1).as_ref().and_then(|c| c.get(0)) == Some(&b'?') {
-                        if let Some(index) = index {
-                            // Forward palette-register queries to the
-                            // host — apps want the actual host palette,
-                            // not Zellij's cached copy. (Zellij's cache
-                            // still auto-refreshes via double-dispatch
-                            // when the host's reply comes back.)
-                            self.pending_forwarded_queries.push(
-                                crate::host_query::HostQuery::PaletteRegister {
-                                    index,
-                                    terminator:
-                                        crate::host_query::OscTerminator::from_bell_terminated(
-                                            bell_terminated,
-                                        ),
-                                },
-                            );
-                        }
+                        self.changed_colors.get_or_insert([None; 256])[i as usize] = Some(c);
+                    } else if let (Some(index), Some(b'?')) =
+                        (index, chunk.get(1).and_then(|c| c.first()).copied())
+                    {
+                        // the color as of this point in the sequence, which
+                        // may set it again further on
+                        let pane_color = self
+                            .changed_colors
+                            .as_ref()
+                            .and_then(|changed_colors| changed_colors[index as usize])
+                            .and_then(rgb_of_ansi_code);
+                        queried.push((index, pane_color));
                     }
+                }
+                // Answer from the pane only if it set every color asked for
+                // (as OSC 10/11 do). Otherwise every query goes to the host,
+                // so the replies keep the order they were asked in, and
+                // Screen answers the ones the pane set with the pane's color.
+                let pane_replies: Option<Vec<_>> = queried
+                    .iter()
+                    .map(|&(index, pane_color)| pane_color.map(|rgb| (index, rgb)))
+                    .collect();
+                if let Some(pane_replies) = pane_replies {
+                    for (index, rgb) in pane_replies {
+                        let reply = format!(
+                            "\u{1b}]4;{};{}{}",
+                            index,
+                            osc_color_reply_body(rgb),
+                            terminator
+                        );
+                        self.pending_messages_to_pty.push(reply.into_bytes());
+                    }
+                } else {
+                    // Forward palette-register queries to the host — apps
+                    // want the actual host palette, not Zellij's cached copy.
+                    // (Zellij's cache still auto-refreshes via double-dispatch
+                    // when the host's reply comes back.)
+                    for (index, pane_color) in queried {
+                        self.pending_forwarded_queries.push(
+                            crate::host_query::HostQuery::PaletteRegister {
+                                index,
+                                terminator: crate::host_query::OscTerminator::from_bell_terminated(
+                                    bell_terminated,
+                                ),
+                                pane_color,
+                            },
+                        );
+                    }
+                }
+                if self.changed_colors != palette_before {
+                    self.output_buffer.update_all_lines();
                 }
             },
 
@@ -5885,32 +5915,17 @@ impl Handler for Grid {
 
             // Reset color index.
             b"104" => {
-                // Reset all color indexes when no parameters are given.
-                if params.len() == 1 {
+                let palette_before = self.changed_colors;
+                // `104` and `104;` reset every color, like xterm.
+                if params[1..].iter().all(|param| param.is_empty()) {
                     self.changed_colors = None;
-                    return;
-                }
-
-                // Reset color indexes given as parameters.
-                for param in &params[1..] {
-                    if let Some(index) = parse_number(param) {
-                        if self.changed_colors.is_some() {
-                            self.changed_colors.as_mut().unwrap()[index as usize] = None
-                        }
+                } else if let Some(changed_colors) = self.changed_colors.as_mut() {
+                    for index in params[1..].iter().filter_map(|param| parse_number(param)) {
+                        changed_colors[index as usize] = None;
                     }
                 }
-
-                // Reset all color indexes when no parameters are given.
-                if params.len() == 1 {
-                    // TBD - reset all color changes - currently unsupported
-                    return;
-                }
-
-                // Reset color indexes given as parameters.
-                for param in &params[1..] {
-                    if let Some(_index) = parse_number(param) {
-                        // TBD - reset color index - currently unimplemented
-                    }
+                if self.changed_colors != palette_before {
+                    self.output_buffer.update_all_lines();
                 }
             },
 

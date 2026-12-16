@@ -2,7 +2,8 @@ use std::str;
 
 const PARAMETER_LIMIT: usize = 32;
 const COLLECT_LIMIT: usize = 2;
-const OSC_FIELD_LIMIT: usize = 16;
+// enough for an OSC 4 that sets all 16 ANSI colors: "4" and 16 index;color pairs
+const OSC_FIELD_LIMIT: usize = 33;
 const OSC_BYTE_LIMIT: usize = 100 * 1024 * 1024;
 const FAST_SGR_LIMIT: usize = 31;
 const ESC: u8 = 0x1b;
