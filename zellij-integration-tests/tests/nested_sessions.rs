@@ -1603,7 +1603,9 @@ fn a_guest_sessions_kitty_probe_is_answered_by_its_host_pane() {
 
 #[test]
 fn a_guest_that_switches_sessions_asks_its_host_again_and_announces_the_new_session() {
-    let other = zellij_integration_tests::TestRunner::new(TERMINAL_SIZE).start_in_background();
+    let other = zellij_integration_tests::TestRunner::new(TERMINAL_SIZE)
+        .skip_concurrency_slot()
+        .start_in_background();
     let other_name = other.session_name().to_owned();
     let mut nested = NestedHarness::start(TERMINAL_SIZE);
     nested.wait_for_guest_to_announce();
