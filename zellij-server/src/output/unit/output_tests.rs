@@ -3184,3 +3184,145 @@ fn graphics_media_files_are_private_and_never_reuse_an_existing_file() {
     assert!(super::super::write_private_media(&path, b"other").is_err());
     assert_eq!(std::fs::read(&path).unwrap(), b"pixels");
 }
+
+mod pane_palette {
+    use super::*;
+    use crate::panes::terminal_character::{CharacterStyles, NamedColor, DEFAULT_STYLES};
+    use zellij_utils::structured_render::WireColor;
+
+    const GRUVBOX_RED: (u8, u8, u8) = (204, 36, 29);
+
+    fn palette_with_red() -> [Option<AnsiCode>; 256] {
+        let mut palette = [None; 256];
+        palette[1] = Some(AnsiCode::RgbCode(GRUVBOX_RED));
+        palette
+    }
+
+    fn chunk(
+        character: char,
+        x: usize,
+        styles: CharacterStyles,
+        palette: Option<[Option<AnsiCode>; 256]>,
+    ) -> CharacterChunk {
+        let mut chunk = CharacterChunk::new(
+            vec![TerminalCharacter::new_styled(character, styles.into())],
+            x,
+            0,
+        );
+        chunk.add_changed_colors(palette);
+        chunk
+    }
+
+    fn render_chunks(chunks: Vec<CharacterChunk>) -> String {
+        let mut output = create_test_output();
+        let client_ids = create_test_clients(1);
+        let link_handler = Rc::new(RefCell::new(LinkHandler::new()));
+        output.add_clients(&client_ids, link_handler, None);
+        output
+            .add_character_chunks_to_client(1, chunks, None)
+            .unwrap();
+        output
+            .serialize()
+            .unwrap()
+            .get(&1)
+            .unwrap()
+            .ansi()
+            .to_owned()
+    }
+
+    fn render_ansi(styles: CharacterStyles) -> String {
+        render_chunks(vec![chunk('x', 0, styles, Some(palette_with_red()))])
+    }
+
+    #[test]
+    fn basic_colors_use_the_pane_palette() {
+        let red = Some(AnsiCode::NamedColor(NamedColor::Red));
+        let fg = render_ansi(DEFAULT_STYLES.foreground(red));
+        assert!(fg.contains("\u{1b}[38;2;204;36;29m"), "{:?}", fg);
+        let bg = render_ansi(DEFAULT_STYLES.background(red));
+        assert!(bg.contains("\u{1b}[48;2;204;36;29m"), "{:?}", bg);
+    }
+
+    #[test]
+    fn the_pane_palette_does_not_leak_into_the_next_pane() {
+        let red = DEFAULT_STYLES.foreground(Some(AnsiCode::NamedColor(NamedColor::Red)));
+        let ansi = render_chunks(vec![
+            chunk('a', 0, red, Some(palette_with_red())),
+            chunk('b', 1, red, None),
+        ]);
+        let themed_at = ansi.find("\u{1b}[38;2;204;36;29ma").expect(&ansi);
+        let plain_at = ansi.find("\u{1b}[31mb").expect(&ansi);
+        assert!(themed_at < plain_at, "{:?}", ansi);
+    }
+
+    #[test]
+    fn basic_colors_the_pane_did_not_set_stay_basic() {
+        let green = Some(AnsiCode::NamedColor(NamedColor::Green));
+        let fg = render_ansi(DEFAULT_STYLES.foreground(green));
+        assert!(fg.contains("\u{1b}[32m"), "{:?}", fg);
+    }
+
+    #[test]
+    fn indexed_underline_color_uses_the_pane_palette() {
+        let styles = DEFAULT_STYLES
+            .enable_styled_underlines(true)
+            .underline_color(Some(AnsiCode::ColorIndex(1)));
+        let ansi = render_ansi(styles);
+        assert!(ansi.contains("\u{1b}[58:2::204:36:29m"), "{:?}", ansi);
+    }
+
+    #[test]
+    fn wire_frames_use_the_pane_palette() {
+        let watcher_id = 2;
+        let mut output = create_watcher_output(watcher_id, Size { rows: 1, cols: 4 });
+        let link_handler = Rc::new(RefCell::new(LinkHandler::new()));
+        output.add_clients(&create_test_clients(1), link_handler, None);
+        let red = Some(AnsiCode::NamedColor(NamedColor::Red));
+        let styles = DEFAULT_STYLES
+            .enable_styled_underlines(true)
+            .foreground(red)
+            .background(red)
+            .underline_color(Some(AnsiCode::ColorIndex(1)));
+        output
+            .add_character_chunks_to_client(
+                1,
+                vec![chunk('x', 0, styles, Some(palette_with_red()))],
+                None,
+            )
+            .unwrap();
+        let frame = output.serialize_watcher_frame(1, watcher_id).unwrap();
+        let view = zellij_utils::structured_render::decode(&frame).unwrap();
+        let (_, cells) = view.rows().next().expect("one row");
+        let (r, g, b) = GRUVBOX_RED;
+        let rgb = WireColor::Rgb(r, g, b).pack();
+        assert_eq!(
+            (cells[0].fg, cells[0].bg, cells[0].underline_color),
+            (rgb, rgb, rgb)
+        );
+    }
+
+    #[test]
+    fn highlights_keep_zellijs_theme_colors() {
+        let red = DEFAULT_STYLES.foreground(Some(AnsiCode::NamedColor(NamedColor::Red)));
+        let mut chunk = chunk('x', 0, red, Some(palette_with_red()));
+        let mut selection = crate::panes::Selection::default();
+        selection.start(zellij_utils::position::Position::new(0, 0));
+        selection.end(zellij_utils::position::Position::new(0, 1));
+        chunk.add_selection_and_colors(
+            super::super::super::HighlightSelection {
+                selection,
+                bg: Some(AnsiCode::ColorIndex(1)),
+                fg: None,
+                bold: false,
+                italic: false,
+                underline: false,
+                layer: zellij_utils::data::HighlightLayer::ActionFeedback,
+            },
+            0,
+            0,
+        );
+        let ansi = render_chunks(vec![chunk]);
+        assert!(ansi.contains("\u{1b}[48;5;1m"), "{:?}", ansi);
+        assert!(ansi.contains("\u{1b}[38;2;204;36;29m"), "{:?}", ansi);
+    }
+}
