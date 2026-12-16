@@ -34,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(config): saving a single change no longer fails or drops other unsaved changes (https://github.com/zellij-org/zellij/pull/6160)
 * fix: `query-tab-names` follows the tab order, `start-or-reload-plugin` opens in the caller's tab (https://github.com/zellij-org/zellij/pull/6164)
 * fix(terminal): list dual-width fonts (eg. JetBrains Mono) in the font picker (https://github.com/zellij-org/zellij/pull/6019)
+* fix: negotiate nested sessions only after XTVERSION query (https://github.com/zellij-org/zellij/pull/6171)
 * fix(actions): Shift uppercases non-ASCII letters, `set-pane-color` rejects invalid colors (https://github.com/zellij-org/zellij/pull/6166)
 * fix(terminal): colors set with OSC 4 apply to basic colors, every color in a sequence, and palette queries (https://github.com/zellij-org/zellij/pull/6170)
 

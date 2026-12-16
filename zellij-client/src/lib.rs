@@ -680,6 +680,7 @@ pub async fn run_remote_client_terminal_loop(
     mut connections: remote_attach::WebSocketConnections,
     nested_session_name: Option<String>,
     host_contacted: Arc<std::sync::atomic::AtomicBool>,
+    nested_session_host_check: bool,
 ) -> Result<Option<ConnectToSession>, RemoteClientError> {
     use crate::os_input_output::{AsyncSignals, AsyncStdin};
 
@@ -715,8 +716,16 @@ pub async fn run_remote_client_terminal_loop(
     }
 
     let mut nested_frame_extractor = nested_session::NestedFrameExtractor::new();
+    let mut terminal_name_extractor = stdin_ansi_parser::TerminalNameExtractor::new();
     let mut reannounce_scheduler =
         nested_session::ReannounceScheduler::new(std::time::Instant::now());
+    if let Some(session_name) = &nested_session_name {
+        if !nested_session_host_check
+            && reannounce_scheduler.note_host_is_zellij(std::time::Instant::now())
+        {
+            crate::nested_reannounce::write_announce(&*os_input, session_name);
+        }
+    }
     let mut reannounce_check = tokio::time::interval(std::time::Duration::from_millis(
         nested_session::reannounce_check_interval_ms(),
     ));
@@ -729,6 +738,17 @@ pub async fn run_remote_client_terminal_loop(
                 match result {
                     Ok(buf) if !buf.is_empty() => {
                         let (cleaned, nested_frames) = nested_frame_extractor.extract(&buf);
+                        let (cleaned, terminal_name) = terminal_name_extractor.extract(&cleaned);
+                        if let (Some(terminal_name), Some(session_name)) =
+                            (terminal_name, &nested_session_name)
+                        {
+                            if nested_session::is_zellij_terminal_name(&terminal_name)
+                                && reannounce_scheduler
+                                    .note_host_is_zellij(std::time::Instant::now())
+                            {
+                                crate::nested_reannounce::write_announce(&*os_input, session_name);
+                            }
+                        }
                         for payload_bytes in nested_frames {
                             reannounce_scheduler.note_host_contact(std::time::Instant::now());
                             host_contacted.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -779,20 +799,7 @@ pub async fn run_remote_client_terminal_loop(
             _ = reannounce_check.tick() => {
                 if let Some(session_name) = &nested_session_name {
                     if reannounce_scheduler.on_tick(std::time::Instant::now()) {
-                        let announce = nested_session::NestedSessionMessage::Announce {
-                            session_name: session_name.clone(),
-                            capabilities: vec![
-                                nested_session::NestedSessionCapability::NestedControl,
-                                nested_session::NestedSessionCapability::HintReporting,
-                            ],
-                        };
-                        let mut stdout = os_input.get_stdout_writer();
-                        if stdout
-                            .write_all(&nested_session::encode_frame(&announce))
-                            .is_ok()
-                        {
-                            let _ = stdout.flush();
-                        }
+                        crate::nested_reannounce::write_announce(&*os_input, session_name);
                     }
                 }
             }
@@ -939,6 +946,7 @@ pub fn start_remote_client(
     ca_cert: Option<std::path::PathBuf>,
     insecure: bool,
     async_worker_tasks: Option<usize>,
+    nested_session_host_check: bool,
 ) -> Result<Option<ConnectToSession>, RemoteClientError> {
     info!("Starting Zellij client!");
 
@@ -986,16 +994,11 @@ pub fn start_remote_client(
     os_input.set_raw_mode();
     stdout.write_all(ENABLE_BRACKETED_PASTE.as_bytes()).unwrap();
     stdout.write_all(ENABLE_FOCUS_REPORTING.as_bytes()).unwrap();
-    let announce = nested_session::NestedSessionMessage::Announce {
-        session_name: remote_session_name.clone(),
-        capabilities: vec![
-            nested_session::NestedSessionCapability::NestedControl,
-            nested_session::NestedSessionCapability::HintReporting,
-        ],
-    };
-    stdout
-        .write_all(&nested_session::encode_frame(&announce))
-        .unwrap();
+    if nested_session_host_check {
+        stdout
+            .write_all(stdin_ansi_parser::TERMINAL_NAME_QUERY.as_bytes())
+            .unwrap();
+    }
     let _ = stdout.flush();
     let host_contacted = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
@@ -1038,6 +1041,7 @@ pub fn start_remote_client(
         connections,
         Some(remote_session_name.clone()),
         host_contacted.clone(),
+        nested_session_host_check,
     ))?;
 
     if says_goodbye_to_host(
@@ -1231,6 +1235,7 @@ pub fn start_client(
         .support_kitty_graphics_protocol
         .unwrap_or(true);
     let should_start_web_server = config_options.web_server.map(|w| w).unwrap_or(false);
+    let nested_session_host_check = config_options.nested_session_host_check.unwrap_or(true);
     let mut reconnect_to_session = None;
     os_input.unset_raw_mode().unwrap();
 
@@ -1321,16 +1326,6 @@ pub fn start_client(
     let mut stdout = os_input.get_stdout_writer();
     stdout.write_all(ENABLE_BRACKETED_PASTE.as_bytes()).unwrap();
     stdout.write_all(ENABLE_FOCUS_REPORTING.as_bytes()).unwrap();
-    let announce = nested_session::NestedSessionMessage::Announce {
-        session_name: own_session_name.clone(),
-        capabilities: vec![
-            nested_session::NestedSessionCapability::NestedControl,
-            nested_session::NestedSessionCapability::HintReporting,
-        ],
-    };
-    stdout
-        .write_all(&nested_session::encode_frame(&announce))
-        .unwrap();
     let _ = stdout.flush();
     if is_a_reconnect {
         for message in os_input.remembered_host_state().replay() {
@@ -1343,6 +1338,9 @@ pub fn start_client(
         os_input.clone(),
         own_session_name.clone(),
     );
+    if !nested_session_host_check {
+        nested_reannounce.note_host_is_zellij();
+    }
 
     let (send_client_instructions, receive_client_instructions): ChannelWithContext<
         ClientInstruction,
@@ -1388,6 +1386,7 @@ pub fn start_client(
                     explicitly_disable_kitty_keyboard_protocol,
                     support_kitty_graphics_protocol,
                     !is_a_reconnect,
+                    nested_session_host_check,
                     Some(resize_sender),
                 )
             }
