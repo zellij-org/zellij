@@ -358,12 +358,17 @@ impl KeyCode {
 
         use KeyCode::*;
 
-        let key = self.normalize_shift_to_upper_case(mods);
+        // Unlike `normalize_shift_to_upper_case`, this also uppercases letters outside a to z,
+        // as long as their uppercase is a single character
+        let key = match *self {
+            Char(c) if mods.contains(Modifiers::SHIFT) => Char(single_char_uppercase(c)),
+            key => key,
+        };
         // Normalize the modifier state for Char's that are uppercase; remove
         // the SHIFT modifier so that reduce ambiguity below
         let mods = match key {
             Char(c)
-                if (c.is_ascii_punctuation() || c.is_ascii_uppercase())
+                if (c.is_ascii_punctuation() || c.is_uppercase())
                     && mods.contains(Modifiers::SHIFT) =>
             {
                 mods & !Modifiers::SHIFT
@@ -671,6 +676,14 @@ fn is_ambiguous_ascii_ctrl(c: char) -> bool {
 
 fn is_ascii(c: char) -> bool {
     (c as u32) < 0x80
+}
+
+fn single_char_uppercase(c: char) -> char {
+    let mut upper = c.to_uppercase();
+    match (upper.next(), upper.next()) {
+        (Some(upper), None) => upper,
+        _ => c,
+    }
 }
 
 fn csi_u_encode(
@@ -2639,6 +2652,35 @@ mod test {
                 KeyCode::Tab.encode(mods, mode, true).unwrap(),
                 result,
                 "{:?}",
+                mods
+            );
+        }
+    }
+
+    #[test]
+    fn encode_shift_with_a_letter_outside_a_to_z() {
+        let mode = KeyCodeEncodeModes {
+            encoding: KeyboardEncoding::Xterm,
+            newline_mode: false,
+            application_cursor_keys: false,
+            modify_other_keys: None,
+        };
+
+        let keys_to_result = [
+            ('a', Modifiers::SHIFT, "A"),
+            ('é', Modifiers::SHIFT, "É"),
+            ('é', Modifiers::SHIFT | Modifiers::ALT, "\u{1b}É"),
+            ('ж', Modifiers::SHIFT, "Ж"),
+            ('É', Modifiers::SHIFT, "É"),
+            // its uppercase is two characters, so it stays as it is
+            ('ß', Modifiers::SHIFT, "ß"),
+        ];
+        for (c, mods, result) in keys_to_result {
+            assert_eq!(
+                KeyCode::Char(c).encode(mods, mode, true).unwrap(),
+                result,
+                "{:?} {:?}",
+                c,
                 mods
             );
         }

@@ -2488,6 +2488,8 @@ impl Action {
                         let (fg, bg) = if reset {
                             (None, None)
                         } else {
+                            check_pane_color("--fg", fg.as_deref())?;
+                            check_pane_color("--bg", bg.as_deref())?;
                             (fg, bg)
                         };
                         Ok(vec![Action::SetPaneColor {
@@ -2751,6 +2753,24 @@ fn suggest_key_fix(key_str: &str) -> String {
     "  Hint: Use format like \"Ctrl a\", \"Alt Shift F1\", or \"Enter\"".to_string()
 }
 
+fn check_pane_color(flag: &str, color: Option<&str>) -> Result<(), String> {
+    let Some(color) = color else {
+        return Ok(());
+    };
+    if crate::shared::xparse_rgb(color.as_bytes()).is_some() {
+        return Ok(());
+    }
+    let mut error = format!(
+        "Invalid {} color \"{}\": expected \"#rrggbb\" or \"rgb:rr/gg/bb\"",
+        flag, color
+    );
+    let with_hash = format!("#{}", color);
+    if crate::shared::xparse_rgb(with_hash.as_bytes()).is_some() {
+        error.push_str(&format!("\n  Hint: Did you mean \"{}\"?", with_hash));
+    }
+    Err(error)
+}
+
 impl From<OnForceClose> for Action {
     fn from(ofc: OnForceClose) -> Action {
         match ofc {
@@ -3011,6 +3031,59 @@ mod tests {
         assert!(result.is_err());
         let err = result.unwrap_err();
         assert!(err.contains("Malformed pane id"));
+    }
+
+    #[test]
+    fn send_keys_with_shift_uppercases_a_letter_outside_a_to_z() {
+        let cli_action = CliAction::SendKeys {
+            keys: vec!["Shift é".to_string()],
+            pane_id: Some("terminal_1".to_string()),
+        };
+        let actions =
+            Action::actions_from_cli(cli_action, Box::new(|| PathBuf::from("/tmp")), None).unwrap();
+        match &actions[..] {
+            [Action::WriteToPaneId { bytes, .. }] => assert_eq!(bytes, "É".as_bytes()),
+            _ => panic!("Expected one WriteToPaneId action, got {:?}", actions),
+        }
+    }
+
+    fn set_pane_color(
+        fg: Option<&str>,
+        bg: Option<&str>,
+        reset: bool,
+    ) -> Result<Vec<Action>, String> {
+        let cli_action = CliAction::SetPaneColor {
+            pane_id: Some("terminal_1".to_string()),
+            fg: fg.map(String::from),
+            bg: bg.map(String::from),
+            reset,
+        };
+        Action::actions_from_cli(cli_action, Box::new(|| PathBuf::from("/tmp")), None)
+    }
+
+    #[test]
+    fn set_pane_color_accepts_the_colors_a_pane_can_use() {
+        assert_eq!(
+            set_pane_color(Some("#00e000"), Some("rgb:00/1a/3a"), false).unwrap(),
+            vec![Action::SetPaneColor {
+                pane_id: PaneId::Terminal(1),
+                fg: Some("#00e000".to_string()),
+                bg: Some("rgb:00/1a/3a".to_string()),
+            }]
+        );
+        assert!(set_pane_color(None, None, true).is_ok());
+    }
+
+    #[test]
+    fn set_pane_color_rejects_a_color_a_pane_cannot_use() {
+        assert_eq!(
+            set_pane_color(None, Some("335577"), false).unwrap_err(),
+            "Invalid --bg color \"335577\": expected \"#rrggbb\" or \"rgb:rr/gg/bb\"\n  Hint: Did you mean \"#335577\"?"
+        );
+        assert_eq!(
+            set_pane_color(Some("red"), None, false).unwrap_err(),
+            "Invalid --fg color \"red\": expected \"#rrggbb\" or \"rgb:rr/gg/bb\""
+        );
     }
 
     // =============================================
