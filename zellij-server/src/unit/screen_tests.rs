@@ -4802,6 +4802,83 @@ pub fn send_cli_query_tab_names_action() {
 }
 
 #[test]
+pub fn tab_names_are_listed_in_the_tab_bar_order() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    for (pid, index) in [(1, 0), (2, 1), (3, 2)] {
+        new_tab(&mut screen, pid, index);
+    }
+    assert!(screen.move_tab_to_position(2, 0));
+    assert_eq!(
+        screen.tab_names_in_position_order(),
+        vec!["Tab #3", "Tab #1", "Tab #2"]
+    );
+}
+
+#[test]
+pub fn start_or_reload_plugin_uses_the_tab_of_the_client_that_asked() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut mock_screen = MockScreen::new(size);
+    mock_screen.new_tab(TiledPaneLayout::default());
+    let plugin_receiver = mock_screen.plugin_receiver.take().unwrap();
+    let screen_thread = mock_screen.run(Some(TiledPaneLayout::default()), vec![]);
+    let received_plugin_instructions = Arc::new(Mutex::new(vec![]));
+    let plugin_thread = log_actions_in_thread!(
+        received_plugin_instructions,
+        PluginInstruction::Exit,
+        plugin_receiver
+    );
+    // the main client is in the second tab, this one goes to the first
+    let other_client_id = 2;
+    let _ = mock_screen.to_screen.send(ScreenInstruction::AddClient(
+        other_client_id,
+        false,
+        size,
+        Some(1),
+        None,
+    ));
+    let run_plugin =
+        RunPluginOrAlias::from_url("file:/path/to/fake/plugin", &None, None, None).unwrap();
+    let client_not_in_the_session = 10;
+    for client_id in [
+        other_client_id,
+        mock_screen.main_client_id,
+        client_not_in_the_session,
+    ] {
+        let _ = mock_screen
+            .to_screen
+            .send(ScreenInstruction::StartOrReloadPluginPane(
+                run_plugin.clone(),
+                None,
+                client_id,
+                None,
+            ));
+    }
+    // the screen handles its instructions in order: once it has stopped, all it sent to the
+    // plugin thread is there
+    let _ = mock_screen.to_screen.send(ScreenInstruction::Exit);
+    let _ = screen_thread.join();
+    mock_screen.teardown(vec![plugin_thread]);
+    let reloaded_in_tabs: Vec<usize> = received_plugin_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|instruction| match instruction {
+            PluginInstruction::Reload(_, _, _, tab_index, _, _) => Some(*tab_index),
+            _ => None,
+        })
+        .collect();
+    // a client that isn't in the session falls back to the first client's tab
+    assert_eq!(reloaded_in_tabs, vec![0, 1, 1]);
+}
+
+#[test]
 pub fn send_cli_launch_or_focus_plugin_action() {
     let size = Size {
         cols: 121,
