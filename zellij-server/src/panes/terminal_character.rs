@@ -1464,11 +1464,16 @@ impl TerminalCharacter {
         len
     }
 
-    pub fn natural_width(&self) -> usize {
+    pub fn natural_width(&self, ambiguous_width: u8) -> usize {
         if !self.has_attached() {
-            return self.character.width().unwrap_or(0);
+            return crate::panes::grapheme_join::char_width(self.character, ambiguous_width);
         }
-        UnicodeWidthStr::width(self.text().as_ref())
+        let text = self.text();
+        if ambiguous_width >= 2 {
+            UnicodeWidthStr::width_cjk(text.as_ref())
+        } else {
+            UnicodeWidthStr::width(text.as_ref())
+        }
     }
 
     pub fn summed_code_point_width(&self) -> usize {

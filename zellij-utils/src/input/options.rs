@@ -202,6 +202,14 @@ impl FromStr for StackListOrientation {
     }
 }
 
+fn parse_ambiguous_width(width: &str) -> Result<u8, String> {
+    match width {
+        "1" => Ok(1),
+        "2" => Ok(2),
+        _ => Err(format!("ambiguous_width must be 1 or 2, got '{width}'")),
+    }
+}
+
 #[derive(Clone, Default, Debug, PartialEq, Deserialize, Serialize, Args)]
 /// Options that can be set either through the config file,
 /// or cli flags - cli flags should take precedence over the config file
@@ -405,6 +413,19 @@ pub struct Options {
     )]
     #[serde(default)]
     pub grapheme_clusters: Option<bool>,
+
+    /// Width in terminal cells of East Asian Ambiguous characters inside terminal panes (1 or
+    /// 2, default 1). Set this to 2 when the host terminal draws these characters wide, so that
+    /// they are laid out without overlapping. Zellij's own UI and plugin panes keep one cell.
+    #[clap(
+        long,
+        value_parser = parse_ambiguous_width,
+        help = "Width in terminal cells of East Asian Ambiguous characters inside terminal \
+                panes (1 or 2, default 1). Set this to 2 when the host terminal is configured \
+                to draw them wide"
+    )]
+    #[serde(default)]
+    pub ambiguous_width: Option<u8>,
 
     #[clap(
         long,
@@ -803,6 +824,7 @@ impl Options {
             .support_kitty_graphics_protocol
             .or(self.support_kitty_graphics_protocol);
         let grapheme_clusters = other.grapheme_clusters.or(self.grapheme_clusters);
+        let ambiguous_width = other.ambiguous_width.or(self.ambiguous_width);
         let mirror_resizes_source_pane = other
             .mirror_resizes_source_pane
             .or(self.mirror_resizes_source_pane);
@@ -918,6 +940,7 @@ impl Options {
             support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol,
             grapheme_clusters,
+            ambiguous_width,
             mirror_resizes_source_pane,
             live_view_release_key,
             web_server,

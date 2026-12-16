@@ -142,6 +142,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         support_kitty_keyboard_protocol,
         support_kitty_graphics_protocol,
         grapheme_clusters,
+        ambiguous_width,
         mirror_resizes_source_pane,
         live_view_release_key,
         web_server,
@@ -263,6 +264,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
             SettingKey::GraphemeClusters,
             display_text(grapheme_clusters),
         ),
+        (SettingKey::AmbiguousWidth, display_text(ambiguous_width)),
         (
             SettingKey::MirrorResizesSourcePane,
             display_text(mirror_resizes_source_pane),
@@ -974,6 +976,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
             options.support_kitty_graphics_protocol = from.support_kitty_graphics_protocol
         },
         SettingKey::GraphemeClusters => options.grapheme_clusters = from.grapheme_clusters,
+        SettingKey::AmbiguousWidth => options.ambiguous_width = from.ambiguous_width,
         SettingKey::MirrorResizesSourcePane => {
             options.mirror_resizes_source_pane = from.mirror_resizes_source_pane
         },

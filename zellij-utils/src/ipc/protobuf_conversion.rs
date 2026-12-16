@@ -1207,6 +1207,7 @@ impl From<crate::input::options::Options>
             support_kitty_keyboard_protocol: options.support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol: options.support_kitty_graphics_protocol,
             grapheme_clusters: options.grapheme_clusters,
+            ambiguous_width: options.ambiguous_width.map(|w| w as u32),
             mirror_resizes_source_pane: options.mirror_resizes_source_pane,
             live_view_release_key: options.live_view_release_key,
             web_server: options.web_server,
@@ -1368,6 +1369,14 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             support_kitty_keyboard_protocol: options.support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol: options.support_kitty_graphics_protocol,
             grapheme_clusters: options.grapheme_clusters,
+            ambiguous_width: options
+                .ambiguous_width
+                .map(|width| match width {
+                    1 => Ok(1),
+                    2 => Ok(2),
+                    _ => Err(anyhow!("invalid ambiguous_width in session options: {width}")),
+                })
+                .transpose()?,
             mirror_resizes_source_pane: options.mirror_resizes_source_pane,
             live_view_release_key: options.live_view_release_key,
             web_server: options.web_server,

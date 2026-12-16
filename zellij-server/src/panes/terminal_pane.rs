@@ -1786,6 +1786,10 @@ impl TerminalPane {
         self.grid.set_grapheme_mode_by_default(grapheme_clusters);
         self
     }
+    pub fn with_ambiguous_width(mut self, ambiguous_width: u8) -> Self {
+        self.grid.set_ambiguous_width(ambiguous_width);
+        self
+    }
     pub fn read_buffer_as_lines(&self) -> Vec<Vec<TerminalCharacter>> {
         self.grid.as_character_lines()
     }

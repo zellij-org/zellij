@@ -1019,6 +1019,7 @@ pub struct Grid {
     pub disable_linewrap: bool,
     pub grapheme_mode: bool,
     grapheme_mode_by_default: bool,
+    ambiguous_width: u8,
     pub new_line_mode: bool, // Automatic newline LNM
     pub clear_viewport_before_rendering: bool,
     pub width: usize,
@@ -1415,6 +1416,7 @@ impl Grid {
             disable_linewrap: false,
             grapheme_mode: false,
             grapheme_mode_by_default: false,
+            ambiguous_width: 1,
             new_line_mode: false,
             alternate_screen_state: None,
             clear_viewport_before_rendering: false,
@@ -2984,7 +2986,9 @@ impl Grid {
         }
         let mut wrapped_cell = None;
         if let Some(before) = before {
-            let new_width = row.columns[index].natural_width().max(1);
+            let new_width = row.columns[index]
+                .natural_width(self.ambiguous_width)
+                .max(1);
             if new_width > pane_width {
                 row.columns[index] = before;
                 return;
@@ -5146,6 +5150,9 @@ impl Grid {
         self.grapheme_mode_by_default = grapheme_mode_by_default;
         self.grapheme_mode = grapheme_mode_by_default;
     }
+    pub fn set_ambiguous_width(&mut self, ambiguous_width: u8) {
+        self.ambiguous_width = ambiguous_width;
+    }
     pub fn update_arrow_fonts(&mut self, should_support_arrow_fonts: bool) {
         self.arrow_fonts = should_support_arrow_fonts;
     }
@@ -5485,7 +5492,7 @@ impl Handler for Grid {
 
     fn print(&mut self, c: char) {
         let c = self.cursor.charsets[self.active_charset].map(c);
-        let (width, may_group) = grapheme_join::width_and_may_group(c);
+        let (width, may_group) = grapheme_join::width_and_may_group(c, self.ambiguous_width);
         if width == 0 && ((c as u32) >= 0x300 || c == '\u{AD}') {
             self.attach_code_point(c);
             return;

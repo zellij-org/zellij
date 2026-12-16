@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10638
 expression: fake_document.to_string()
 ---
  
@@ -227,6 +226,14 @@ support_kitty_keyboard_protocol false
 // Default: true
 // 
 // grapheme_clusters false
+ 
+// Width in terminal cells of East Asian Ambiguous characters inside terminal panes (arrows, circled numbers, Roman numerals, geometric shapes, box drawing)
+// Set this to 2 when the host terminal is configured to draw these characters wide, so that they do not overlap inside panes
+// Zellij's own UI and plugin panes keep one cell per character
+// (Requires restart)
+// Default: 1
+// 
+// ambiguous_width 1
  
 // Whether a focused mirror of a pane in this session may resize that pane's program to the mirror's size, and whether new mirrors opened in this session resize their source pane by default
 // Default: true

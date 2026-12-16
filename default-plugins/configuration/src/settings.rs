@@ -445,6 +445,17 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::AmbiguousWidth => info(
+            "Ambiguous character width",
+            "Terminal cells for East Asian Ambiguous characters such as arrows, circled numbers and box drawing",
+            Number {
+                min: 1,
+                max: 2,
+                step: 1,
+            },
+            "1",
+            Everyone,
+        ),
         SettingKey::Osc8Hyperlinks => info(
             "OSC 8 hyperlinks",
             "Pass clickable hyperlinks to the terminal",
@@ -1923,7 +1934,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         BarsHiddenOnStart | HiddenBarsNotification | ModeHintsWhenBarsHidden | SessionIndicator => {
             (C::Appearance, "Bars")
         },
-        StyledUnderlines | Osc8Hyperlinks | GraphemeClusters => (C::Appearance, "Text"),
+        StyledUnderlines | Osc8Hyperlinks | GraphemeClusters | AmbiguousWidth => {
+            (C::Appearance, "Text")
+        },
         FrameBorderStyle
         | FrameBorderTop
         | FrameBorderRight

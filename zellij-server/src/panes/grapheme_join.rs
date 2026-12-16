@@ -122,17 +122,29 @@ pub fn new_cell_may_join_a_neighbour(first: char) -> bool {
     class & (JOINS_LEFT | JOINS_RIGHT) != 0 || is_wide_extend(first, class)
 }
 
+// Width of a printed character under the session's ambiguous-width setting. `1` keeps the
+// historical single-cell behaviour; `2` asks for East Asian Ambiguous characters to occupy
+// two cells, matching host terminals configured to draw them wide.
+#[inline(always)]
+pub fn char_width(c: char, ambiguous_width: u8) -> usize {
+    if ambiguous_width >= 2 {
+        c.width_cjk().unwrap_or(0)
+    } else {
+        c.width().unwrap_or(0)
+    }
+}
+
 // Width of a printed character plus whether it might group with a neighbour, in one call.
 // Printable ASCII and plain CJK return without any table lookup; this is the hot path of
 // `Grid::print`.
 #[inline(always)]
-pub fn width_and_may_group(c: char) -> (usize, bool) {
+pub fn width_and_may_group(c: char, ambiguous_width: u8) -> (usize, bool) {
     if (' '..='~').contains(&c) {
         (1, false)
     } else if is_plain_wide(c) {
         (2, false)
     } else {
-        match c.width().unwrap_or(0) {
+        match char_width(c, ambiguous_width) {
             0 => (0, false),
             width => (width, new_cell_may_join_a_neighbour(c)),
         }
@@ -1887,4 +1899,49 @@ pub fn unit_column_spans(
         index = end;
     }
     spans
+}
+
+#[cfg(test)]
+mod width_tests {
+    use super::{char_width, width_and_may_group};
+
+    // Arrows, circled numbers, Roman numerals, geometric shapes and box drawing are all
+    // East Asian Ambiguous: one cell unless the host terminal draws them wide.
+    const AMBIGUOUS: [char; 8] = [
+        '\u{2190}', '\u{2460}', '\u{2160}', '\u{25CF}', '\u{25A0}', '\u{203B}', '\u{2500}',
+        '\u{2502}',
+    ];
+
+    #[test]
+    fn ambiguous_width_one_measures_ambiguous_characters_as_one_cell() {
+        for c in AMBIGUOUS {
+            assert_eq!(char_width(c, 1), 1, "U+{:04X}", c as u32);
+        }
+    }
+
+    #[test]
+    fn ambiguous_width_two_measures_ambiguous_characters_as_two_cells() {
+        for c in AMBIGUOUS {
+            assert_eq!(char_width(c, 2), 2, "U+{:04X}", c as u32);
+        }
+    }
+
+    #[test]
+    fn ambiguous_width_leaves_unambiguous_widths_untouched() {
+        for width in [1, 2] {
+            assert_eq!(char_width('A', width), 1);
+            assert_eq!(char_width(' ', width), 1);
+            assert_eq!(char_width('\u{3042}', width), 2);
+            assert_eq!(char_width('\u{4F60}', width), 2);
+            assert_eq!(char_width('\u{0301}', width), 0);
+        }
+    }
+
+    #[test]
+    fn width_and_may_group_passes_the_setting_through() {
+        assert_eq!(width_and_may_group('\u{2190}', 1), (1, false));
+        assert_eq!(width_and_may_group('\u{2190}', 2), (2, false));
+        assert_eq!(width_and_may_group('a', 2), (1, false));
+        assert_eq!(width_and_may_group('\u{3042}', 2), (2, false));
+    }
 }

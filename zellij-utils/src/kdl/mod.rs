@@ -3460,6 +3460,18 @@ impl Options {
         let grapheme_clusters =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "grapheme_clusters")
                 .map(|(v, _)| v);
+        let ambiguous_width =
+            match kdl_property_first_arg_as_i64_or_error!(kdl_options, "ambiguous_width") {
+                Some((1, _)) => Some(1),
+                Some((2, _)) => Some(2),
+                Some((width, entry)) => {
+                    return Err(kdl_parsing_error!(
+                        format!("Property ambiguous_width must be 1 or 2, found {}", width),
+                        entry
+                    ))
+                },
+                None => None,
+            };
         let mirror_resizes_source_pane =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "mirror_resizes_source_pane")
                 .map(|(v, _)| v);
@@ -3698,6 +3710,7 @@ impl Options {
             support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol,
             grapheme_clusters,
+            ambiguous_width,
             mirror_resizes_source_pane,
             live_view_release_key,
             web_server,
@@ -4737,6 +4750,36 @@ impl Options {
             Some(node)
         } else if add_comments {
             let mut node = create_node(false);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn ambiguous_width_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!("{}\n{}\n{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Width in terminal cells of East Asian Ambiguous characters inside terminal panes (arrows, circled numbers, Roman numerals, geometric shapes, box drawing)",
+            "// Set this to 2 when the host terminal is configured to draw these characters wide, so that they do not overlap inside panes",
+            "// Zellij's own UI and plugin panes keep one cell per character",
+            "// (Requires restart)",
+            "// Default: 1",
+            "// ",
+        );
+
+        let create_node = |node_value: u8| -> KdlNode {
+            let mut node = KdlNode::new("ambiguous_width");
+            node.push(KdlValue::Base10(node_value as i64));
+            node
+        };
+        if let Some(ambiguous_width) = self.ambiguous_width {
+            let mut node = create_node(ambiguous_width);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(1);
             node.set_leading(format!("{}\n// ", comment_text));
             Some(node)
         } else {
@@ -5995,6 +6038,9 @@ impl Options {
         }
         if let Some(grapheme_clusters) = self.grapheme_clusters_to_kdl(add_comments) {
             nodes.push(grapheme_clusters);
+        }
+        if let Some(ambiguous_width) = self.ambiguous_width_to_kdl(add_comments) {
+            nodes.push(ambiguous_width);
         }
         if let Some(mirror_resizes_source_pane) =
             self.mirror_resizes_source_pane_to_kdl(add_comments)

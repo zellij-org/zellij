@@ -127,7 +127,7 @@ thiserror = { version = "2.0.18", default-features = false, features = ["std"] }
 tokio-util = { version = "0.7.15" }
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["hardcoded-data", "std"] }
 unicode-segmentation = { version = "1.13.3", default-features = false }
-unicode-width = { version = "0.2.2", default-features = false }
+unicode-width = { version = "0.2.2", default-features = false, features = ["cjk"] }
 url = { version = "2.2.2", default-features = false, features = ["serde"] }
 uuid = { version = "1.4.1", default-features = false, features = ["serde", "v4", "std"] }
 windows-sys = { version = "0.59", default-features = false }

@@ -2189,6 +2189,7 @@ pub(crate) struct Screen {
     pub(crate) mode_hints_when_bars_hidden: bool,
     pub(crate) mode_hints_requested: HashSet<ClientId>,
     grapheme_clusters: bool,
+    ambiguous_width: u8,
     pub(crate) on_quit: zellij_utils::input::options::OnQuit,
     last_reported_client_visible_plugins: HashMap<ClientId, HashSet<PluginId>>,
     pending_selectable_panes: HashMap<PaneId, bool>,
@@ -2572,6 +2573,7 @@ impl Screen {
             mode_hints_when_bars_hidden: true,
             mode_hints_requested: HashSet::new(),
             grapheme_clusters: false,
+            ambiguous_width: 1,
             on_quit: Default::default(),
             last_reported_client_visible_plugins: HashMap::new(),
             pending_selectable_panes: HashMap::new(),
@@ -3543,6 +3545,13 @@ impl Screen {
         self.grapheme_clusters = grapheme_clusters;
         for tab in self.tabs.values_mut() {
             tab.update_grapheme_clusters(grapheme_clusters);
+        }
+    }
+
+    pub fn update_ambiguous_width(&mut self, ambiguous_width: u8) {
+        self.ambiguous_width = ambiguous_width;
+        for tab in self.tabs.values_mut() {
+            tab.update_ambiguous_width(ambiguous_width);
         }
     }
 
@@ -6700,6 +6709,7 @@ impl Screen {
         tab.update_selection_options(self.osc133_command_selection, self.word_separators.clone());
         tab.update_context_menu_enabled(self.context_menu_enabled);
         tab.update_grapheme_clusters(self.grapheme_clusters);
+        tab.update_ambiguous_width(self.ambiguous_width);
         tab.set_live_views(self.live_views.clone());
         self.tabs.insert(tab_id, tab);
         Ok(())
@@ -11154,6 +11164,7 @@ pub(crate) fn screen_thread_main(
     screen.paste_buffer_read_enabled = dangerously_enable_paste_buffer_read;
     screen.swap_layout_notification = config_options.swap_layout_notification.unwrap_or(true);
     screen.update_grapheme_clusters(config_options.grapheme_clusters.unwrap_or(true));
+    screen.update_ambiguous_width(config_options.ambiguous_width.unwrap_or(1));
     screen
         .set_mirror_resizes_source_pane(config_options.mirror_resizes_source_pane.unwrap_or(true));
     screen.set_live_view_release_key(config_options.live_view_release_key.clone());

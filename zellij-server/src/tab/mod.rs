@@ -523,6 +523,7 @@ pub(crate) struct Tab {
     mouse_click_through: bool,
     context_menu_enabled: bool,
     grapheme_clusters: bool,
+    ambiguous_width: u8,
     osc133_command_selection: bool,
     word_separators: String,
     currently_marking_pane_group: Rc<RefCell<HashMap<ClientId, bool>>>,
@@ -1425,6 +1426,7 @@ impl Tab {
             mouse_click_through,
             context_menu_enabled: true,
             grapheme_clusters: false,
+            ambiguous_width: 1,
             osc133_command_selection: true,
             word_separators: DEFAULT_WORD_SEPARATORS.to_owned(),
             connected_clients_in_app,
@@ -2443,6 +2445,7 @@ impl Tab {
             blocking_terminal,
         )
         .with_grapheme_clusters(self.grapheme_clusters)
+        .with_ambiguous_width(self.ambiguous_width)
         .apply_layout(
             layout,
             floating_panes_layout,
@@ -2538,6 +2541,7 @@ impl Tab {
             blocking_terminal,
         )
         .with_grapheme_clusters(self.grapheme_clusters)
+        .with_ambiguous_width(self.ambiguous_width)
         .override_layout(
             layout,
             floating_panes_layout,
@@ -2647,6 +2651,7 @@ impl Tab {
                 None,
             )
             .with_grapheme_clusters(self.grapheme_clusters)
+            .with_ambiguous_width(self.ambiguous_width)
             .apply_floating_panes_layout_to_existing_panes(&layout_candidate)
             .non_fatal();
         }
@@ -2716,6 +2721,7 @@ impl Tab {
                 None,
             )
             .with_grapheme_clusters(self.grapheme_clusters)
+            .with_ambiguous_width(self.ambiguous_width)
             .apply_tiled_panes_layout_to_existing_panes(&layout_candidate);
             match application_res {
                 Ok((panes_were_floated, stack_orientations)) => {
@@ -3524,7 +3530,8 @@ impl Tab {
                         self.explicitly_disable_kitty_keyboard_protocol,
                         blocking_notification,
                     )
-                    .with_grapheme_clusters(self.grapheme_clusters),
+                    .with_grapheme_clusters(self.grapheme_clusters)
+                    .with_ambiguous_width(self.ambiguous_width),
                 ) as Box<dyn Pane>
             },
             PaneId::Plugin(plugin_pid) => {
@@ -3652,7 +3659,8 @@ impl Tab {
                         self.explicitly_disable_kitty_keyboard_protocol,
                         blocking_notification,
                     )
-                    .with_grapheme_clusters(self.grapheme_clusters),
+                    .with_grapheme_clusters(self.grapheme_clusters)
+                    .with_ambiguous_width(self.ambiguous_width),
                 ) as Box<dyn Pane>
             },
             PaneId::Plugin(plugin_pid) => {
@@ -3770,7 +3778,8 @@ impl Tab {
                         self.explicitly_disable_kitty_keyboard_protocol,
                         blocking_notification,
                     )
-                    .with_grapheme_clusters(self.grapheme_clusters),
+                    .with_grapheme_clusters(self.grapheme_clusters)
+                    .with_ambiguous_width(self.ambiguous_width),
                 ) as Box<dyn Pane>
             },
             PaneId::Plugin(plugin_pid) => {
@@ -3951,7 +3960,8 @@ impl Tab {
                         self.explicitly_disable_kitty_keyboard_protocol,
                         blocking_notification,
                     )
-                    .with_grapheme_clusters(self.grapheme_clusters),
+                    .with_grapheme_clusters(self.grapheme_clusters)
+                    .with_ambiguous_width(self.ambiguous_width),
                 ) as Box<dyn Pane>
             },
             PaneId::Plugin(plugin_pid) => {
@@ -4201,7 +4211,8 @@ impl Tab {
                     self.explicitly_disable_kitty_keyboard_protocol,
                     completion_tx,
                 )
-                .with_grapheme_clusters(self.grapheme_clusters);
+                .with_grapheme_clusters(self.grapheme_clusters)
+                .with_ambiguous_width(self.ambiguous_width);
                 if let Some(supported) = self.kitty_host_support {
                     new_pane.update_kitty_host_support(supported);
                 }
@@ -4443,7 +4454,8 @@ impl Tab {
                     self.explicitly_disable_kitty_keyboard_protocol,
                     completion_tx,
                 )
-                .with_grapheme_clusters(self.grapheme_clusters);
+                .with_grapheme_clusters(self.grapheme_clusters)
+                .with_ambiguous_width(self.ambiguous_width);
                 if let Some(supported) = self.kitty_host_support {
                     new_terminal.update_kitty_host_support(supported);
                 }
@@ -4536,7 +4548,8 @@ impl Tab {
                     self.explicitly_disable_kitty_keyboard_protocol,
                     completion_tx,
                 )
-                .with_grapheme_clusters(self.grapheme_clusters);
+                .with_grapheme_clusters(self.grapheme_clusters)
+                .with_ambiguous_width(self.ambiguous_width);
                 if let Some(supported) = self.kitty_host_support {
                     new_terminal.update_kitty_host_support(supported);
                 }
@@ -4690,7 +4703,8 @@ impl Tab {
                 self.explicitly_disable_kitty_keyboard_protocol,
                 completion_tx,
             )
-            .with_grapheme_clusters(self.grapheme_clusters);
+            .with_grapheme_clusters(self.grapheme_clusters)
+            .with_ambiguous_width(self.ambiguous_width);
             if let Some(supported) = self.kitty_host_support {
                 new_terminal.update_kitty_host_support(supported);
             }
@@ -9529,6 +9543,9 @@ impl Tab {
     pub fn update_grapheme_clusters(&mut self, grapheme_clusters: bool) {
         self.grapheme_clusters = grapheme_clusters;
     }
+    pub fn update_ambiguous_width(&mut self, ambiguous_width: u8) {
+        self.ambiguous_width = ambiguous_width;
+    }
     pub fn set_live_views(&mut self, live_views: crate::pane_mirror::SharedLiveViews) {
         self.tiled_panes.set_live_views(live_views.clone());
         self.floating_panes.set_live_views(live_views.clone());
@@ -9902,7 +9919,8 @@ impl Tab {
             self.explicitly_disable_kitty_keyboard_protocol,
             None,
         )
-        .with_grapheme_clusters(self.grapheme_clusters);
+        .with_grapheme_clusters(self.grapheme_clusters)
+        .with_ambiguous_width(self.ambiguous_width);
         if let Some(supported) = self.kitty_host_support {
             new_pane.update_kitty_host_support(supported);
         }

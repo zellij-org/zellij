@@ -47,6 +47,7 @@ pub struct LayoutApplier<'a> {
     osc8_hyperlinks: bool,
     explicitly_disable_kitty_keyboard_protocol: bool,
     grapheme_clusters: bool,
+    ambiguous_width: u8,
     blocking_terminal: Option<(u32, NotificationEnd)>,
 }
 
@@ -110,11 +111,16 @@ impl<'a> LayoutApplier<'a> {
             osc8_hyperlinks,
             explicitly_disable_kitty_keyboard_protocol,
             grapheme_clusters: false,
+            ambiguous_width: 1,
             blocking_terminal,
         }
     }
     pub fn with_grapheme_clusters(mut self, grapheme_clusters: bool) -> Self {
         self.grapheme_clusters = grapheme_clusters;
+        self
+    }
+    pub fn with_ambiguous_width(mut self, ambiguous_width: u8) -> Self {
+        self.ambiguous_width = ambiguous_width;
         self
     }
     pub fn apply_layout(
@@ -715,7 +721,8 @@ impl<'a> LayoutApplier<'a> {
             self.explicitly_disable_kitty_keyboard_protocol,
             None,
         )
-        .with_grapheme_clusters(self.grapheme_clusters);
+        .with_grapheme_clusters(self.grapheme_clusters)
+        .with_ambiguous_width(self.ambiguous_width);
         if let Some(pane_initial_contents) = &floating_pane_layout.pane_initial_contents {
             new_pane.handle_pty_bytes(pane_initial_contents.as_bytes().into());
             new_pane.handle_pty_bytes("\n\r".as_bytes().into());
@@ -803,7 +810,8 @@ impl<'a> LayoutApplier<'a> {
             self.explicitly_disable_kitty_keyboard_protocol,
             notification_end,
         )
-        .with_grapheme_clusters(self.grapheme_clusters);
+        .with_grapheme_clusters(self.grapheme_clusters)
+        .with_ambiguous_width(self.ambiguous_width);
         if let Some(pane_initial_contents) = &layout.pane_initial_contents {
             new_pane.handle_pty_bytes(pane_initial_contents.as_bytes().into());
             new_pane.handle_pty_bytes("\n\r".as_bytes().into());

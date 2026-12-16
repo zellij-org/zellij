@@ -94,6 +94,82 @@ fn check(content: &str, grapheme_mode: bool, expected: &[(&str, usize)]) {
     assert_cached_width_is_fresh(&mut grid.viewport[0]);
 }
 
+fn check_ambiguous_width(content: &str, ambiguous_width: u8, expected: &[(&str, usize)]) {
+    let mut grid = new_grid(10, 20);
+    grid.set_ambiguous_width(ambiguous_width);
+    feed(&mut grid, content);
+    let expected: Vec<(String, usize)> = expected.iter().map(|(t, w)| cell(t, *w)).collect();
+    assert_eq!(
+        cells(&grid, 0),
+        expected,
+        "content={:?} ambiguous_width={}",
+        content,
+        ambiguous_width
+    );
+    let columns: usize = expected.iter().map(|(_, w)| *w).sum();
+    assert_eq!(cursor(&grid), (columns, 0), "content={:?}", content);
+    assert_cached_width_is_fresh(&mut grid.viewport[0]);
+}
+
+#[test]
+fn ambiguous_width_two_survives_attached_clusters_in_grapheme_mode() {
+    // A combining mark or a presentation selector attaches to the base character and the cell
+    // width is recomputed from the cluster; that recomputation must use the same width table,
+    // otherwise the two columns collapse back to one and the glyph overlaps again.
+    let mut grid = new_grid(10, 20);
+    grid.set_ambiguous_width(2);
+    feed(&mut grid, "\u{1b}[?2027h");
+    feed(&mut grid, "\u{2190}\u{0301}\u{25B6}\u{FE0E}ab");
+    assert_eq!(
+        cells(&grid, 0),
+        vec![
+            cell("\u{2190}\u{0301}", 2),
+            cell("\u{25B6}\u{FE0E}", 2),
+            cell("a", 1),
+            cell("b", 1),
+        ]
+    );
+    assert_eq!(cursor(&grid), (6, 0));
+    assert_cached_width_is_fresh(&mut grid.viewport[0]);
+}
+
+#[test]
+fn ambiguous_width_one_keeps_the_single_cell_default() {
+    // The historical layout: East Asian Ambiguous characters take one cell.
+    check_ambiguous_width("\u{2190}\u{2192}", 1, &[("\u{2190}", 1), ("\u{2192}", 1)]);
+    check_ambiguous_width("\u{2460}\u{2461}", 1, &[("\u{2460}", 1), ("\u{2461}", 1)]);
+    check_ambiguous_width("\u{2500}\u{2500}", 1, &[("\u{2500}", 1), ("\u{2500}", 1)]);
+}
+
+#[test]
+fn ambiguous_width_two_gives_ambiguous_characters_two_cells() {
+    // The host terminal draws these wide, so the grid must reserve two cells for each of
+    // them or neighbouring glyphs overlap when the row is written out.
+    check_ambiguous_width("\u{2190}\u{2192}", 2, &[("\u{2190}", 2), ("\u{2192}", 2)]);
+    check_ambiguous_width("\u{2460}\u{2461}", 2, &[("\u{2460}", 2), ("\u{2461}", 2)]);
+    check_ambiguous_width(
+        "\u{2160}\u{2161}\u{2162}",
+        2,
+        &[("\u{2160}", 2), ("\u{2161}", 2), ("\u{2162}", 2)],
+    );
+    check_ambiguous_width(
+        "\u{25A0}\u{25CF}\u{203B}",
+        2,
+        &[("\u{25A0}", 2), ("\u{25CF}", 2), ("\u{203B}", 2)],
+    );
+    check_ambiguous_width("\u{2500}\u{2502}", 2, &[("\u{2500}", 2), ("\u{2502}", 2)]);
+}
+
+#[test]
+fn ambiguous_width_two_leaves_unambiguous_text_alone() {
+    check_ambiguous_width(
+        "a\u{2190}b\u{4F60}",
+        2,
+        &[("a", 1), ("\u{2190}", 2), ("b", 1), ("\u{4F60}", 2)],
+    );
+    check_ambiguous_width("\u{3042}\u{3044}", 2, &[("\u{3042}", 2), ("\u{3044}", 2)]);
+}
+
 #[test]
 fn every_category_in_default_mode() {
     check("abc", false, &[("a", 1), ("b", 1), ("c", 1)]);
@@ -179,7 +255,10 @@ fn hangul_leading_jamo_joins_a_precomposed_syllable_in_grapheme_mode() {
     let row = cells(&grid, 0);
     assert_eq!(row.len(), 1);
     assert_eq!(row[0].0, "\u{1100}\u{AC00}");
-    assert_eq!(row[0].1, grid.viewport[0].columns[0].natural_width().max(1));
+    assert_eq!(
+        row[0].1,
+        grid.viewport[0].columns[0].natural_width(1).max(1)
+    );
 }
 
 #[test]
@@ -823,20 +902,23 @@ fn session_serialization_round_trips_clusters() {
 
 #[test]
 fn the_print_shortcuts_agree_with_the_general_width_and_join_rules() {
-    for value in 0..=0x10FFFFu32 {
-        let Some(c) = char::from_u32(value) else {
-            continue;
-        };
-        let width = c.width().unwrap_or(0);
-        assert_eq!(
-            grapheme_join::width_and_may_group(c),
-            (
-                width,
-                width != 0 && grapheme_join::new_cell_may_join_a_neighbour(c)
-            ),
-            "U+{:04X}",
-            value
-        );
+    for ambiguous_width in [1, 2] {
+        for value in 0..=0x10FFFFu32 {
+            let Some(c) = char::from_u32(value) else {
+                continue;
+            };
+            let width = grapheme_join::char_width(c, ambiguous_width);
+            assert_eq!(
+                grapheme_join::width_and_may_group(c, ambiguous_width),
+                (
+                    width,
+                    width != 0 && grapheme_join::new_cell_may_join_a_neighbour(c)
+                ),
+                "U+{:04X} ambiguous_width={}",
+                value,
+                ambiguous_width
+            );
+        }
     }
 }
 
