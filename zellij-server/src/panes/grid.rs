@@ -2241,15 +2241,27 @@ impl Grid {
         }
         lines
     }
-    fn rows_that_must_be_resent(&self) -> Option<Vec<usize>> {
-        let shiftable = crate::output::row_shifts_enabled()
+    fn has_active_plugin_highlights(&self) -> bool {
+        let hovering = self.mouse_tracking == MouseTracking::Off && self.hover_position.is_some();
+        self.plugin_highlights
+            .values()
+            .flatten()
+            .any(|(_, highlight)| {
+                highlight.has_visual_effect() && (!highlight.on_hover || hovering)
+            })
+    }
+    fn can_shift_text_rows(&self) -> bool {
+        self.lines_below.is_empty()
+            && self.selection.is_empty()
+            && self.search_results.selections.is_empty()
+            && self.command_output_flash.is_none()
             && !self.sixel_grid.has_images()
             && self.kitty_grid.placement_count() == 0
-            && self.search_results.selections.is_empty()
-            && self.selection.is_empty()
-            && self.viewport.len() == self.height
-            && self.lines_below.is_empty();
-        if !shiftable {
+            && !self.has_active_plugin_highlights()
+    }
+
+    fn rows_that_must_be_resent(&self) -> Option<Vec<usize>> {
+        if !self.output_buffer.has_scroll() || !self.can_shift_text_rows() {
             return None;
         }
         Some(
@@ -2290,13 +2302,16 @@ impl Grid {
             .is_empty()
             .then_some((self.cursor.x, self.cursor.y));
         let link_handler = self.link_handler.clone();
-        hyperlink_tracker::link_urls_in_lines(
+        let linked_rows = hyperlink_tracker::link_urls_in_lines(
             &mut self.lines_above,
             &mut self.viewport,
             &changed,
             cursor,
             &mut link_handler.borrow_mut(),
         );
+        for row in linked_rows {
+            self.output_buffer.update_line(row);
+        }
     }
     pub fn read_changes(
         &mut self,
@@ -2672,7 +2687,7 @@ impl Grid {
                 Row::from_columns(columns).canonical(),
             );
         }
-        self.output_buffer.update_all_lines(); // TODO: only update scroll region lines
+        self.record_scrolled_rows(scroll_region_top, scroll_region_bottom, count);
     }
     pub fn fill_viewport(&mut self, character: TerminalCharacter) {
         if self.alternate_screen_state.is_some() {
@@ -2706,6 +2721,18 @@ impl Grid {
         region_bottom: usize,
         new_row: Row,
     ) -> RegionRowsScrolled {
+        // Moving only part of a wrapped logical line may also change a link on
+        // the far side of the margin. Keep the full repaint for those boundaries.
+        let continuation = |y| {
+            self.viewport
+                .get(y)
+                .is_some_and(|line: &Row| !line.is_canonical)
+        };
+        if (at > 0 && (continuation(at) || continuation(at + 1)))
+            || continuation(region_bottom.saturating_add(1))
+        {
+            self.output_buffer.update_all_lines();
+        }
         let before = self.kitty_row_snapshot();
         let outcome = if at == 0
             && region_top == 0
@@ -2799,11 +2826,15 @@ impl Grid {
                 scroll_region_bottom,
                 new_row,
             );
-            self.output_buffer.update_all_lines();
-            return;
         }
-        if self.viewport.len() == self.height && self.lines_below.is_empty() {
-            self.output_buffer.note_scroll_up(self.height);
+        self.record_scrolled_rows(scroll_region_top, scroll_region_bottom, 1);
+    }
+
+    fn record_scrolled_rows(&mut self, top: usize, bottom: usize, count: usize) {
+        // Selections and graphics can also change outside a partial region.
+        if self.viewport.len() > bottom && self.can_shift_text_rows() {
+            self.output_buffer
+                .note_region_scroll(top, bottom, count, self.height);
         } else {
             self.output_buffer.update_all_lines();
         }
@@ -3131,6 +3162,9 @@ impl Grid {
             self.pad_lines_until(self.cursor.y, pad_character.clone());
         }
         if let Some(current_row) = self.viewport.get_mut(self.cursor.y) {
+            if current_row.width() >= position {
+                return;
+            }
             let mut effective_pad = pad_character;
             if let Some(bg_color) = current_row.bg_color {
                 if matches!(

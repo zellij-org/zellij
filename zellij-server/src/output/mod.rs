@@ -1,3 +1,6 @@
+mod ansi_scroll;
+pub(crate) use ansi_scroll::AnsiScrollState;
+
 use base64::engine::general_purpose::STANDARD as BASE64_ENCODER;
 use base64::engine::Engine as _;
 
@@ -928,10 +931,12 @@ fn serialize_chunks(
     osc8_hyperlinks: bool,
     max_size: Option<Size>,
     kitty_input: Option<KittyFrameInput>,
+    ansi_scroll: Option<&mut AnsiScrollState>,
 ) -> Result<String> {
     let err_context = || "failed to serialize input chunks".to_string();
 
     let mut vte_output = String::new();
+    let mut scroll_frame = ansi_scroll.map(ansi_scroll::AnsiScrollFrame::new);
     let mut sixel_vte: Option<String> = None;
     let link_handler = link_handler.map(|l_h| l_h.borrow());
     for character_chunk in character_chunks {
@@ -949,8 +954,12 @@ fn serialize_chunks(
         let pane_default_fg = character_chunk.pane_default_fg;
         let pane_default_bg = character_chunk.pane_default_bg;
         let mut character_styles = DEFAULT_STYLES.enable_styled_underlines(styled_underlines);
+        let row_start = vte_output.len();
         vte_goto_instruction(character_chunk.x, character_chunk.y, &mut vte_output)
             .with_context(err_context)?;
+        if let Some(frame) = &mut scroll_frame {
+            frame.record(&character_chunk, row_start, vte_output.len());
+        }
         // A chunk marked `erase_first` starts in the middle of a row where a floating pane cut
         // off its left part (see `remove_covered_parts`). The host may still show part of a
         // wide character or cluster that straddled the cut, and writing into the middle of
@@ -1062,6 +1071,9 @@ fn serialize_chunks(
             chunk_width += unit_columns;
             index = unit_end;
         }
+    }
+    if let Some(frame) = scroll_frame {
+        frame.finish(&mut vte_output);
     }
     if let Some(sixel_image_store) = sixel_image_store {
         if let Some(sixel_chunks) = sixel_chunks {
@@ -1916,10 +1928,11 @@ fn push_geometry_if_changed(
 }
 
 fn is_subsumed_by_frame_semantics(instruction: &str) -> bool {
-    if matches!(
-        instruction,
-        "\u{1b}[?25h" | "\u{1b}[?25l" | "\u{1b}[m\u{1b}[2J"
-    ) {
+    instruction == "\u{1b}[m\u{1b}[2J" || is_cursor_instruction(instruction)
+}
+
+fn is_cursor_instruction(instruction: &str) -> bool {
+    if matches!(instruction, "\u{1b}[?25h" | "\u{1b}[?25l") {
         return true;
     }
     let Some(rest) = instruction.strip_prefix("\u{1b}[") else {
@@ -1948,6 +1961,14 @@ fn is_subsumed_by_frame_semantics(instruction: &str) -> bool {
         || (tail.len() == SHAPE_TAIL_LEN
             && tail.starts_with("\u{1b}[m\u{1b}[")
             && tail.ends_with(" q"))
+}
+
+fn preserves_ansi_rows(instruction: &str) -> bool {
+    is_cursor_instruction(instruction)
+        || instruction
+            .strip_prefix("\x1b]0;")
+            .and_then(|title| title.strip_suffix('\x07'))
+            .is_some_and(|title| !title.chars().any(char::is_control))
 }
 
 fn append_sideband_instruction(sideband: &mut Vec<u8>, instruction: &str) {
@@ -2301,6 +2322,12 @@ impl Output {
         self.client_kitty_visible_panes.insert(client_id, pane_ids);
     }
     pub fn serialize(&mut self) -> Result<HashMap<ClientId, RenderPayload>> {
+        self.serialize_for_clients(&mut HashMap::new())
+    }
+    pub(crate) fn serialize_for_clients(
+        &mut self,
+        ansi_clients: &mut HashMap<ClientId, AnsiScrollState>,
+    ) -> Result<HashMap<ClientId, RenderPayload>> {
         let err_context = || "failed to serialize output to clients".to_string();
 
         let mut serialized_render_instructions = HashMap::new();
@@ -2397,6 +2424,9 @@ impl Output {
             };
 
             if let Some(mut builder) = structured_builder.take() {
+                if let Some(state) = ansi_clients.get_mut(&client_id) {
+                    state.invalidate();
+                }
                 let panes = self
                     .client_pane_rects
                     .remove(&client_id)
@@ -2456,24 +2486,58 @@ impl Output {
                 continue;
             }
 
-            client_serialized_render_instructions.push_str(
-                &serialize_chunks(
-                    client_character_chunks,
-                    sixel_chunks_for_client,
-                    self.link_handler.as_mut(),
-                    Some(&mut self.sixel_image_store.borrow_mut()),
-                    self.styled_underlines,
-                    self.osc8_hyperlinks,
-                    None, // No size constraints for regular rendering
-                    kitty_input,
-                )
-                .with_context(err_context)?,
-            ); // TODO: less allocations?
+            let panes = self.client_pane_rects.get(&client_id);
+            let covered = panes.is_some_and(|panes| {
+                panes
+                    .iter()
+                    .any(|(rect, _)| rect.flags & (PANE_FLOATING | PANE_POPUP) != 0)
+            }) || self.popup_covers.contains_key(&client_id);
+            let mut ansi_state = ansi_clients.get_mut(&client_id);
+            if let Some(state) = ansi_state.as_mut() {
+                if host_display_cleared {
+                    state.invalidate();
+                }
+                state.observe_sideband(&pre_vte_instructions_for_client);
+            }
+            let graphics = sixel_chunks_for_client.is_some_and(|chunks| !chunks.is_empty())
+                || kitty_input.as_ref().is_some_and(|input| {
+                    !input.host_state.live_placements.is_empty()
+                        || input
+                            .chunks_by_pane
+                            .values()
+                            .any(|chunks| !chunks.is_empty())
+                });
+            if covered || graphics {
+                if let Some(state) = ansi_state.take() {
+                    state.invalidate();
+                }
+            }
+            let encoded = serialize_chunks(
+                client_character_chunks,
+                sixel_chunks_for_client,
+                self.link_handler.as_mut(),
+                Some(&mut self.sixel_image_store.borrow_mut()),
+                self.styled_underlines,
+                self.osc8_hyperlinks,
+                None, // No size constraints for regular rendering
+                kitty_input,
+                ansi_state,
+            )
+            .with_context(err_context)?;
+            if covered || graphics {
+                if let Some(state) = ansi_clients.get_mut(&client_id) {
+                    state.track_links(&encoded);
+                }
+            }
+            client_serialized_render_instructions.push_str(&encoded);
 
             // append post-vte instructions for this client
             if let Some(post_vte_instructions_for_client) =
                 self.post_vte_instructions.remove(&client_id)
             {
+                if let Some(state) = ansi_clients.get_mut(&client_id) {
+                    state.observe_sideband(&post_vte_instructions_for_client);
+                }
                 for vte_instruction in post_vte_instructions_for_client {
                     client_serialized_render_instructions.push_str(&vte_instruction);
                 }
@@ -2699,6 +2763,7 @@ impl Output {
                     self.styled_underlines,
                     self.osc8_hyperlinks,
                     max_size,
+                    None,
                     None,
                 )
                 .with_context(err_context)?,
@@ -3478,7 +3543,36 @@ pub struct OutputBuffer {
     pub should_update_all_lines: bool,
     styled_underlines: bool,
     last_changed_line: Option<usize>,
-    shifted_up: usize,
+    scroll: Option<ScrolledRegion>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ScrolledRegion {
+    whole_viewport: bool,
+    top: usize,
+    bottom: usize,
+    lines: usize,
+}
+
+impl ScrolledRegion {
+    fn contains(self, row: usize) -> bool {
+        (self.top..=self.bottom).contains(&row)
+    }
+
+    // Dirty slots rotate within the region. Marks outside it keep their screen coordinates.
+    fn dirty_slot(self, row: usize) -> usize {
+        if self.contains(row) {
+            // The offset is capped at one region height, so it wraps at most once.
+            let shifted = row + self.lines;
+            if shifted > self.bottom {
+                self.top + (shifted - self.bottom - 1)
+            } else {
+                shifted
+            }
+        } else {
+            row
+        }
+    }
 }
 
 impl Default for OutputBuffer {
@@ -3488,7 +3582,7 @@ impl Default for OutputBuffer {
             should_update_all_lines: true, // first time we should do a full render
             styled_underlines: true,
             last_changed_line: None,
-            shifted_up: 0,
+            scroll: None,
         }
     }
 }
@@ -3515,7 +3609,7 @@ fn spread_to_wrapped_lines(fresh: &mut [bool], viewport: &[Row]) {
 
 impl OutputBuffer {
     pub fn update_line(&mut self, line_index: usize) {
-        let line_index = line_index + self.shifted_up;
+        let line_index = self.scroll.map_or(line_index, |r| r.dirty_slot(line_index));
         if self.should_update_all_lines || self.last_changed_line == Some(line_index) {
             return;
         }
@@ -3525,47 +3619,70 @@ impl OutputBuffer {
     pub fn update_lines(&mut self, start: usize, end: usize) {
         if !self.should_update_all_lines {
             for idx in start..=end {
-                self.changed_lines.insert(idx + self.shifted_up);
+                self.update_line(idx);
             }
-            self.last_changed_line = None;
         }
     }
     pub fn note_scroll_up(&mut self, viewport_height: usize) {
-        if self.should_update_all_lines {
+        if let Some(bottom) = viewport_height.checked_sub(1) {
+            self.note_region_scroll(0, bottom, 1, viewport_height);
+        }
+    }
+    pub(crate) fn note_region_scroll(
+        &mut self,
+        top: usize,
+        bottom: usize,
+        count: usize,
+        viewport_height: usize,
+    ) {
+        if self.should_update_all_lines || count == 0 || top > bottom {
             return;
         }
-        if self.shifted_up + 1 >= viewport_height {
-            self.update_all_lines();
-            return;
+        if let Some(old) = self.scroll {
+            if (old.top, old.bottom) != (top, bottom) {
+                // The next frame can encode one shift. Repaint the earlier region normally.
+                self.changed_lines.extend(old.top..=old.bottom);
+                self.scroll = None;
+            }
         }
-        self.shifted_up += 1;
-        self.changed_lines
-            .insert(viewport_height - 1 + self.shifted_up);
+        let region = self.scroll.get_or_insert(ScrolledRegion {
+            whole_viewport: top == 0 && bottom + 1 == viewport_height,
+            top,
+            bottom,
+            lines: 0,
+        });
+        let height = bottom - top + 1;
         self.last_changed_line = None;
+        if region.lines == height {
+            return;
+        }
+        region.lines = region.lines.saturating_add(count).min(height);
+        if region.lines == height {
+            self.changed_lines.extend(top..=bottom);
+        } else {
+            self.update_lines(bottom + 1 - count, bottom);
+        }
+    }
+    pub(crate) fn has_scroll(&self) -> bool {
+        self.scroll.is_some()
     }
     pub fn renders_all_lines(&self) -> bool {
-        self.should_update_all_lines || self.shifted_up > 0
+        self.should_update_all_lines || self.scroll.is_some_and(|r| r.whole_viewport)
     }
     pub fn changed_viewport_lines(&self, viewport_height: usize) -> Vec<usize> {
         if self.renders_all_lines() {
             return (0..viewport_height).collect();
+        }
+        if let Some(region) = self.scroll {
+            return (0..viewport_height)
+                .filter(|row| region.contains(*row) || self.changed_lines.contains(row))
+                .collect();
         }
         self.changed_lines
             .iter()
             .filter(|line| **line < viewport_height)
             .copied()
             .collect()
-    }
-    fn changed_since_shift(&self, viewport_height: usize) -> Vec<bool> {
-        let mut changed = vec![false; viewport_height];
-        for line in &self.changed_lines {
-            if let Some(line) = line.checked_sub(self.shifted_up) {
-                if let Some(slot) = changed.get_mut(line) {
-                    *slot = true;
-                }
-            }
-        }
-        changed
     }
     pub fn update_all_lines(&mut self) {
         self.clear();
@@ -3575,7 +3692,7 @@ impl OutputBuffer {
         self.changed_lines.clear();
         self.should_update_all_lines = false;
         self.last_changed_line = None;
-        self.shifted_up = 0;
+        self.scroll = None;
     }
     pub fn serialize(
         &self,
@@ -3628,30 +3745,39 @@ impl OutputBuffer {
         };
         if self.should_update_all_lines {
             (0..viewport_height).map(row_chunk).collect()
-        } else if self.shifted_up > 0 {
-            let fresh = row_shifts.map(|also_fresh| {
-                let mut fresh = self.changed_since_shift(viewport_height);
-                for line in also_fresh {
-                    for line in [Some(*line), line.checked_sub(self.shifted_up)] {
-                        if let Some(slot) = line.and_then(|line| fresh.get_mut(line)) {
+        } else if let Some(region) = self.scroll {
+            let height = region.bottom - region.top + 1;
+            let fresh = row_shifts
+                .filter(|_| region.lines < height)
+                .map(|also_fresh| {
+                    let mut fresh: Vec<bool> = (0..viewport_height)
+                        .map(|row| self.changed_lines.contains(&region.dirty_slot(row)))
+                        .collect();
+                    for &row in also_fresh {
+                        if let Some(slot) = fresh.get_mut(row) {
                             *slot = true;
                         }
+                        if region.contains(row) && row >= region.top + region.lines {
+                            if let Some(slot) = fresh.get_mut(row - region.lines) {
+                                *slot = true;
+                            }
+                        }
                     }
-                }
-                spread_to_wrapped_lines(&mut fresh, viewport);
-                fresh
-            });
-            (0..viewport_height)
-                .map(|line_index| {
-                    let mut chunk = row_chunk(line_index);
-                    if let Some(fresh) = &fresh {
+                    spread_to_wrapped_lines(&mut fresh, viewport);
+                    fresh
+                });
+            self.changed_viewport_lines(viewport_height)
+                .into_iter()
+                .map(|row| {
+                    let mut chunk = row_chunk(row);
+                    if let Some(fresh) = fresh.as_ref().filter(|_| region.contains(row)) {
                         chunk.row_shift = Some(RowShift {
                             x: x_offset,
-                            top: y_offset,
+                            top: y_offset + region.top,
                             width: viewport_width,
-                            height: viewport_height,
-                            lines: self.shifted_up,
-                            moved: !fresh[line_index],
+                            height,
+                            lines: region.lines,
+                            moved: !fresh[row],
                         });
                     }
                     chunk

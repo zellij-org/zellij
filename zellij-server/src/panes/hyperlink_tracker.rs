@@ -189,7 +189,7 @@ pub fn link_urls_in_lines(
     lines: &[isize],
     cursor: Option<(usize, usize)>,
     link_handler: &mut LinkHandler,
-) {
+) -> Vec<usize> {
     let mut starts: Vec<isize> = lines
         .iter()
         .filter(|y| **y < viewport.len() as isize && row_ref(lines_above, viewport, **y).is_some())
@@ -197,6 +197,7 @@ pub fn link_urls_in_lines(
         .collect();
     starts.sort_unstable();
     starts.dedup();
+    let mut changed_rows = Vec::new();
     let mut cells: Vec<Cell> = Vec::new();
     for start in starts {
         let end = line_rows(lines_above, viewport, start);
@@ -231,13 +232,25 @@ pub fn link_urls_in_lines(
                     .position(|cell| cell.y == cursor_y as isize && cell.index >= cursor_x)
                     .unwrap_or(cells.len())
             });
-        let deferred = link_urls_in_line(lines_above, viewport, &cells, cursor_cell, link_handler);
-        if deferred {
+        let scan = link_urls_in_line(lines_above, viewport, &cells, cursor_cell, link_handler);
+        if scan.changed {
+            // An anchor can span several physical rows, even when the only input
+            // since the previous render was a cursor move.
+            changed_rows.extend(start.max(0) as usize..end.max(0) as usize);
+        }
+        if scan.deferred {
             if let Some(row) = row_mut(lines_above, viewport, end - 1) {
                 row.link_scan_pending = true;
             }
         }
     }
+    changed_rows
+}
+
+#[derive(Default)]
+struct LinkScan {
+    deferred: bool,
+    changed: bool,
 }
 
 fn link_urls_in_line(
@@ -246,8 +259,8 @@ fn link_urls_in_line(
     cells: &[Cell],
     cursor_cell: Option<usize>,
     link_handler: &mut LinkHandler,
-) -> bool {
-    let mut deferred = false;
+) -> LinkScan {
+    let mut scan = LinkScan::default();
     let mut at = 0;
     while at < cells.len() {
         if !matches!(cells[at].character, 'h' | 'f' | 'm') || !scheme_at(cells, at) {
@@ -256,7 +269,7 @@ fn link_urls_in_line(
         }
         let end = url_end(cells, at);
         if cursor_cell.is_some_and(|cursor| (at..=end).contains(&cursor)) {
-            deferred = true;
+            scan.deferred = true;
             at = end + 1;
             continue;
         }
@@ -266,6 +279,7 @@ fn link_urls_in_line(
         if is_valid_url(url) {
             let previous = start_anchor_at(lines_above, viewport, cells[at]);
             if !linked_exactly(lines_above, viewport, &cells[at..], kept, previous) {
+                scan.changed = true;
                 let anchor = link_handler.new_link_from_url(url.to_owned());
                 mark_link(lines_above, viewport, &cells[at..at + kept], anchor);
                 clear_stale_link(lines_above, viewport, &cells[at + kept..], previous);
@@ -274,7 +288,7 @@ fn link_urls_in_line(
         }
         at = end + 1;
     }
-    deferred
+    scan
 }
 
 fn start_anchor_at(

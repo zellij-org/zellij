@@ -5927,6 +5927,36 @@ const PARTIAL_SR: &[u8] = b"\x1b[1;8r";
 const FILL_8_LINES: &[u8] = b"AAA\r\nBBB\r\nCCC\r\nDDD\r\nEEE\r\nFFF\r\nGGG\r\nHHH";
 
 #[test]
+fn a_partial_scroll_dirties_its_region_and_keeps_independent_prompt_edits() {
+    let mut grid = create_grid_with_size_and_raw(10, 40, FILL_8_LINES);
+    // The built-in link plugin registers hover-only patterns even on an idle terminal.
+    grid.set_plugin_regex_highlights(
+        1,
+        vec![create_highlight(
+            "next",
+            true,
+            false,
+            true,
+            true,
+            HighlightLayer::Hint,
+        )],
+        &Style::default(),
+    );
+    feed_bytes(&mut grid, b"\x1b[10;1Hprompt");
+    grid.read_changes(0, 0);
+    feed_bytes(&mut grid, b"\x1b[1;8r\x1b[8;1H\r\nnext\x1b[r\x1b[10;2H");
+    let (chunks, _, _) = grid.read_changes(0, 0);
+    assert_eq!(
+        chunks.iter().map(|c| c.y).collect::<Vec<_>>(),
+        (0..8).collect::<Vec<_>>()
+    );
+    feed_bytes(&mut grid, b"\x1b[10;1Hchanged\x1b[1;8r\x1b[2S\x1b[r");
+    let (chunks, _, _) = grid.read_changes(0, 0);
+    assert!(chunks.iter().any(|c| c.y == 9));
+    assert!(!chunks.iter().any(|c| c.y == 8));
+}
+
+#[test]
 fn partial_scroll_region_newline_transfers_to_scrollback() {
     let mut content: Vec<u8> = Vec::new();
     content.extend_from_slice(PARTIAL_SR);
@@ -11590,6 +11620,32 @@ fn a_url_typed_at_a_shell_prompt_is_linked_whole_once_the_cursor_leaves_it() {
     parser.feed(&mut grid, b"\r\n");
     grid.read_changes(0, 0);
     assert_eq!(linked_uris(&grid), vec![url.to_owned()]);
+}
+
+#[test]
+fn moving_the_cursor_off_a_wrapped_url_repaints_its_link_on_both_rows() {
+    use crate::panes::terminal_character::LinkAnchor;
+
+    let mut grid = create_grid_with_size_and_raw(4, 14, b"> https://example.com/path");
+    grid.read_changes(0, 0);
+    assert!(linked_uris(&grid).is_empty());
+
+    vt_parser::Parser::new().feed(&mut grid, b"\x1b[1;1H");
+    let (chunks, _, _) = grid.read_changes(0, 0);
+    let mut linked_rows: Vec<_> = chunks
+        .iter()
+        .filter(|chunk| {
+            chunk
+                .terminal_characters
+                .iter()
+                .any(|cell| matches!(cell.styles.link_anchor, Some(LinkAnchor::Start(_))))
+        })
+        .map(|chunk| chunk.y)
+        .collect();
+    linked_rows.sort_unstable();
+    assert_eq!(linked_rows, [0, 1]);
+    assert_eq!(linked_uris(&grid), ["https://example.com/path"]);
+    assert!(grid.read_changes(0, 0).0.is_empty());
 }
 
 #[test]

@@ -2105,6 +2105,7 @@ pub(crate) struct Screen {
     recently_disconnected_clients: VecDeque<ClientId>,
     /// The indices of this [`Screen`]'s active [`Tab`]s.
     active_tab_ids: BTreeMap<ClientId, usize>,
+    ansi_scroll_clients: HashMap<ClientId, crate::output::AnsiScrollState>,
     client_sizes: HashMap<ClientId, Size>,
     global_last_active_tab_id: usize,
     tab_history: BTreeMap<ClientId, Vec<usize>>,
@@ -2487,6 +2488,7 @@ impl Screen {
             client_display_slots: Rc::new(RefCell::new(HashMap::new())),
             recently_disconnected_clients: VecDeque::new(),
             active_tab_ids: BTreeMap::new(),
+            ansi_scroll_clients: HashMap::new(),
             client_sizes: HashMap::new(),
             global_last_active_tab_id: 0,
             tabs: BTreeMap::new(),
@@ -3169,6 +3171,10 @@ impl Screen {
     }
 
     pub fn set_client_size(&mut self, client_id: ClientId, size: Size) {
+        self.ansi_scroll_clients
+            .entry(client_id)
+            .or_default()
+            .resize(size);
         self.client_sizes.insert(client_id, size);
     }
 
@@ -6077,7 +6083,9 @@ impl Screen {
             }
 
             if non_watcher_output_was_dirty || has_bell || has_osc7_update {
-                let mut serialized_output = output.serialize().context(err_context)?;
+                let mut serialized_output = output
+                    .serialize_for_clients(&mut self.ansi_scroll_clients)
+                    .context(err_context)?;
                 self.pace_structured_payloads(&mut serialized_output)
                     .context(err_context)?;
                 if !serialized_output.is_empty() {
@@ -7108,6 +7116,7 @@ impl Screen {
         if removed_sixel_capability {
             self.push_sixel_host_support_to_tabs();
         }
+        self.ansi_scroll_clients.remove(&client_id);
         self.client_sizes.remove(&client_id);
         self.client_display_slots.borrow_mut().remove(&client_id);
         self.release_structured_render_state(client_id);
