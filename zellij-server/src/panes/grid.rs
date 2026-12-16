@@ -693,15 +693,16 @@ pub fn parse_osc7_path(raw: &[u8]) -> Option<std::path::PathBuf> {
 macro_rules! dump_screen {
     ($lines:expr) => {{
         let mut is_first = true;
-        let mut buf = String::with_capacity($lines.iter().map(|l| l.len()).sum());
+        let mut lines = $lines.peekable();
+        let mut buf = String::with_capacity(lines.clone().map(|line| line.len()).sum());
 
-        for (index, line) in $lines.iter().enumerate() {
+        while let Some(line) = lines.next() {
             let line = line.with_trailing_blanks();
             if line.is_canonical && !is_first {
                 buf.push_str("\n");
             }
-            let ends_a_logical_line = $lines
-                .get(index + 1)
+            let ends_a_logical_line = lines
+                .peek()
                 .map(|next_line| next_line.is_canonical)
                 .unwrap_or(true);
             let mut s = String::with_capacity(line.columns.len());
@@ -726,15 +727,16 @@ macro_rules! dump_screen_with_ansi {
         let mut buf = String::new();
         let mut last_styles: Option<RcCharacterStyles> = None;
 
-        for (index, line) in $lines.iter().enumerate() {
+        let mut lines = $lines.peekable();
+        while let Some(line) = lines.next() {
             let line = line.with_trailing_blanks();
             if line.is_canonical && !is_first {
                 buf.push_str("\n");
                 last_styles = None;
             }
 
-            let ends_a_logical_line = $lines
-                .get(index + 1)
+            let ends_a_logical_line = lines
+                .peek()
                 .map(|next_line| next_line.is_canonical)
                 .unwrap_or(true);
             let last_non_space = if ends_a_logical_line {
@@ -2548,18 +2550,19 @@ impl Grid {
         self.reset_terminal_state();
         self.mark_for_rerender();
     }
-    /// Dumps all lines above terminal viewport and the viewport itself to a string
+    /// Dumps the viewport, or all retained rows when `full` is set.
     pub fn dump_screen(&self, full: bool) -> String {
-        let viewport: String = dump_screen!(self.viewport);
-        if !full {
-            return viewport;
+        if full {
+            dump_screen!(self.all_screen_rows())
+        } else {
+            dump_screen!(self.viewport.iter())
         }
-        let mut scrollback: String = dump_screen!(self.lines_above);
-        if !scrollback.is_empty() {
-            scrollback.push('\n');
-        }
-        scrollback.push_str(&viewport);
-        scrollback
+    }
+    fn all_screen_rows(&self) -> impl Iterator<Item = &Row> + Clone {
+        self.lines_above
+            .iter()
+            .chain(self.viewport.iter())
+            .chain(self.lines_below.iter())
     }
     pub fn mark_unseen_output_start(&mut self) {
         self.unseen_output_mark = Some((self.lines_above.len(), self.cursor.y));
@@ -2601,21 +2604,16 @@ impl Grid {
                 .filter(|r| r.is_canonical)
                 .count()
         });
-        let contents: String = dump_screen_with_ansi!(rows);
+        let contents: String = dump_screen_with_ansi!(rows.into_iter());
         (contents, anchor_line)
     }
-    /// Dumps all lines (with ansi) above terminal viewport and the viewport itself to a string
+    /// Dumps the viewport, or all retained rows when `full` is set, with ANSI styles.
     pub fn dump_screen_with_ansi(&self, full: bool) -> String {
-        let viewport: String = dump_screen_with_ansi!(self.viewport);
-        if !full {
-            return viewport;
+        if full {
+            dump_screen_with_ansi!(self.all_screen_rows())
+        } else {
+            dump_screen_with_ansi!(self.viewport.iter())
         }
-        let mut scrollback: String = dump_screen_with_ansi!(self.lines_above);
-        if !scrollback.is_empty() {
-            scrollback.push('\n');
-        }
-        scrollback.push_str(&viewport);
-        scrollback
     }
     pub fn move_viewport_up(&mut self, count: usize) {
         for _ in 0..count {

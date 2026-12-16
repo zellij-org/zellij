@@ -10420,6 +10420,46 @@ fn dump_screen_with_ansi_rejoins_wrapped_scrollback_lines() {
 }
 
 #[test]
+fn full_dump_screen_includes_lines_below_a_scrolled_viewport() {
+    let mut grid = create_grid_with_size_and_raw(
+        3,
+        10,
+        b"first\r\nsecond\r\nthird\r\nfourth\r\n\x1b[31mlast\x1b[0m",
+    );
+    let expected = "first\nsecond\nthird\nfourth\nlast";
+    assert_eq!(grid.dump_screen(true), expected);
+    let ansi = grid.dump_screen_with_ansi(true);
+    assert!(ansi.contains("\x1b[31m"));
+
+    grid.move_viewport_up(1);
+    assert!(!grid.lines_above.is_empty());
+    assert!(!grid.lines_below.is_empty());
+    assert_eq!(grid.dump_screen(false), "second\nthird\nfourth");
+    assert!(!grid.dump_screen_with_ansi(false).contains("last"));
+    assert_eq!(grid.dump_screen(true), expected);
+    assert_eq!(grid.dump_screen_with_ansi(true), ansi);
+}
+
+#[test]
+fn full_dump_screen_joins_wrapped_lines_across_viewport_edges() {
+    let mut grid = create_grid_with_size_and_raw(3, 5, b"first\r\nAB   CDEFGHIJKL\r\nlast");
+    let expected = "first\nAB   CDEFGHIJKL\nlast";
+    assert_eq!(grid.dump_screen(true), expected);
+    let ansi = grid.dump_screen_with_ansi(true);
+
+    grid.move_viewport_up(2);
+    assert!(grid.viewport.iter().any(|row| !row.is_canonical));
+    assert!(!grid.lines_below.front().unwrap().is_canonical);
+    assert_eq!(grid.dump_screen(true), expected);
+    assert_eq!(grid.dump_screen_with_ansi(true), ansi);
+
+    grid.move_viewport_down(2);
+    assert!(!grid.viewport.front().unwrap().is_canonical);
+    assert_eq!(grid.dump_screen(true), expected);
+    assert_eq!(grid.dump_screen_with_ansi(true), ansi);
+}
+
+#[test]
 fn scrollback_capacity_counts_display_rows() {
     let mut grid = create_grid_with_size_and_raw(5, 10, b"");
     let scroll_buffer_size = *SCROLL_BUFFER_SIZE.get().unwrap();
