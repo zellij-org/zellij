@@ -121,7 +121,7 @@ fn show_the_sessions_list(zellij: &TestSession) {
 
 fn follow_into_the_remote_session(zellij: &mut TestSession) {
     let target = zellij.follow_switch_with(|fake_client_os_api, target| {
-        zellij_client::start_remote_client_switch(Box::new(fake_client_os_api), &target, None)
+        zellij_client::start_remote_client_switch(Box::new(fake_client_os_api), &target, None, true)
             .ok()
             .flatten()
     });

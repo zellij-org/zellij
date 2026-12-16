@@ -409,6 +409,16 @@ pub struct Options {
     #[clap(
         long,
         value_parser,
+        help = "Only announce this session to the terminal it runs in once that terminal \
+                identifies itself as Zellij (true or false, default true). When false, the \
+                announcement is sent at startup whatever the terminal is"
+    )]
+    #[serde(default)]
+    pub nested_session_host_check: Option<bool>,
+
+    #[clap(
+        long,
+        value_parser,
         help = "Whether a focused mirror of a pane may resize that pane's program to the \
                 mirror's size, and whether new mirrors resize their source pane by default \
                 (true or false, default true)"
@@ -803,6 +813,9 @@ impl Options {
             .support_kitty_graphics_protocol
             .or(self.support_kitty_graphics_protocol);
         let grapheme_clusters = other.grapheme_clusters.or(self.grapheme_clusters);
+        let nested_session_host_check = other
+            .nested_session_host_check
+            .or(self.nested_session_host_check);
         let mirror_resizes_source_pane = other
             .mirror_resizes_source_pane
             .or(self.mirror_resizes_source_pane);
@@ -918,6 +931,7 @@ impl Options {
             support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol,
             grapheme_clusters,
+            nested_session_host_check,
             mirror_resizes_source_pane,
             live_view_release_key,
             web_server,

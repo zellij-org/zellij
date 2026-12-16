@@ -3460,6 +3460,9 @@ impl Options {
         let grapheme_clusters =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "grapheme_clusters")
                 .map(|(v, _)| v);
+        let nested_session_host_check =
+            kdl_property_first_arg_as_bool_or_error!(kdl_options, "nested_session_host_check")
+                .map(|(v, _)| v);
         let mirror_resizes_source_pane =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "mirror_resizes_source_pane")
                 .map(|(v, _)| v);
@@ -3698,6 +3701,7 @@ impl Options {
             support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol,
             grapheme_clusters,
+            nested_session_host_check,
             mirror_resizes_source_pane,
             live_view_release_key,
             web_server,
@@ -4702,6 +4706,34 @@ impl Options {
         };
         if let Some(support_kitty_keyboard_protocol) = self.support_kitty_keyboard_protocol {
             let mut node = create_node(support_kitty_keyboard_protocol);
+            if add_comments {
+                node.set_leading(format!("{}\n", comment_text));
+            }
+            Some(node)
+        } else if add_comments {
+            let mut node = create_node(false);
+            node.set_leading(format!("{}\n// ", comment_text));
+            Some(node)
+        } else {
+            None
+        }
+    }
+    fn nested_session_host_check_to_kdl(&self, add_comments: bool) -> Option<KdlNode> {
+        let comment_text = format!("{}\n{}\n{}\n{}\n{}",
+            " ",
+            "// Only announce this session to the terminal it runs in once that terminal identifies itself as Zellij",
+            "// This is relevant for nested sessions.",
+            "// Default: true",
+            "// ",
+        );
+
+        let create_node = |node_value: bool| -> KdlNode {
+            let mut node = KdlNode::new("nested_session_host_check");
+            node.push(KdlValue::Bool(node_value));
+            node
+        };
+        if let Some(nested_session_host_check) = self.nested_session_host_check {
+            let mut node = create_node(nested_session_host_check);
             if add_comments {
                 node.set_leading(format!("{}\n", comment_text));
             }
@@ -5995,6 +6027,10 @@ impl Options {
         }
         if let Some(grapheme_clusters) = self.grapheme_clusters_to_kdl(add_comments) {
             nodes.push(grapheme_clusters);
+        }
+        if let Some(nested_session_host_check) = self.nested_session_host_check_to_kdl(add_comments)
+        {
+            nodes.push(nested_session_host_check);
         }
         if let Some(mirror_resizes_source_pane) =
             self.mirror_resizes_source_pane_to_kdl(add_comments)
@@ -10886,6 +10922,16 @@ fn osc8_hyperlinks_config_parsing() {
     let serialized = config.to_string(false);
     let deserialized = Config::from_kdl(&serialized, None).unwrap();
     assert_eq!(deserialized.options.osc8_hyperlinks, Some(true));
+}
+
+#[test]
+fn nested_session_host_check_config_parsing() {
+    let config = Config::from_kdl("", None).unwrap();
+    assert_eq!(config.options.nested_session_host_check, None);
+    let config = Config::from_kdl("nested_session_host_check false", None).unwrap();
+    assert_eq!(config.options.nested_session_host_check, Some(false));
+    let deserialized = Config::from_kdl(&config.to_string(false), None).unwrap();
+    assert_eq!(deserialized.options.nested_session_host_check, Some(false));
 }
 
 #[test]
