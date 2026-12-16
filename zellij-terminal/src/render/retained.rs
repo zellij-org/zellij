@@ -2,6 +2,7 @@ use crate::emulation::color::{Contrast, Srgb};
 use crate::emulation::damage::Damage;
 use crate::emulation::selection::Selection;
 use crate::emulation::terminal::{GraphicsStamp, TerminalState};
+use crate::input::composition::Preedit;
 use crate::input::links::LinkRun;
 use crate::render::atlas::GlyphCache;
 use crate::render::scene::SceneInputs;
@@ -11,6 +12,7 @@ use crate::render::scene::{
 };
 use crate::text::font::CellMetrics;
 use std::time::Instant;
+use zellij_utils::input::terminal::BidiMode;
 
 fn next_identity() -> u64 {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -107,6 +109,30 @@ impl RetainedScene {
 
     pub fn rows(&self) -> &[RowScene] {
         &self.rows
+    }
+
+    pub fn logical_col(
+        &mut self,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        bidi: BidiMode,
+        row: usize,
+        visual: usize,
+    ) -> usize {
+        self.scratch
+            .logical_col(state, preedit, &self.held, bidi, row, visual)
+    }
+
+    pub fn logical_link_col(
+        &mut self,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        bidi: BidiMode,
+        row: usize,
+        visual: usize,
+    ) -> Option<usize> {
+        self.scratch
+            .logical_link_col(state, preedit, &self.held, bidi, row, visual)
     }
 
     pub fn images(&self) -> &[ImageQuad] {

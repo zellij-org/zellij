@@ -5226,6 +5226,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
+
+[[package]]
 name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6503,6 +6509,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serial_test",
+ "sha2",
  "signal-hook 0.4.4",
  "tempfile",
  "time",
@@ -6525,7 +6532,7 @@ dependencies = [
  "anyhow",
  "arboard",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "clap",
  "crossbeam",
  "flate2",
@@ -6539,6 +6546,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "wasmparser",
  "x11rb",
  "zellij-client",
  "zellij-server",
@@ -6553,7 +6561,7 @@ dependencies = [
  "anyhow",
  "arrayvec",
  "async-trait",
- "base64 0.22.1",
+ "base64 0.23.1",
  "byteorder",
  "bytes",
  "chrono",
@@ -6580,7 +6588,6 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
- "signal-hook 0.4.4",
  "sixel-image",
  "sixel-tokenizer",
  "sysinfo",
@@ -6604,7 +6611,7 @@ dependencies = [
  "alacritty_terminal",
  "anyhow",
  "arboard",
- "base64 0.22.1",
+ "base64 0.23.1",
  "block2 0.6.2",
  "chrono",
  "clap",
@@ -6636,6 +6643,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "unicode-bidi",
  "unicode-width 0.2.2",
  "url",
  "wayland-client",
@@ -6667,7 +6675,7 @@ version = "0.47.0"
 dependencies = [
  "anyhow",
  "backtrace",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bitflags 2.11.0",
  "clap",
  "clap_complete",
@@ -6698,6 +6706,7 @@ dependencies = [
  "openssl-sys",
  "percent-encoding",
  "prost",
+ "prost-build",
  "regex",
  "rusqlite",
  "rustls",

@@ -11,7 +11,7 @@ use crate::panes::{
 };
 use crate::pty::VteBytes;
 use crate::route::NotificationEnd;
-use crate::tab::{AdjustedInput, GuestChoiceIndicator, Pane};
+use crate::tab::{without_control_bytes, AdjustedInput, AdjustedPaste, GuestChoiceIndicator, Pane};
 use crate::vt_parser;
 use crate::ClientId;
 use std::cell::RefCell;
@@ -367,6 +367,26 @@ impl Pane for TerminalPane {
             self.grid.synchronized_render_deadline()
         } else {
             None
+        }
+    }
+    fn adjust_paste(
+        &mut self,
+        text: Vec<u8>,
+        client_id: Option<ClientId>,
+    ) -> Option<AdjustedPaste> {
+        self.reset_selection(client_id);
+        let in_guest_modal = client_id.is_some_and(|c| self.guest_modal.contains_key(&c));
+        if self.is_held.is_some() || in_guest_modal {
+            return None;
+        }
+        let text = without_control_bytes(text);
+        if self.grid.bracketed_paste_mode {
+            let mut framed = BRACKETED_PASTE_BEGIN.to_vec();
+            framed.extend(text);
+            framed.extend_from_slice(BRACKETED_PASTE_END);
+            Some(AdjustedPaste::WriteBytesToTerminal(framed))
+        } else {
+            Some(AdjustedPaste::WriteBytesToTerminal(text))
         }
     }
     fn adjust_input_to_terminal(

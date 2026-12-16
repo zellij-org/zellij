@@ -158,6 +158,7 @@ const EVERY_WINDOW_SETTING_SET: &str = "terminal {
     font_weight 500
     system_fonts false
     ligatures false
+    bidi \"auto\"
     font_features \"calt\" \"ss01\"
     cursor_style \"bar\"
     cursor_blink false
@@ -567,6 +568,7 @@ fn a_window_setting_applied_live_changes_only_that_setting() {
         (SettingKey::TerminalFontFeatures, "liga, zero"),
         (SettingKey::TerminalColorBlue, "#123456"),
         (SettingKey::TerminalCursorStyle, "underline"),
+        (SettingKey::TerminalBidi, "off"),
     ] {
         let changed = Config::from_kdl(&key.kdl_snippet(value), Some(base.clone())).unwrap();
         assert_eq!(differing_settings(&base, &changed), vec![key]);

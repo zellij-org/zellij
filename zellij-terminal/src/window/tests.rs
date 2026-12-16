@@ -54,6 +54,7 @@ fn test_options(intercept_paste: bool) -> Options {
             ligatures: DEFAULT_LIGATURES,
             ..FontOptions::default()
         },
+        bidi: zellij_utils::input::terminal::BidiMode::Ltr,
         paste_keys: if intercept_paste {
             crate::config::options::default_paste_keys()
         } else {
@@ -2247,6 +2248,121 @@ fn the_pointer_becomes_a_hand_over_a_link_and_a_beam_beside_it() {
 }
 
 #[test]
+fn a_link_moves_under_the_pointer_when_an_rtl_frame_arrives() {
+    links::launch::forget_opened();
+    let mut harness = Harness::new(5, true, "");
+    let size = harness.app.state.size();
+    let uri = "https://example.com";
+    let frame = crate::testing::painter::Painter::frame(size.rows, size.cols, |painter| {
+        painter.text(0, 0, "مرحبا ");
+        painter.links(&[(1, uri)]);
+        painter.linked(0, 6, "رابط", 1);
+    });
+    harness.app.on_cursor_moved(PhysicalPosition::new(4.0, 4.0));
+    harness.app.on_frame(&frame);
+
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+    left_click(&mut harness);
+    assert_eq!(opened_urls(), vec![uri.to_owned()]);
+
+    let old_x = f64::from(harness.app.metrics.width) * 6.0 + 4.0;
+    harness
+        .app
+        .on_cursor_moved(PhysicalPosition::new(old_x, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+}
+
+#[test]
+fn switching_bidi_modes_updates_link_hit_testing() {
+    use zellij_utils::input::terminal::BidiMode;
+
+    let mut harness = Harness::new(2, true, "");
+    crate::testing::painter::Painter::apply(&mut harness.app.state, |painter| {
+        painter.text(0, 0, "مرحبا ");
+        painter.links(&[(1, "https://example.com")]);
+        painter.linked(0, 6, "رابط", 1);
+    });
+    // Under default BidiMode::Ltr, both Arabic words share one RTL run so "رابط" sits at cols 0..4.
+    harness.app.on_cursor_moved(PhysicalPosition::new(4.0, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+
+    harness.push(TerminalConfig {
+        bidi: Some(BidiMode::Off),
+        ..TerminalConfig::default()
+    });
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+
+    let logical_x = harness.app.geometry.get().cell_width as f64 * 6.0 + 4.0;
+    harness
+        .app
+        .on_cursor_moved(PhysicalPosition::new(logical_x, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+
+    harness.push(TerminalConfig::default());
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+
+    // An English link after Arabic stays at its logical column under Ltr, and moves to col 0 under Auto.
+    crate::testing::painter::Painter::apply(&mut harness.app.state, |painter| {
+        painter.text(0, 0, "مرحبا ");
+        painter.links(&[(1, "https://example.com")]);
+        painter.linked(0, 6, "link", 1);
+    });
+    harness.app.on_cursor_moved(PhysicalPosition::new(4.0, 4.0));
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Text);
+    harness.push(TerminalConfig {
+        bidi: Some(BidiMode::Auto),
+        ..TerminalConfig::default()
+    });
+    assert_eq!(harness.app.pointer_shape(), CursorIcon::Pointer);
+}
+
+#[test]
+fn shift_drag_selection_and_mouse_events_map_visual_columns_to_logical_on_rtl_rows() {
+    use zellij_utils::input::actions::Action;
+    use zellij_utils::input::terminal::BidiMode;
+
+    let mut harness = Harness::new(6, true, "");
+    crate::testing::painter::Painter::apply(&mut harness.app.state, |painter| {
+        // Logical: 0..5 = "مرحبا", 5 = ' ', 6..10 = "سلام"
+        // Visual (RTL run): 0..4 = "مالس", 4 = ' ', 5..10 = "ابحرم"
+        painter.text(0, 0, "مرحبا سلام");
+    });
+
+    // Shift-dragging over visual cols 0..=3 ("سلام") selects and copies "سلام", not "مرحبا".
+    shift_drag(&mut harness, (0, 0), (0, 3));
+    assert_eq!(
+        harness.app.mouse.selection,
+        Some(Selection::at(0, 9).extended_to(0, 6))
+    );
+    copy_key(&mut harness);
+    assert_eq!(harness.clipboard_text().as_deref(), Some("سلام"));
+
+    // A plain click on visual col 0 ('م' of "سلام", logical col 9) forwards logical column 9;
+    // with bidi off, clicking the same visual col 0 forwards column 0.
+    harness.app.on_cursor_moved(over_cell(&harness, 0, 0));
+    left_click(&mut harness);
+    harness.push(TerminalConfig {
+        bidi: Some(BidiMode::Off),
+        ..TerminalConfig::default()
+    });
+    left_click(&mut harness);
+
+    let press_cols: Vec<usize> = harness
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::MouseEvent { event }
+                if event.event_type == zellij_utils::input::mouse::MouseEventType::Press =>
+            {
+                Some(event.position.column.0)
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(press_cols, vec![9, 0]);
+}
+
+#[test]
 fn a_link_this_client_will_not_open_never_shows_the_hand() {
     let mut harness = Harness::new(1, true, "");
     with_a_link_under_the_pointer(&mut harness, "javascript:alert(1)");
@@ -3379,6 +3495,7 @@ mod damage {
         retained.refresh(
             SceneInputs {
                 state: state,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: blink,
                 paints: paints,
                 cursor: cursor,
@@ -3502,6 +3619,7 @@ mod pacing {
         retained.refresh(
             SceneInputs {
                 state: state,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: blink,
                 paints: paints,
                 cursor: cursor,

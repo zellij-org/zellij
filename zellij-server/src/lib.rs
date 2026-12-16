@@ -668,9 +668,12 @@ impl SessionConfiguration {
             .or_else(|| config_blocks::built_in_themes().get_theme(name).cloned());
         Ok((path, replacement))
     }
+    // The client that wrote the file's changes already has them, so none of
+    // its unsaved changes conflict with them.
     pub fn change_saved_config(
         &mut self,
         mut new_saved_config: Config,
+        written_by: Option<ClientId>,
     ) -> (Vec<(ClientId, Config)>, Vec<(ClientId, Vec<SettingKey>)>) {
         self.carry_session_keybinds_state(&mut new_saved_config);
         self.apply_layout_settings(&mut new_saved_config);
@@ -692,10 +695,12 @@ impl SessionConfiguration {
             let mut rebased_config = new_saved_config.clone();
             rebased_config.set_command_line_keybinds(&current_runtime_config.options);
             let mut dropped = vec![];
+            let wrote_the_changes = written_by == Some(client_id);
             for key in
                 config_settings::differing_settings(&current_runtime_config, &old_saved_config)
             {
                 if !changed_in_file.contains(&key)
+                    || wrote_the_changes
                     || (key == SettingKey::Keybinds && only_the_preset_files_changed)
                 {
                     config_settings::copy_setting(
@@ -2100,7 +2105,7 @@ mod session_state_tests {
         "#;
         let new_saved_config = Config::from_kdl(file_binding, Some(config.clone())).unwrap();
         let (config_changes, dropped_changes) =
-            session_configuration.change_saved_config(new_saved_config);
+            session_configuration.change_saved_config(new_saved_config, None);
         assert!(config_changes.iter().any(|(client_id, _)| *client_id == 1));
         assert!(dropped_changes
             .iter()
@@ -2264,7 +2269,7 @@ mod session_state_tests {
         .unwrap();
 
         let (config_changes, dropped_changes) =
-            session_configuration.change_saved_config(new_saved_config);
+            session_configuration.change_saved_config(new_saved_config, None);
 
         assert_eq!(config_changes.len(), 1);
         assert!(dropped_changes.is_empty());
@@ -2295,7 +2300,7 @@ mod session_state_tests {
         .unwrap();
 
         let (_config_changes, dropped_changes) =
-            session_configuration.change_saved_config(new_saved_config);
+            session_configuration.change_saved_config(new_saved_config, None);
 
         assert_eq!(
             current_value(&session_configuration, SettingKey::MouseMode),
@@ -2385,7 +2390,8 @@ mod session_state_tests {
         assert!(locked_mode_action(&session_configuration, "Ctrl y").is_some());
 
         std::fs::write(&preset_path, preset_with_unlock_key("Ctrl t")).unwrap();
-        let (config_changes, dropped_changes) = session_configuration.change_saved_config(load());
+        let (config_changes, dropped_changes) =
+            session_configuration.change_saved_config(load(), None);
 
         assert_eq!(config_changes.len(), 1);
         assert!(dropped_changes.is_empty());
@@ -2446,7 +2452,8 @@ mod session_state_tests {
         )
         .unwrap();
 
-        let (_, dropped_changes) = session_configuration.change_saved_config(new_saved_config);
+        let (_, dropped_changes) =
+            session_configuration.change_saved_config(new_saved_config, None);
 
         assert!(dropped_changes.is_empty());
         let config = session_configuration.get_client_configuration(&1);
@@ -2542,7 +2549,7 @@ mod session_state_tests {
             "keybinds {\n locked {\n bind \"Ctrl t\" { SwitchToMode \"Normal\"; }\n }\n}",
         )
         .unwrap();
-        let (_, dropped_changes) = session_configuration.change_saved_config(load());
+        let (_, dropped_changes) = session_configuration.change_saved_config(load(), None);
 
         assert!(dropped_changes.is_empty());
         assert!(locked_mode_action(&session_configuration, "Ctrl t").is_some());
@@ -2592,7 +2599,7 @@ mod session_state_tests {
             saved_config.keybinds_layers.user.preset.as_deref(),
             Some("unlock-first")
         );
-        let (_, dropped) = session_configuration.change_saved_config(saved_config);
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, None);
         assert!(dropped.is_empty());
         assert_eq!(
             session_configuration
@@ -2652,6 +2659,103 @@ mod session_state_tests {
             Some(&"vim".to_owned())
         );
         assert!(saved_config.plugins.aliases.contains_key("mine"));
+    }
+
+    #[test]
+    fn an_env_variable_written_to_disk_leaves_another_unsaved_one_unsaved() {
+        let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
+        let mut session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
+        session_configuration.reconfigure_runtime_config(&1, "env { A \"1\"; }".to_owned());
+        let before = session_configuration.get_client_configuration(&1);
+        let (after, _) =
+            session_configuration.reconfigure_runtime_config(&1, "env { B \"2\"; }".to_owned());
+        let outcome = session_configuration.save_change_to_file(
+            &path,
+            Some(FILE_WITH_COMMENTS),
+            &before,
+            &after.unwrap(),
+            true,
+        );
+        let (file_contents, saved_config) = written_config(outcome);
+        let file_contents = file_contents.unwrap();
+        assert!(file_contents.contains("B \"2\""), "{}", file_contents);
+        assert!(!file_contents.contains("A \"1\""), "{}", file_contents);
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, Some(1));
+        assert!(dropped.is_empty(), "{:?}", dropped);
+        let env = session_configuration.get_client_configuration(&1).env;
+        assert_eq!(env.inner().get("A"), Some(&"1".to_owned()));
+        let snapshot = session_configuration.config_snapshot(&1, Some(&path));
+        assert!(snapshot.setting(SettingKey::Env).unwrap().is_unsaved());
+    }
+
+    #[test]
+    fn a_plugin_load_written_to_disk_leaves_another_unsaved_one_unsaved() {
+        let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
+        let mut session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
+        session_configuration
+            .reconfigure_runtime_config(&1, "load_plugins { \"zellij:strider\"; }".to_owned());
+        let before = session_configuration.get_client_configuration(&1);
+        let (after, _) = session_configuration.reconfigure_runtime_config(
+            &1,
+            "load_plugins { \"zellij:strider\"; \"zellij:bars\"; }".to_owned(),
+        );
+        let outcome = session_configuration.save_change_to_file(
+            &path,
+            Some(FILE_WITH_COMMENTS),
+            &before,
+            &after.unwrap(),
+            true,
+        );
+        let (file_contents, saved_config) = written_config(outcome);
+        let file_contents = file_contents.unwrap();
+        assert!(file_contents.contains("zellij:bars"), "{}", file_contents);
+        assert!(
+            !file_contents.contains("zellij:strider"),
+            "{}",
+            file_contents
+        );
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, Some(1));
+        assert!(dropped.is_empty(), "{:?}", dropped);
+        let loaded = session_configuration
+            .get_client_configuration(&1)
+            .background_plugins;
+        assert_eq!(loaded.len(), 2, "{:?}", loaded);
+        let snapshot = session_configuration.config_snapshot(&1, Some(&path));
+        assert!(snapshot
+            .setting(SettingKey::LoadPlugins)
+            .unwrap()
+            .is_unsaved());
+    }
+
+    #[test]
+    fn a_key_written_to_disk_leaves_another_unsaved_key_unsaved() {
+        let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
+        let mut session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
+        session_configuration.reconfigure_runtime_config(
+            &1,
+            "keybinds { normal { bind \"Alt F1\" { NewTab; }; }; }".to_owned(),
+        );
+        let before = session_configuration.get_client_configuration(&1);
+        let (after, _) = session_configuration.reconfigure_runtime_config(
+            &1,
+            "keybinds { normal { bind \"Alt F2\" { NewTab; }; }; }".to_owned(),
+        );
+        let outcome = session_configuration.save_change_to_file(
+            &path,
+            Some(FILE_WITH_COMMENTS),
+            &before,
+            &after.unwrap(),
+            true,
+        );
+        let (file_contents, saved_config) = written_config(outcome);
+        let file_contents = file_contents.unwrap();
+        assert!(file_contents.contains("Alt F2"), "{}", file_contents);
+        assert!(!file_contents.contains("Alt F1"), "{}", file_contents);
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, Some(1));
+        assert!(dropped.is_empty(), "{:?}", dropped);
+        let snapshot = session_configuration.config_snapshot(&1, Some(&path));
+        assert!(snapshot.setting(SettingKey::Keybinds).unwrap().is_unsaved());
+        assert_eq!(snapshot.unsaved_count(), 1);
     }
 
     #[test]
@@ -3262,7 +3366,7 @@ theme \"first\"
         let file_contents = file_contents.unwrap();
         assert!(file_contents.contains("simplified_ui true"));
         assert!(!file_contents.contains("pane_frames"));
-        session_configuration.change_saved_config(saved_config);
+        session_configuration.change_saved_config(saved_config, None);
         assert_eq!(
             current_value(&session_configuration, SettingKey::PaneFrames),
             Some("false".to_owned())
@@ -3335,7 +3439,7 @@ theme \"first\"
         session_configuration.set_client_runtime_configuration(1, config_with_layout);
 
         let (_, dropped_changes) = session_configuration
-            .change_saved_config(load("mouse_mode false\nscroll_buffer_size 5000"));
+            .change_saved_config(load("mouse_mode false\nscroll_buffer_size 5000"), None);
 
         assert!(dropped_changes.is_empty());
         assert_eq!(
@@ -3353,7 +3457,7 @@ theme \"first\"
             0
         );
 
-        session_configuration.change_saved_config(load("mouse_mode false\npane_frames true"));
+        session_configuration.change_saved_config(load("mouse_mode false\npane_frames true"), None);
 
         assert_eq!(
             current_value(&session_configuration, SettingKey::PaneFrames),
@@ -5102,7 +5206,7 @@ pub fn start_server_impl(
                 );
             },
             ServerInstruction::ConfigWrittenToDisk(new_config) => {
-                apply_new_saved_config(new_config, &session_data);
+                apply_new_saved_config(new_config, None, &session_data);
                 let watcher_ids = session_state.read().unwrap().watcher_client_ids();
                 if let Some(session_data) = session_data.write().unwrap().as_mut() {
                     session_data.send_saved_terminal_settings(&watcher_ids);
@@ -5277,7 +5381,7 @@ pub fn start_server_impl(
                                     .saved_config_with_theme(&name, Some(theme))
                             });
                         if let Some(new_saved_config) = new_saved_config {
-                            apply_new_saved_config(new_saved_config, &session_data);
+                            apply_new_saved_config(new_saved_config, None, &session_data);
                         }
                         Ok(path.display().to_string())
                     },
@@ -5309,7 +5413,7 @@ pub fn start_server_impl(
                                     .saved_config_with_theme(&name, replacement)
                             });
                         if let Some(new_saved_config) = new_saved_config {
-                            apply_new_saved_config(new_saved_config, &session_data);
+                            apply_new_saved_config(new_saved_config, None, &session_data);
                         }
                         Ok(path.display().to_string())
                     },
@@ -6285,6 +6389,7 @@ fn report_changes_in_layout_dir(
 
 fn apply_new_saved_config(
     new_saved_config: Config,
+    written_by: Option<ClientId>,
     session_data: &Arc<RwLock<Option<SessionMetaData>>>,
 ) -> bool {
     let (changes, dropped_changes) = session_data
@@ -6293,7 +6398,7 @@ fn apply_new_saved_config(
         .as_mut()
         .unwrap()
         .session_configuration
-        .change_saved_config(new_saved_config);
+        .change_saved_config(new_saved_config, written_by);
     let propagated_changes = !changes.is_empty();
     let config_was_written_to_disk = true;
     let mut session_data = session_data.write().unwrap();
@@ -6629,7 +6734,12 @@ fn write_config_change(
             if let Some(session_data) = session_data.write().unwrap().as_mut() {
                 session_data.config_file.contents_when_read = file_contents;
             }
-            let propagated_changes = apply_new_saved_config(saved_config, session_data);
+            let written_by = if changed_outside {
+                None
+            } else {
+                Some(client_id)
+            };
+            let propagated_changes = apply_new_saved_config(saved_config, written_by, session_data);
             if !propagated_changes {
                 send_to_plugin_thread(session_data, PluginInstruction::ConfigWasWrittenToDisk);
             }
@@ -6761,7 +6871,7 @@ fn reload_config_file(session_data: &Arc<RwLock<Option<SessionMetaData>>>) {
     if let Some(session_data) = session_data.write().unwrap().as_mut() {
         session_data.config_file.contents_when_read = contents;
     }
-    let propagated_changes = apply_new_saved_config(reloaded, session_data);
+    let propagated_changes = apply_new_saved_config(reloaded, None, session_data);
     if !propagated_changes {
         send_to_plugin_thread(session_data, PluginInstruction::ConfigWasWrittenToDisk);
     }
@@ -6816,7 +6926,7 @@ mod theme_file_tests {
             .unwrap();
         assert_eq!(theme.palette, dracula.palette);
         let new_saved_config = session_configuration.saved_config_with_theme("mine", Some(theme));
-        let (changes, dropped) = session_configuration.change_saved_config(new_saved_config);
+        let (changes, dropped) = session_configuration.change_saved_config(new_saved_config, None);
         assert!(dropped.is_empty());
         assert!(changes.iter().any(
             |(client_id, config)| *client_id == 1 && config.themes.get_theme("mine").is_some()

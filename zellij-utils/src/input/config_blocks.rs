@@ -242,6 +242,19 @@ pub fn set_slot_colour(styling: &mut Styling, style: &str, component: &str, colo
     }
 }
 
+pub fn copy_style(target: &mut Styling, source: &Styling, style: &str) {
+    match style {
+        MULTIPLAYER_COLOURS => target.multiplayer_user_colors = source.multiplayer_user_colors,
+        "frame_unselected" => target.frame_unselected = source.frame_unselected,
+        "ribbon_hover" => target.ribbon_hover = Some(source.ribbon_hover_style()),
+        _ => {
+            if let (Some(to), Some(from)) = (style_mut(target, style), style_ref(source, style)) {
+                *to = *from;
+            }
+        },
+    }
+}
+
 pub fn styling_colours(styling: &Styling) -> Vec<String> {
     theme_slots()
         .iter()

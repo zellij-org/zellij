@@ -14,7 +14,11 @@ mod format;
 mod integration_test;
 mod metadata;
 mod pipelines;
+#[path = "../../zellij-utils/codegen/protobuf.rs"]
+mod protobuf_codegen;
 mod test;
+#[path = "../../zellij-client/codegen/web_assets.rs"]
+mod web_assets;
 
 use anyhow::Context;
 use std::{
@@ -48,7 +52,10 @@ fn workspace_members() -> &'static Vec<WorkspaceMember> {
             WorkspaceMember {
                 crate_name: "default-plugins/fixture-plugin-for-tests",
                 build: true,
-                extra_artifacts: &["fixture-shared-plugin-for-tests"],
+                extra_artifacts: &[
+                    "fixture-shared-plugin-for-tests",
+                    "fixture_library_plugin_for_tests",
+                ],
             },
             WorkspaceMember {
                 crate_name: "default-plugins/session-manager",
