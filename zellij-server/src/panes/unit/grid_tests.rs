@@ -11810,3 +11810,39 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
 }
+
+#[test]
+fn hidden_visual_updates_preserve_vte_state_and_force_full_redraw_on_resume() {
+    let mut vte_parser = vt_parser::Parser::new();
+    let sixel_image_store = Rc::new(RefCell::new(SixelImageStore::default()));
+    let terminal_emulator_color_codes = Rc::new(RefCell::new(HashMap::new()));
+    let mut grid = Grid::new(
+        5,
+        20,
+        Rc::new(RefCell::new(Palette::default())),
+        terminal_emulator_color_codes,
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(None)),
+        sixel_image_store,
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        false,
+        true,
+        true,
+        true,
+        false,
+    );
+    grid.output_buffer.clear();
+    grid.should_render = false;
+    grid.set_visual_updates_enabled(false);
+    vte_parser.feed(&mut grid, b"hello\r\nworld");
+    assert!(!grid.should_render);
+    assert!(grid.output_buffer.changed_viewport_lines(5).is_empty());
+    assert!(grid.dump_screen(false).contains("world"));
+
+    grid.set_visual_updates_enabled(true);
+    assert!(grid.output_buffer.renders_all_lines());
+    assert_eq!(grid.output_buffer.changed_viewport_lines(5).len(), 5);
+    grid.mark_for_rerender();
+    assert!(grid.should_render);
+}

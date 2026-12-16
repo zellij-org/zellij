@@ -189,6 +189,9 @@ impl SixelGrid {
     pub fn is_parsing(&self) -> bool {
         self.sixel_parser.is_some()
     }
+    pub fn is_empty(&self) -> bool {
+        self.sixel_image_locations.is_empty()
+    }
     pub fn start_image(
         &mut self,
         max_height_in_pixels: Option<usize>,

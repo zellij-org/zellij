@@ -654,6 +654,8 @@ pub enum ScreenContext {
     ApplyFloatingSwapLayoutWithTabId,
     MoveTabWithTabId,
     MoveTabToPosition,
+    PluginSubscribedToPaneContents,
+    SetClientVisibility,
     UpdateBackgroundPluginSubscriptions,
     ClearHintTextCache,
     BroadcastModeUpdate,
@@ -871,6 +873,7 @@ pub enum ServerContext {
     HostProgramStatus,
     PopupStateChanged,
     HostTerminalThemeModeChanged,
+    UpdateWindowVisibility,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

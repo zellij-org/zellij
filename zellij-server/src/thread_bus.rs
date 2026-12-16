@@ -288,6 +288,19 @@ impl<T> Bus<T> {
         }
     }
 
+    pub fn try_recv(&self) -> Option<Result<(T, ErrorContext), channels::TryRecvError>> {
+        for receiver in &self.receivers {
+            match receiver.try_recv() {
+                Ok(msg) => return Some(Ok(msg)),
+                Err(channels::TryRecvError::Empty) => continue,
+                Err(channels::TryRecvError::Disconnected) => {
+                    return Some(Err(channels::TryRecvError::Disconnected))
+                },
+            }
+        }
+        None
+    }
+
     pub fn recv_timeout(
         &self,
         timeout: std::time::Duration,

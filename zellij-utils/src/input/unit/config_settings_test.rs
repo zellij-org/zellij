@@ -96,6 +96,8 @@ fn every_option_set() -> Options {
         bars_hidden_on_start: Some(crate::data::HiddenBars::from_names(&["tab-bar"])),
         hidden_bars_notification: Some(false),
         mode_hints_when_bars_hidden: Some(false),
+        lazy_focused_fps: None,
+        lazy_unfocused_fps: None,
     }
 }
 

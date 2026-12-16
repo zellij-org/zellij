@@ -465,6 +465,8 @@ pub(crate) struct Tab {
     connected_clients: Rc<RefCell<HashSet<ClientId>>>,
     pane_frame_style: PaneFrameStyle,
     hidden_bars: HiddenBars,
+    invisible_clients: Rc<RefCell<HashSet<ClientId>>>,
+    visual_updates_enabled: bool,
     auto_layout: bool,
     pending_vte_events: HashMap<u32, Vec<VteBytes>>,
     pub selecting_with_mouse_in_pane: Option<PaneId>, // this is only pub for the tests
@@ -591,6 +593,11 @@ pub trait Pane {
     fn geom_override(&self) -> Option<PaneGeom>;
     fn should_render(&self) -> bool;
     fn set_should_render(&mut self, should_render: bool);
+    fn last_rendered_at(&self) -> Option<Instant> {
+        None
+    }
+    fn mark_rendered_at(&mut self, _instant: Instant) {}
+    fn set_visual_updates_enabled(&mut self, _enabled: bool) {}
     fn set_should_render_boundaries(&mut self, _should_render: bool) {}
     fn selectable(&self) -> bool;
     fn set_selectable(&mut self, selectable: bool);
@@ -1292,6 +1299,8 @@ impl Tab {
         let viewport = Rc::new(RefCell::new(viewport));
         let display_area = Rc::new(RefCell::new(display_area));
         let connected_clients = Rc::new(RefCell::new(connected_clients));
+        let invisible_clients: Rc<RefCell<HashSet<ClientId>>> =
+            Rc::new(RefCell::new(HashSet::new()));
         let mode_info = Rc::new(RefCell::new(HashMap::new()));
         let reserved_top_rows: Rc<RefCell<HashMap<PaneId, usize>>> =
             Rc::new(RefCell::new(HashMap::new()));
@@ -1301,6 +1310,7 @@ impl Tab {
             display_area.clone(),
             viewport.clone(),
             connected_clients.clone(),
+            invisible_clients.clone(),
             connected_clients_in_app.clone(),
             client_display_slots.clone(),
             mode_info.clone(),
@@ -1319,6 +1329,7 @@ impl Tab {
             display_area.clone(),
             viewport.clone(),
             connected_clients.clone(),
+            invisible_clients.clone(),
             connected_clients_in_app.clone(),
             client_display_slots.clone(),
             mode_info.clone(),
@@ -1375,6 +1386,8 @@ impl Tab {
             auto_layout,
             pending_vte_events: HashMap::new(),
             connected_clients,
+            invisible_clients,
+            visual_updates_enabled: true,
             selecting_with_mouse_in_pane: None,
             pane_being_resized_with_mouse: None,
             mouse_gesture_owner: None,
@@ -3062,7 +3075,39 @@ impl Tab {
         }
         Ok(())
     }
+    pub fn has_visible_clients(&self) -> bool {
+        let invisible = self.invisible_clients.borrow();
+        self.connected_clients
+            .borrow()
+            .iter()
+            .any(|c| !invisible.contains(c))
+    }
+    pub fn refresh_visual_updates(&mut self) {
+        let visible = self.has_visible_clients();
+        if visible == self.visual_updates_enabled {
+            return;
+        }
+        self.visual_updates_enabled = visible;
+        self.tiled_panes.set_visual_updates_enabled(visible);
+        self.floating_panes.set_visual_updates_enabled(visible);
+        for (_, (_, pane)) in self.suppressed_panes.iter_mut() {
+            pane.set_visual_updates_enabled(visible);
+        }
+        if visible {
+            self.set_force_render();
+            self.should_clear_display_before_rendering = true;
+        }
+    }
+    pub fn set_client_visibility(&mut self, client_id: ClientId, visible: bool) {
+        let mut invisible = self.invisible_clients.borrow_mut();
+        if visible {
+            invisible.remove(&client_id);
+        } else {
+            invisible.insert(client_id);
+        }
+    }
     pub fn remove_client(&mut self, client_id: ClientId) {
+        self.invisible_clients.borrow_mut().remove(&client_id);
         let is_connected_to_this_tab = self.connected_clients.borrow().contains(&client_id);
         if is_connected_to_this_tab {
             let is_last_connected_client = self.connected_clients.borrow().len() == 1;
@@ -6172,6 +6217,10 @@ impl Tab {
 
         let mut connected_clients: HashSet<ClientId> =
             { self.connected_clients.borrow().iter().copied().collect() };
+        {
+            let invisible = self.invisible_clients.borrow();
+            connected_clients.retain(|c| !invisible.contains(c));
+        }
 
         // If we have a client_id_override (for watcher rendering), add it temporarily
         if let Some(override_id) = client_id_override {
@@ -6278,8 +6327,14 @@ impl Tab {
 
     fn hide_cursor_and_clear_display_as_needed(&mut self, output: &mut Output) {
         let hide_cursor = "\u{1b}[?25l";
-        let connected_clients: Vec<ClientId> =
-            { self.connected_clients.borrow().iter().copied().collect() };
+        let invisible = self.invisible_clients.borrow();
+        let connected_clients: Vec<ClientId> = self
+            .connected_clients
+            .borrow()
+            .iter()
+            .copied()
+            .filter(|c| !invisible.contains(c))
+            .collect();
         output.add_pre_vte_instruction_to_multiple_clients(
             connected_clients.iter().copied(),
             hide_cursor,
@@ -6295,8 +6350,14 @@ impl Tab {
         }
     }
     fn render_cursor(&mut self, output: &mut Output, use_live_view_cursor: bool) {
-        let connected_clients: Vec<ClientId> =
-            { self.connected_clients.borrow().iter().copied().collect() };
+        let invisible = self.invisible_clients.borrow();
+        let connected_clients: Vec<ClientId> = self
+            .connected_clients
+            .borrow()
+            .iter()
+            .copied()
+            .filter(|c| !invisible.contains(c))
+            .collect();
         for client_id in connected_clients {
             let live_view_cursor = if use_live_view_cursor {
                 self.live_view_cursor(client_id)

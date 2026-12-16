@@ -189,9 +189,21 @@ impl<'a> PaneContentsAndUi<'a> {
         // and we can clear them from the UI below
         drop(self.pane.drain_fake_cursors());
 
+        let focused = !self.focused_clients.is_empty();
+        if let Some(interval_ms) = self.output.lazy_render_interval_ms(focused) {
+            if let Some(last) = self.pane.last_rendered_at() {
+                let interval = std::time::Duration::from_millis(interval_ms);
+                let elapsed = last.elapsed();
+                if elapsed < interval {
+                    self.output.request_delayed_render(interval - elapsed);
+                    return Ok(());
+                }
+            }
+        }
         if let Some((character_chunks, raw_vte_output, sixel_image_chunks, kitty_image_chunks)) =
             self.pane.render(None).context(err_context)?
         {
+            self.pane.mark_rendered_at(std::time::Instant::now());
             let clients: Vec<ClientId> = clients.collect();
             self.output
                 .add_character_chunks_to_multiple_clients(
@@ -234,6 +246,17 @@ impl<'a> PaneContentsAndUi<'a> {
     pub fn render_pane_contents_for_client(&mut self, client_id: ClientId) -> Result<()> {
         let err_context = || format!("failed to render pane contents for client {client_id}");
 
+        let focused = !self.focused_clients.is_empty();
+        if let Some(interval_ms) = self.output.lazy_render_interval_ms(focused) {
+            if let Some(last) = self.pane.last_rendered_at() {
+                let interval = std::time::Duration::from_millis(interval_ms);
+                let elapsed = last.elapsed();
+                if elapsed < interval {
+                    self.output.request_delayed_render(interval - elapsed);
+                    return Ok(());
+                }
+            }
+        }
         let rendered = self
             .pane
             .render(Some(client_id))
@@ -242,6 +265,7 @@ impl<'a> PaneContentsAndUi<'a> {
         if let Some((character_chunks, raw_vte_output, sixel_image_chunks, kitty_image_chunks)) =
             rendered
         {
+            self.pane.mark_rendered_at(std::time::Instant::now());
             self.output
                 .add_character_chunks_to_client(client_id, character_chunks, self.z_index)
                 .with_context(err_context)?;

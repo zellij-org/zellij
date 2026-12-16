@@ -181,6 +181,8 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         bars_hidden_on_start,
         hidden_bars_notification,
         mode_hints_when_bars_hidden,
+        lazy_focused_fps: _,
+        lazy_unfocused_fps: _,
     } = options;
     let entries = [
         (SettingKey::SimplifiedUi, display_text(simplified_ui)),

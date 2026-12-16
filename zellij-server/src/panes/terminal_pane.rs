@@ -184,6 +184,7 @@ pub struct TerminalPane {
     held_escape: bool,
     kitty_interceptor: KittyApcInterceptor,
     mirror_pinned_size: Option<zellij_utils::pane_size::Size>,
+    last_rendered_at: Option<Instant>,
 }
 
 impl Pane for TerminalPane {
@@ -540,6 +541,15 @@ impl Pane for TerminalPane {
         if should_render {
             self.grid.note_change();
         }
+    }
+    fn last_rendered_at(&self) -> Option<Instant> {
+        self.last_rendered_at
+    }
+    fn mark_rendered_at(&mut self, instant: Instant) {
+        self.last_rendered_at = Some(instant);
+    }
+    fn set_visual_updates_enabled(&mut self, enabled: bool) {
+        self.grid.set_visual_updates_enabled(enabled);
     }
     fn render_full_viewport(&mut self) {
         // this marks the pane for a full re-render, rather than just rendering the
@@ -1743,6 +1753,7 @@ impl TerminalPane {
             kitty_interceptor: KittyApcInterceptor::new(),
             mirror_pinned_size: None,
             program_resized_at: None,
+            last_rendered_at: None,
         }
     }
     pub fn get_x(&self) -> usize {

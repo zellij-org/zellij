@@ -1005,6 +1005,7 @@ pub struct Grid {
     sixel_host_support: bool,
     pub changed_colors: Option<[Option<AnsiCode>; 256]>,
     pub should_render: bool,
+    pub visual_updates_enabled: bool,
     pub change_counter: u64,
     // kept until the program writes to the pane, so that the next reflow can put the cursor
     // back where it was instead of where the previous reflow had to pull it
@@ -1405,6 +1406,7 @@ impl Grid {
             width: columns,
             height: rows,
             should_render: true,
+            visual_updates_enabled: true,
             change_counter: 0,
             cursor_pulled_back_by_reflow: None,
             cursor_key_mode: false,
@@ -3343,8 +3345,14 @@ impl Grid {
         self.mark_for_rerender();
     }
     pub fn mark_for_rerender(&mut self) {
-        self.should_render = true;
-        self.note_change();
+        if self.visual_updates_enabled {
+            self.should_render = true;
+            self.note_change();
+        }
+    }
+    pub fn set_visual_updates_enabled(&mut self, enabled: bool) {
+        self.visual_updates_enabled = enabled;
+        self.output_buffer.set_track_changes(enabled);
     }
     pub fn reset_terminal_state(&mut self) {
         if let Some(alternate_screen_state) = self.alternate_screen_state.as_mut() {

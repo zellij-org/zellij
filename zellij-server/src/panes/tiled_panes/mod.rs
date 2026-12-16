@@ -76,6 +76,7 @@ pub struct TiledPanes {
     display_area: Rc<RefCell<Size>>,
     viewport: Rc<RefCell<Viewport>>,
     connected_clients: Rc<RefCell<HashSet<ClientId>>>,
+    invisible_clients: Rc<RefCell<HashSet<ClientId>>>,
     connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
     client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
     mode_info: Rc<RefCell<HashMap<ClientId, ModeInfo>>>,
@@ -108,6 +109,7 @@ impl TiledPanes {
         display_area: Rc<RefCell<Size>>,
         viewport: Rc<RefCell<Viewport>>,
         connected_clients: Rc<RefCell<HashSet<ClientId>>>,
+        invisible_clients: Rc<RefCell<HashSet<ClientId>>>,
         connected_clients_in_app: Rc<RefCell<HashMap<ClientId, bool>>>, // bool -> is_web_client
         client_display_slots: Rc<RefCell<HashMap<ClientId, usize>>>,
         mode_info: Rc<RefCell<HashMap<ClientId, ModeInfo>>>,
@@ -128,6 +130,7 @@ impl TiledPanes {
             display_area,
             viewport,
             connected_clients,
+            invisible_clients,
             connected_clients_in_app,
             client_display_slots,
             mode_info,
@@ -1224,6 +1227,11 @@ impl TiledPanes {
         }
         self.reset_boundaries();
     }
+    pub fn set_visual_updates_enabled(&mut self, enabled: bool) {
+        for pane in self.panes.values_mut() {
+            pane.set_visual_updates_enabled(enabled);
+        }
+    }
     pub fn has_active_panes(&self) -> bool {
         !self.active_panes.is_empty()
     }
@@ -1245,6 +1253,10 @@ impl TiledPanes {
 
         let mut connected_clients: HashSet<ClientId> =
             { self.connected_clients.borrow().iter().copied().collect() };
+        {
+            let invisible = self.invisible_clients.borrow();
+            connected_clients.retain(|c| !invisible.contains(c));
+        }
 
         // If we have a client_id_override (for watcher rendering), add it temporarily
         if let Some(override_id) = client_id_override {
@@ -1303,37 +1315,43 @@ impl TiledPanes {
         }
         let mut panes_that_failed_to_render: HashSet<PaneId> = HashSet::new();
         for (kind, pane) in self.panes.iter_mut() {
-            match kind {
-                PaneId::Terminal(_) => {
-                    output.add_pane_contents(
-                        &connected_clients,
-                        pane.pid(),
-                        pane.pane_contents(None, false, None),
-                    );
-                    if output.collect_ansi_pane_contents {
-                        output.add_pane_contents_with_ansi(
-                            &connected_clients,
-                            pane.pid(),
-                            pane.pane_contents_with_ansi(None, false, None),
-                        );
-                    }
-                },
-                PaneId::Plugin(_) => {
-                    for client_id in &connected_clients {
-                        output.add_pane_contents(
-                            &[*client_id],
-                            pane.pid(),
-                            pane.pane_contents(Some(*client_id), false, None),
-                        );
-                        if output.collect_ansi_pane_contents {
-                            output.add_pane_contents_with_ansi(
-                                &[*client_id],
+            if output.collect_pane_contents || output.collect_ansi_pane_contents {
+                match kind {
+                    PaneId::Terminal(_) => {
+                        if output.collect_pane_contents {
+                            output.add_pane_contents(
+                                &connected_clients,
                                 pane.pid(),
-                                pane.pane_contents_with_ansi(Some(*client_id), false, None),
+                                pane.pane_contents(None, false, None),
                             );
                         }
-                    }
-                },
+                        if output.collect_ansi_pane_contents {
+                            output.add_pane_contents_with_ansi(
+                                &connected_clients,
+                                pane.pid(),
+                                pane.pane_contents_with_ansi(None, false, None),
+                            );
+                        }
+                    },
+                    PaneId::Plugin(_) => {
+                        for client_id in &connected_clients {
+                            if output.collect_pane_contents {
+                                output.add_pane_contents(
+                                    &[*client_id],
+                                    pane.pid(),
+                                    pane.pane_contents(Some(*client_id), false, None),
+                                );
+                            }
+                            if output.collect_ansi_pane_contents {
+                                output.add_pane_contents_with_ansi(
+                                    &[*client_id],
+                                    pane.pid(),
+                                    pane.pane_contents_with_ansi(Some(*client_id), false, None),
+                                );
+                            }
+                        }
+                    },
+                }
             }
 
             if !self.panes_to_hide.contains(&pane.pid()) {

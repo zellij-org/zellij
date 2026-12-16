@@ -1000,6 +1000,7 @@ pub(crate) fn plugin_thread_main(
                 wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
             },
             PluginInstruction::PluginSubscribedToEvents(plugin_id, client_id, events) => {
+                wasm_bridge.notify_screen_of_pane_render_subscription_change();
                 wasm_bridge.notify_screen_of_background_plugin_subscriptions(
                     plugin_id,
                     client_id,
