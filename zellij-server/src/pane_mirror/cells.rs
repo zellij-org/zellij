@@ -131,6 +131,7 @@ pub fn cell_styles(
         italic: on_or_reset(cell, ATTR_ITALIC),
         link_anchor: Some(link_anchor.unwrap_or(LinkAnchor::End)),
         styled_underlines_enabled: styled_underlines,
+        text_sizing: None,
     }
 }
 

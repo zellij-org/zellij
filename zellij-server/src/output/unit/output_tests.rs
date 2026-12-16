@@ -1,6 +1,6 @@
 use super::super::{
-    CharacterChunk, FloatingPanesStack, HostKittyState, KittyImageChunk, Output, OutputBuffer,
-    SixelImageChunk,
+    serialize_chunks, CharacterChunk, FloatingPanesStack, HostKittyState, KittyImageChunk, Output,
+    OutputBuffer, SixelImageChunk,
 };
 use crate::panes::kitty_graphics::parser::{
     DecodedImage, KittyAction, KittyCommandParser, KittyFormat,
@@ -9,6 +9,7 @@ use crate::panes::kitty_graphics::store::{InternalImageId, KittyImageStore, Scal
 use crate::panes::kitty_graphics::KittyHostCapability;
 use crate::panes::sixel::{PixelRect, SixelImageStore};
 use crate::panes::terminal_character::AnsiCode;
+use crate::panes::terminal_character::{TextSizing, DEFAULT_STYLES};
 use crate::panes::{LinkHandler, PaneId, Row, TerminalCharacter};
 use crate::ClientId;
 use base64::engine::general_purpose::STANDARD as BASE64_ENCODER;
@@ -880,6 +881,23 @@ fn test_character_chunk_width() {
         4,
         "Width should be 4 (1 + 2 + 1) for mixed characters"
     );
+}
+
+#[test]
+fn scaled_text_is_reconstructed_as_osc_66() {
+    let sizing = TextSizing::parse("s=2").unwrap();
+    let mut styles = DEFAULT_STYLES;
+    styles.text_sizing = Some(sizing);
+    for may_have_groups in [false, true] {
+        let character = TerminalCharacter::new_with_width('A', 2, styles.into());
+        let mut chunk = CharacterChunk::new(vec![character], 0, 0);
+        chunk.may_have_groups = may_have_groups;
+
+        let output =
+            serialize_chunks(vec![chunk], None, None, None, true, true, None, None).unwrap();
+
+        assert!(output.contains("\x1b]66;s=2;A\x1b\\"), "{output:?}");
+    }
 }
 
 #[test]
