@@ -278,7 +278,11 @@ pub fn styling_from_colours(colours: &[String]) -> Styling {
     if provided("ribbon_unselected") || provided("ribbon_hover") {
         styling.ribbon_hover = None;
     }
-    for ((style, component), text) in theme_slots().iter().zip(colours.iter()) {
+    // A new `frame_unselected` starts as a copy of `frame_selected`, which comes after it in the
+    // list: its colours are set last, so that it copies the theme's own.
+    let mut given: Vec<_> = theme_slots().into_iter().zip(colours.iter()).collect();
+    given.sort_by_key(|((style, _), _)| *style == "frame_unselected");
+    for ((style, component), text) in given {
         if let Some(colour) = parse_colour(text) {
             set_slot_colour(&mut styling, style, component, colour);
         }
