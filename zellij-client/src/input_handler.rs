@@ -371,6 +371,11 @@ impl InputHandler {
                     .send_client_instructions
                     .send(ClientInstruction::HostProgramStatusSupported);
             },
+            AnsiStdinInstruction::TerminalName(name) => {
+                if nested_session::is_zellij_terminal_name(&name) {
+                    self.nested_reannounce.note_host_is_zellij();
+                }
+            },
         }
     }
     fn handle_nested_session_frame_from_host(&mut self, payload_bytes: Vec<u8>) {

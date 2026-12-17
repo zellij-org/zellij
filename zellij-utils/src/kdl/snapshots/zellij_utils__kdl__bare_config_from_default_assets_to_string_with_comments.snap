@@ -1,6 +1,5 @@
 ---
 source: zellij-utils/src/kdl/mod.rs
-assertion_line: 10792
 expression: fake_config_stringified
 ---
 
@@ -267,6 +266,12 @@ web_client {
 // Default: true
 // 
 // grapheme_clusters false
+ 
+// Only announce this session to the terminal it runs in once that terminal identifies itself as Zellij
+// This is relevant for nested sessions.
+// Default: true
+// 
+// nested_session_host_check false
  
 // Whether a focused mirror of a pane in this session may resize that pane's program to the mirror's size, and whether new mirrors opened in this session resize their source pane by default
 // Default: true

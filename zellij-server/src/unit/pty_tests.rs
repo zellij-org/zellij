@@ -63,7 +63,7 @@ impl ServerOsApi for MockOsApi {
         _: Option<PathBuf>,
         _pane_env: &crate::os_input_output::PaneEnv,
     ) -> anyhow::Result<(u32, Box<dyn AsyncReader>, Option<u32>)> {
-        unimplemented!()
+        Err(anyhow::anyhow!("the mock can't spawn a terminal"))
     }
     fn write_to_tty_stdin(&self, _: u32, buf: &[u8]) -> anyhow::Result<usize> {
         Ok(buf.len())
@@ -691,4 +691,78 @@ fn default_shell_request_starts_the_default_shell_in_its_folder() {
         },
         other => panic!("Expected the default shell, got {:?}", other),
     }
+}
+
+fn scrollback_dump_in(dir: &tempfile::TempDir, name: &str) -> PathBuf {
+    let path = dir.path().join(name);
+    std::fs::write(&path, "scrollback").unwrap();
+    path
+}
+
+fn wait_until_deleted(path: &PathBuf) -> bool {
+    let started = std::time::Instant::now();
+    while path.exists() {
+        if started.elapsed() > std::time::Duration::from_secs(5) {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    true
+}
+
+#[test]
+fn a_scrollback_dump_is_deleted_a_while_after_its_editor_pane_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = scrollback_dump_in(&dir, "closed.dump");
+    let other_dump = scrollback_dump_in(&dir, "still_open.dump");
+    let (mut pty, _rx) = make_pty_with_plugin_receiver(MockOsApi::new());
+    pty.scrollback_dump_grace_period = std::time::Duration::from_millis(200);
+    pty.scrollback_dumps.insert(1, dump.clone());
+    pty.scrollback_dumps.insert(2, other_dump.clone());
+
+    pty.close_pane(PaneId::Terminal(1)).unwrap();
+
+    assert!(
+        dump.exists(),
+        "the dump outlives its pane for the grace period"
+    );
+    assert!(wait_until_deleted(&dump), "the dump is deleted after it");
+    assert!(other_dump.exists(), "an open editor's dump stays");
+}
+
+#[test]
+fn scrollback_dumps_are_deleted_when_the_session_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let open_dump = scrollback_dump_in(&dir, "open.dump");
+    let closed_dump = scrollback_dump_in(&dir, "closed.dump");
+    let (mut pty, _rx) = make_pty_with_plugin_receiver(MockOsApi::new());
+    pty.scrollback_dump_grace_period = std::time::Duration::from_secs(3600);
+    pty.scrollback_dumps.insert(1, open_dump.clone());
+    pty.scrollback_dumps.insert(2, closed_dump.clone());
+    pty.close_pane(PaneId::Terminal(2)).unwrap();
+    assert!(closed_dump.exists());
+
+    drop(pty);
+
+    assert!(
+        !open_dump.exists(),
+        "the dump of an editor still open is deleted"
+    );
+    assert!(
+        !closed_dump.exists(),
+        "a dump waiting for its grace period is deleted"
+    );
+}
+
+#[test]
+fn a_scrollback_dump_is_deleted_when_its_editor_cannot_start() {
+    let dir = tempfile::tempdir().unwrap();
+    let dump = scrollback_dump_in(&dir, "unopened.dump");
+    let (mut pty, _rx) = make_pty_with_plugin_receiver(MockOsApi::new());
+
+    pty.open_in_place_editor(dump.clone(), None, ClientTabIndexOrPaneId::ClientId(1))
+        .unwrap();
+
+    assert!(!dump.exists());
+    assert!(pty.scrollback_dumps.is_empty());
 }
