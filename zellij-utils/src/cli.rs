@@ -13,7 +13,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 use std::path::PathBuf;
-use url::Url;
 
 const fn ansi(color: AnsiColor) -> Style {
     Style::new().fg_color(Some(Color::Ansi(color)))
@@ -2044,7 +2043,7 @@ pub enum CliAction {
         /// Close the replaced pane instead of suspending it (only effective with --in-place)
         #[clap(long, requires("in_place"))]
         close_replaced_pane: bool,
-        url: Url,
+        url: String,
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(short, long, value_parser)]
@@ -2729,5 +2728,64 @@ mod tests {
     #[test]
     fn set_resurrect_command_requires_command_or_clear() {
         assert!(parse_set_resurrect_command(&[]).is_err());
+    }
+
+    fn plugin_launched_by(url: &str, cwd: &str) -> crate::input::layout::RunPluginOrAlias {
+        let cli = try_parse(&["action", "launch-plugin", url]).unwrap();
+        let Some(Command::Action(cli_action)) = cli.command else {
+            panic!("Expected an action, got {:?}", cli.command);
+        };
+        let cwd = PathBuf::from(cwd);
+        let actions = crate::input::actions::Action::actions_from_cli(
+            *cli_action,
+            Box::new(move || cwd.clone()),
+            None,
+        )
+        .unwrap();
+        match actions.as_slice() {
+            [crate::input::actions::Action::LaunchPlugin { plugin, .. }] => plugin.clone(),
+            other => panic!("Expected one LaunchPlugin, got {:?}", other),
+        }
+    }
+
+    fn file_launched_by(url: &str, cwd: &str) -> PathBuf {
+        use crate::input::layout::{RunPluginLocation, RunPluginOrAlias};
+        match plugin_launched_by(url, cwd) {
+            RunPluginOrAlias::RunPlugin(run_plugin) => match run_plugin.location {
+                RunPluginLocation::File(path) => path,
+                other => panic!("Expected a file, got {:?}", other),
+            },
+            other => panic!("Expected a plugin, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn launch_plugin_takes_an_alias() {
+        use crate::input::layout::RunPluginOrAlias;
+        match plugin_launched_by("my-alias", "/home/me") {
+            RunPluginOrAlias::Alias(alias) => assert_eq!(alias.name, "my-alias"),
+            other => panic!("Expected an alias, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn launch_plugin_finds_a_relative_file_in_the_current_folder() {
+        assert_eq!(
+            file_launched_by("file:my.wasm", "/home/me"),
+            PathBuf::from("/home/me").join("my.wasm")
+        );
+        assert_eq!(
+            file_launched_by("file:/plugins/my.wasm", "/home/me"),
+            PathBuf::from("/plugins/my.wasm")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn launch_plugin_takes_a_windows_path() {
+        assert_eq!(
+            file_launched_by("file:C:/plugins/my.wasm", r"C:\Users\me"),
+            PathBuf::from("C:/plugins/my.wasm")
+        );
     }
 }
