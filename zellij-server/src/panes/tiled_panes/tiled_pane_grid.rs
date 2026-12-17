@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use zellij_utils::data::{Direction, Resize, ResizeStrategy};
 use zellij_utils::{
     errors::prelude::*,
-    input::layout::SplitDirection,
+    input::layout::{SplitDirection, SplitSize},
     pane_size::{Dimension, PaneGeom, Size, Viewport},
 };
 
@@ -2351,5 +2351,258 @@ pub fn split(direction: SplitDirection, rect: &PaneGeom) -> Option<(PaneGeom, Pa
         Some((first_rect, second_rect))
     } else {
         None
+    }
+}
+
+/// Split `rect` with a requested initial size.
+///
+/// The target pane keeps the remaining space. Without `force`, an unfit
+/// request returns `None`; with `force`, it is clamped so both panes keep the
+/// minimum size. See https://github.com/zellij-org/zellij/issues/5984.
+pub fn split_with_size(
+    direction: SplitDirection,
+    rect: &PaneGeom,
+    size: SplitSize,
+    flexible: bool,
+    force: bool,
+) -> Option<(PaneGeom, PaneGeom)> {
+    let space = match direction {
+        SplitDirection::Vertical => rect.cols,
+        SplitDirection::Horizontal => rect.rows,
+    };
+    let parent_percent = space.as_percent()?;
+    let parent_cells = space.as_usize();
+    let requested_cells = match size {
+        SplitSize::Percent(percent) => {
+            ((percent as f64 / 100.0) * parent_cells as f64).floor() as usize
+        },
+        SplitSize::Fixed(fixed) => fixed,
+    };
+    let min_size = match direction {
+        SplitDirection::Vertical => MIN_TERMINAL_WIDTH,
+        SplitDirection::Horizontal => MIN_TERMINAL_HEIGHT,
+    };
+    if parent_cells < min_size * 2 {
+        return None;
+    }
+    let max_new_cells = parent_cells - min_size;
+    if !force && (requested_cells < min_size || requested_cells > max_new_cells) {
+        return None;
+    }
+    let new_cells = requested_cells.clamp(min_size, max_new_cells);
+    let target_cells = parent_cells - new_cells;
+    let new_percent = if requested_cells == new_cells {
+        match size {
+            SplitSize::Percent(percent) => parent_percent * percent as f64 / 100.0,
+            SplitSize::Fixed(fixed) => parent_percent * fixed as f64 / parent_cells as f64,
+        }
+    } else {
+        parent_percent * new_cells as f64 / parent_cells as f64
+    };
+    let new_dimension = match (size, flexible) {
+        (SplitSize::Fixed(_), false) => Dimension::fixed(new_cells),
+        _ => {
+            let mut dimension = Dimension::percent(new_percent);
+            dimension.set_inner(new_cells);
+            dimension
+        },
+    };
+    let mut target_dimension = Dimension::percent(parent_percent - new_percent);
+    target_dimension.set_inner(target_cells);
+    let first_rect = match direction {
+        SplitDirection::Vertical => PaneGeom {
+            cols: target_dimension,
+            ..*rect
+        },
+        SplitDirection::Horizontal => PaneGeom {
+            rows: target_dimension,
+            ..*rect
+        },
+    };
+    let second_rect = match direction {
+        SplitDirection::Vertical => PaneGeom {
+            x: first_rect.x + 1,
+            cols: new_dimension,
+            logical_position: None,
+            ..*rect
+        },
+        SplitDirection::Horizontal => PaneGeom {
+            y: first_rect.y + 1,
+            rows: new_dimension,
+            logical_position: None,
+            ..*rect
+        },
+    };
+    Some((first_rect, second_rect))
+}
+
+#[cfg(test)]
+mod split_with_size_tests {
+    use super::*;
+    use zellij_utils::pane_size::Constraint;
+
+    fn rect_with_percent_space(
+        cols: usize,
+        rows: usize,
+        cols_percent: f64,
+        rows_percent: f64,
+    ) -> PaneGeom {
+        let mut cols_dimension = Dimension::percent(cols_percent);
+        cols_dimension.set_inner(cols);
+        let mut rows_dimension = Dimension::percent(rows_percent);
+        rows_dimension.set_inner(rows);
+        PaneGeom {
+            cols: cols_dimension,
+            rows: rows_dimension,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn percent_size_splits_vertical_space() {
+        let rect = rect_with_percent_space(100, 20, 100.0, 100.0);
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Vertical,
+            &rect,
+            SplitSize::Percent(30),
+            false,
+            false,
+        )
+        .expect("expected a split");
+        assert_eq!(target.cols.as_usize(), 70);
+        assert_eq!(target.cols.constraint, Constraint::Percent(70.0));
+        assert_eq!(new_pane.cols.as_usize(), 30);
+        assert_eq!(new_pane.cols.constraint, Constraint::Percent(30.0));
+    }
+
+    #[test]
+    fn fixed_size_without_flexible_creates_a_fixed_pane() {
+        let rect = rect_with_percent_space(20, 40, 100.0, 100.0);
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Fixed(10),
+            false,
+            false,
+        )
+        .expect("expected a split");
+        assert_eq!(target.rows.as_usize(), 30);
+        assert_eq!(target.rows.constraint, Constraint::Percent(75.0));
+        assert_eq!(new_pane.rows.as_usize(), 10);
+        assert_eq!(new_pane.rows.constraint, Constraint::Fixed(10));
+    }
+
+    #[test]
+    fn fixed_size_with_flexible_creates_a_percent_pane() {
+        let rect = rect_with_percent_space(20, 40, 100.0, 100.0);
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Fixed(10),
+            true,
+            false,
+        )
+        .expect("expected a split");
+        assert_eq!(target.rows.as_usize(), 30);
+        assert_eq!(target.rows.constraint, Constraint::Percent(75.0));
+        assert_eq!(new_pane.rows.as_usize(), 10);
+        assert_eq!(new_pane.rows.constraint, Constraint::Percent(25.0));
+    }
+
+    #[test]
+    fn percent_size_is_relative_to_the_target_pane_space() {
+        let rect = rect_with_percent_space(20, 20, 100.0, 50.0);
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Percent(30),
+            false,
+            false,
+        )
+        .expect("expected a split");
+        assert_eq!(new_pane.rows.as_usize(), 6);
+        assert_eq!(new_pane.rows.constraint, Constraint::Percent(15.0));
+        assert_eq!(target.rows.as_usize(), 14);
+        assert_eq!(target.rows.constraint, Constraint::Percent(35.0));
+    }
+
+    #[test]
+    fn sizes_below_the_minimum_are_rejected_without_force() {
+        let rect = rect_with_percent_space(20, 40, 100.0, 100.0);
+        assert!(split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Percent(5),
+            false,
+            false,
+        )
+        .is_none());
+        assert!(split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Fixed(38),
+            false,
+            false,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn sizes_below_the_minimum_are_clamped() {
+        let rect = rect_with_percent_space(20, 40, 100.0, 100.0);
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Percent(5),
+            false,
+            true,
+        )
+        .expect("expected a split");
+        assert_eq!(new_pane.rows.as_usize(), MIN_TERMINAL_HEIGHT);
+        assert_eq!(new_pane.rows.constraint, Constraint::Percent(12.5));
+        assert_eq!(target.rows.as_usize(), 35);
+        assert_eq!(target.rows.constraint, Constraint::Percent(87.5));
+
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Fixed(38),
+            false,
+            true,
+        )
+        .expect("expected a split");
+        assert_eq!(new_pane.rows.as_usize(), 35);
+        assert_eq!(new_pane.rows.constraint, Constraint::Fixed(35));
+        assert_eq!(target.rows.as_usize(), MIN_TERMINAL_HEIGHT);
+        assert_eq!(target.rows.constraint, Constraint::Percent(12.5));
+
+        let (target, new_pane) = split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Fixed(38),
+            true,
+            true,
+        )
+        .expect("expected a split");
+        assert_eq!(new_pane.rows.as_usize(), 35);
+        assert_eq!(new_pane.rows.constraint, Constraint::Percent(87.5));
+        assert_eq!(target.rows.as_usize(), MIN_TERMINAL_HEIGHT);
+    }
+
+    #[test]
+    fn fixed_parent_space_is_rejected() {
+        let rect = PaneGeom {
+            rows: Dimension::fixed(40),
+            cols: Dimension::percent(100.0),
+            ..Default::default()
+        };
+        assert!(split_with_size(
+            SplitDirection::Horizontal,
+            &rect,
+            SplitSize::Fixed(10),
+            false,
+            false,
+        )
+        .is_none());
     }
 }

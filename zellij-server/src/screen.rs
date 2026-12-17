@@ -11414,6 +11414,9 @@ pub(crate) fn screen_thread_main(
                                         direction: Some(direction),
                                         borderless,
                                         border_style: None,
+                                        size,
+                                        flexible,
+                                        force,
                                     } => {
                                         if direction == Direction::Left
                                             || direction == Direction::Right
@@ -11425,6 +11428,9 @@ pub(crate) fn screen_thread_main(
                                                 pane_id,
                                                 blocking_notification.take(),
                                                 borderless,
+                                                size,
+                                                flexible,
+                                                force,
                                             )?;
                                         } else {
                                             tab.horizontal_split_of_pane_id(
@@ -11434,6 +11440,9 @@ pub(crate) fn screen_thread_main(
                                                 pane_id,
                                                 blocking_notification.take(),
                                                 borderless,
+                                                size,
+                                                flexible,
+                                                force,
                                             )?;
                                         }
                                     },
@@ -14223,6 +14232,9 @@ pub(crate) fn screen_thread_main(
                         direction: None,
                         borderless: None,
                         border_style: None,
+                        size: None,
+                        flexible: false,
+                        force: false,
                     };
                 }
                 if should_be_in_place {
