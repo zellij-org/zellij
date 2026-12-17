@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(terminal): colors set with OSC 4 apply to basic colors, every color in a sequence, and palette queries (https://github.com/zellij-org/zellij/pull/6170)
 * fix(pty): delete `edit-scrollback` dumps once their editor closes (https://github.com/zellij-org/zellij/pull/6174)
 * fix(windows): sessions and web servers started over SSH outlive the connection (https://github.com/zellij-org/zellij/pull/6176)
+* fix: fall back to modification time when listing sessions on systems where creation time is not available (https://github.com/zellij-org/zellij/pull/6177)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
