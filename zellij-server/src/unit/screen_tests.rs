@@ -17450,6 +17450,42 @@ fn closing_the_top_popup_from_a_key_leaves_information_popups_open() {
 }
 
 #[test]
+fn dismissing_info_popups_withdraws_a_bars_notice_that_is_still_opening() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let mut screen = create_new_screen(size, true, true);
+    let (to_plugin, plugin_receiver): ChannelWithContext<PluginInstruction> = channels::unbounded();
+    screen
+        .bus
+        .senders
+        .replace_to_plugin(SenderWithContext::new(to_plugin));
+    new_tab(&mut screen, 1, 0);
+    while plugin_receiver.try_recv().is_ok() {}
+    // as in a `ToggleBars; DismissInfoPopups` keybinding: the notice is only
+    // asked for, its popup is not on screen yet
+    screen.toggle_bars(&[], client_id);
+    screen.dismiss_info_popups(client_id);
+    let instructions: Vec<PluginInstruction> = plugin_receiver
+        .try_iter()
+        .map(|(instruction, _)| instruction)
+        .collect();
+    let notice_caller = instructions
+        .iter()
+        .find_map(|instruction| match instruction {
+            PluginInstruction::PromptRequest { caller, .. } => Some(*caller),
+            _ => None,
+        })
+        .expect("hiding the bars asks for a notice");
+    let withdrawn = instructions.iter().any(|instruction| {
+        matches!(instruction, PluginInstruction::WithdrawPrompt(caller) if *caller == notice_caller)
+    });
+    assert!(withdrawn, "{:?}", instructions);
+}
+
+#[test]
 fn switching_tabs_moves_information_popups_along_and_closes_focused_ones() {
     let size = Size {
         cols: 121,
