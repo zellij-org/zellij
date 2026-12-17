@@ -10565,6 +10565,10 @@ pub fn a_plugin_asked_for_by_an_alias_that_resolves_to_nothing_lands_in_its_erro
     );
     assert_eq!(log.location, "no-such-alias", "{log:?}");
     assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
+    assert_eq!(
+        log.records[0].message, "Failed to resolve plugin alias \"no-such-alias\"",
+        "{log:?}"
+    );
 }
 
 #[test]
@@ -11002,6 +11006,197 @@ pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
     );
 }
 
+fn keybind_pipe_to(
+    plugin: &str,
+    pressing_client_id: zellij_utils::data::ClientId,
+) -> PluginInstruction {
+    PluginInstruction::KeybindPipe {
+        name: "message_name".to_owned(),
+        payload: None,
+        plugin: Some(plugin.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: pressing_client_id,
+        plugin_and_client_id: None,
+        notification_end: None,
+    }
+}
+
+/// The client of the first plugin pane opened for `alias`, waiting for it up to 10 seconds.
+fn client_of_pane_opened_for_alias(
+    received_screen_instructions: &Arc<Mutex<Vec<ScreenInstruction>>>,
+    alias: &str,
+) -> Option<Option<zellij_utils::data::ClientId>> {
+    let opened = || {
+        received_screen_instructions
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|instruction| match instruction {
+                ScreenInstruction::AddPlugin(
+                    _,
+                    _,
+                    _,
+                    RunPluginOrAlias::Alias(plugin_alias),
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    _,
+                    client_id,
+                    _,
+                ) if plugin_alias.name == alias => Some(*client_id),
+                _ => None,
+            })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while opened().is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    opened()
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_to_an_unknown_alias_is_released_with_its_error() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let _screen_thread = log_actions_in_thread!(
+        received_screen_instructions,
+        ScreenInstruction::AddPlugin,
+        screen_receiver,
+        1
+    );
+    let attached_client_id = 1;
+    let cli_client_id = 2;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(attached_client_id));
+    let _ = plugin_thread_sender.send(cli_pipe_to("input_pipe_id", "no-such-alias", cli_client_id));
+    let released = pipes_released(&received_server_instruction, &["input_pipe_id"]);
+    let pane_client =
+        client_of_pane_opened_for_alias(&received_screen_instructions, "no-such-alias");
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to an unknown alias stays blocked"
+    );
+    let errors_to_the_cli: Vec<Vec<String>> = received_server_instruction
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|instruction| match instruction {
+            ServerInstruction::LogError(lines, client_id, _) if *client_id == cli_client_id => {
+                Some(lines.clone())
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        errors_to_the_cli,
+        vec![vec![
+            "Failed to resolve plugin alias \"no-such-alias\"".to_owned()
+        ]]
+    );
+    assert_eq!(
+        pane_client,
+        Some(Some(attached_client_id)),
+        "a pane saying why opens for the attached client"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_keybind_message_to_an_unknown_alias_opens_a_pane_saying_why() {
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let (plugin_thread_sender, server_receiver, screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let _screen_thread = log_actions_in_thread!(
+        received_screen_instructions,
+        ScreenInstruction::AddPlugin,
+        screen_receiver,
+        1
+    );
+    let pressing_client_id = 1;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(pressing_client_id));
+    let _ = plugin_thread_sender.send(keybind_pipe_to("no-such-alias", pressing_client_id));
+    let pane_client =
+        client_of_pane_opened_for_alias(&received_screen_instructions, "no-such-alias");
+    teardown();
+    assert_eq!(
+        pane_client,
+        Some(Some(pressing_client_id)),
+        "a pane saying why opens for the client that pressed the key"
+    );
+    let errors_shown: Vec<String> = received_screen_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|instruction| match instruction {
+            ScreenInstruction::UpdatePluginLoadingStage(_, loading_indication)
+                if loading_indication.is_error() =>
+            {
+                Some(loading_indication.to_string())
+            },
+            _ => None,
+        })
+        .collect();
+    assert!(
+        errors_shown
+            .iter()
+            .any(|shown| shown.contains("Failed to resolve plugin alias \"no-such-alias\"")),
+        "the pane names the alias: {errors_shown:?}"
+    );
+    let errors: Vec<ServerInstruction> = server_receiver
+        .try_iter()
+        .map(|(instruction, _)| instruction)
+        .filter(|instruction| matches!(instruction, ServerInstruction::LogError(..)))
+        .collect();
+    assert!(errors.is_empty(), "the pane says it: {errors:?}");
+}
+
+#[test]
+#[ignore]
+pub fn a_pipe_to_an_unknown_alias_lands_in_its_error_log() {
+    use zellij_utils::diagnostics::PluginErrorKind;
+    let temp_folder = tempdir().unwrap(); // placed explicitly in the test scope because its
+                                          // destructor removes the directory
+    let report = failure_report_after(
+        temp_folder.path(),
+        keybind_pipe_to("no-such-alias", 1),
+        None,
+    );
+    let log = report
+        .plugin_errors
+        .first()
+        .unwrap_or_else(|| panic!("no error log: {:?}", report.plugin_errors));
+    assert_eq!(log.location, "no-such-alias", "{log:?}");
+    assert_eq!(log.records[0].kind, PluginErrorKind::LoadFailed, "{log:?}");
+    assert_eq!(
+        log.records[0].message, "Failed to resolve plugin alias \"no-such-alias\"",
+        "{log:?}"
+    );
+}
+
 /// Loads a plugin from `location`, which fails, and returns the error log
 /// a report shows for it.
 fn load_failure_log(
@@ -11038,29 +11233,43 @@ fn load_failure_report_of(
     run_plugin: RunPluginOrAlias,
     error_records_per_plugin: Option<u32>,
 ) -> zellij_utils::diagnostics::DiagnosticsReport {
+    let client_id = 1;
+    failure_report_after(
+        folder,
+        PluginInstruction::Load(
+            Some(false),
+            false,
+            false, // close_replaced_pane
+            Some("missing".to_owned()),
+            run_plugin,
+            Some(1),
+            None,
+            client_id,
+            Size { cols: 80, rows: 20 },
+            None,
+            None,
+            false,
+            None,
+            None,
+            None,
+        ),
+        error_records_per_plugin,
+    )
+}
+
+/// Sends `instruction`, whose load fails, for client 1, and returns a report of the error logs
+/// once its failure is in, with at most `error_records_per_plugin` rows of each.
+fn failure_report_after(
+    folder: &std::path::Path,
+    instruction: PluginInstruction,
+    error_records_per_plugin: Option<u32>,
+) -> zellij_utils::diagnostics::DiagnosticsReport {
     use crate::diagnostics::DiagnosticsReplyTo;
     use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsSection};
     let (plugin_thread_sender, _screen_receiver, teardown) =
         create_plugin_thread(Some(PathBuf::from(folder)), None);
-    let client_id = 1;
-    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
-    let _ = plugin_thread_sender.send(PluginInstruction::Load(
-        Some(false),
-        false,
-        false, // close_replaced_pane
-        Some("missing".to_owned()),
-        run_plugin,
-        Some(1),
-        None,
-        client_id,
-        Size { cols: 80, rows: 20 },
-        None,
-        None,
-        false,
-        None,
-        None,
-        None,
-    ));
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    let _ = plugin_thread_sender.send(instruction);
     // The failure comes from a loading task: ask until it's in.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     let report = loop {

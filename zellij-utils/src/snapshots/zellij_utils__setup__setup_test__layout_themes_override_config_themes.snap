@@ -7192,6 +7192,7 @@ Config {
         support_kitty_keyboard_protocol: None,
         support_kitty_graphics_protocol: None,
         grapheme_clusters: None,
+        nested_session_host_check: None,
         mirror_resizes_source_pane: None,
         live_view_release_key: None,
         web_server: None,

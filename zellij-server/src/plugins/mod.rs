@@ -494,22 +494,17 @@ pub(crate) fn plugin_thread_main(
                         None
                     }
                 });
-                let run_plugin = run_plugin_or_alias.get_run_plugin();
                 let start_suppressed = false;
-                match wasm_bridge.load_plugin(
-                    &run_plugin,
+                match wasm_bridge.load_plugin_or_alias(
+                    &run_plugin_or_alias,
                     tab_index,
                     size,
                     cwd.clone(),
                     skip_cache,
                     Some(client_id),
+                    false,
                 ) {
                     Ok((plugin_id, client_id)) => {
-                        wasm_bridge.remember_unresolved_alias(
-                            plugin_id,
-                            &run_plugin,
-                            &run_plugin_or_alias,
-                        );
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPlugin(
                             should_float,
                             should_be_open_in_place,
@@ -822,25 +817,20 @@ pub(crate) fn plugin_thread_main(
 
                 for run_instruction in all_run_instructions {
                     if let Some(Run::Plugin(run_plugin_or_alias)) = run_instruction {
-                        let run_plugin = run_plugin_or_alias.get_run_plugin();
                         let cwd = run_plugin_or_alias
                             .get_initial_cwd()
                             .or_else(|| cwd.clone());
                         let skip_cache = false;
-                        match wasm_bridge.load_plugin(
-                            &run_plugin,
+                        match wasm_bridge.load_plugin_or_alias(
+                            &run_plugin_or_alias,
                             Some(tab_id),
                             size,
                             cwd,
                             skip_cache,
                             Some(client_id),
+                            false,
                         ) {
                             Ok((plugin_id, _client_id)) => {
-                                wasm_bridge.remember_unresolved_alias(
-                                    plugin_id,
-                                    &run_plugin,
-                                    &run_plugin_or_alias,
-                                );
                                 plugin_ids
                                     .entry(run_plugin_or_alias.clone())
                                     .or_default()
@@ -920,24 +910,19 @@ pub(crate) fn plugin_thread_main(
 
                     for run_instruction in all_run_instructions {
                         if let Some(Run::Plugin(run_plugin_or_alias)) = run_instruction {
-                            let run_plugin = run_plugin_or_alias.get_run_plugin();
                             let cwd = run_plugin_or_alias.get_initial_cwd();
                             let skip_cache = false;
 
-                            match wasm_bridge.load_plugin(
-                                &run_plugin,
+                            match wasm_bridge.load_plugin_or_alias(
+                                &run_plugin_or_alias,
                                 Some(tab_layout_info.tab_index),
                                 size,
                                 cwd,
                                 skip_cache,
                                 Some(client_id),
+                                false,
                             ) {
                                 Ok((plugin_id, _client_id)) => {
-                                    wasm_bridge.remember_unresolved_alias(
-                                        plugin_id,
-                                        &run_plugin,
-                                        &run_plugin_or_alias,
-                                    );
                                     plugin_ids
                                         .entry(run_plugin_or_alias.clone())
                                         .or_default()
@@ -1962,12 +1947,11 @@ fn load_background_plugin(
 ) {
     run_plugin_or_alias.populate_run_plugin_if_needed(&plugin_aliases);
     let cwd = run_plugin_or_alias.get_initial_cwd();
-    let run_plugin = run_plugin_or_alias.get_run_plugin();
     let size = Size::default();
     let skip_cache = false;
     let is_background = true;
-    match wasm_bridge.load_plugin_with_kind(
-        &run_plugin,
+    match wasm_bridge.load_plugin_or_alias(
+        &run_plugin_or_alias,
         None,
         size,
         cwd.clone(),
@@ -1976,7 +1960,6 @@ fn load_background_plugin(
         is_background,
     ) {
         Ok((plugin_id, client_id)) => {
-            wasm_bridge.remember_unresolved_alias(plugin_id, &run_plugin, &run_plugin_or_alias);
             let should_float = None;
             let should_be_open_in_place = false;
             let pane_title = None;
