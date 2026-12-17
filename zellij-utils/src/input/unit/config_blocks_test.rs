@@ -2,7 +2,8 @@ use super::super::config::Config;
 use super::super::config_blocks::*;
 use super::super::config_file_edit::{apply_list_edits, list_edits, ListEdit};
 use crate::data::{
-    InputMode, KeyWithModifier, KeybindingSource, PaletteColor, ThemeSource, DEFAULT_STYLES,
+    InputMode, KeyWithModifier, KeybindingSource, PaletteColor, StyleDeclaration, ThemeSource,
+    DEFAULT_STYLES,
 };
 use std::str::FromStr;
 
@@ -205,6 +206,37 @@ fn styling_survives_the_colour_list() {
     assert_eq!(
         styling_from_colours(&styling_colours(&without_frame)),
         without_frame
+    );
+}
+
+#[test]
+fn a_new_frame_unselected_starts_from_the_themes_own_frame_selected() {
+    let mut styling = DEFAULT_STYLES;
+    styling.frame_unselected = None;
+    styling.frame_selected = StyleDeclaration {
+        base: PaletteColor::Rgb((10, 20, 30)),
+        background: PaletteColor::Rgb((11, 21, 31)),
+        emphasis_0: PaletteColor::Rgb((12, 22, 32)),
+        emphasis_1: PaletteColor::Rgb((13, 23, 33)),
+        emphasis_2: PaletteColor::Rgb((14, 24, 34)),
+        emphasis_3: PaletteColor::Rgb((15, 25, 35)),
+    };
+    let mut colours = styling_colours(&styling);
+    let slot = |component| {
+        theme_slots()
+            .iter()
+            .position(|slot| *slot == ("frame_unselected", component))
+            .unwrap()
+    };
+    colours[slot("base")] = "#2a2a2a".to_owned();
+    colours[slot("emphasis_1")] = "41".to_owned();
+    assert_eq!(
+        styling_from_colours(&colours).frame_unselected,
+        Some(StyleDeclaration {
+            base: PaletteColor::Rgb((42, 42, 42)),
+            emphasis_1: PaletteColor::EightBit(41),
+            ..styling.frame_selected
+        })
     );
 }
 
