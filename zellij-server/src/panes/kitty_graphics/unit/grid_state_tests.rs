@@ -382,3 +382,92 @@ fn a_scaled_placement_emits_from_the_origin_of_its_cropped_variant() {
     assert_eq!(placement.source_rect.x, 8);
     assert_eq!(placement.source_rect.y, 10);
 }
+
+fn grid_with_quota(quota_bytes: usize) -> KittyGrid {
+    KittyGrid::new(
+        Rc::new(RefCell::new(Some(SizeInPixels {
+            width: 10,
+            height: 20,
+        }))),
+        Rc::new(RefCell::new(KittyImageStore::with_quota(quota_bytes))),
+    )
+}
+
+fn transmit_and_place(
+    grid: &mut KittyGrid,
+    image_id: Option<u32>,
+    cursor_px: (usize, usize),
+) -> super::super::store::InternalImageId {
+    let command = KittyCommand {
+        image_id,
+        pixel_width: Some(20),
+        pixel_height: Some(40),
+        columns: 2,
+        rows: 2,
+        ..Default::default()
+    };
+    let image = DecodedImage {
+        bytes: vec![0u8; 20 * 40 * 4],
+        width: 20,
+        height: 40,
+        format: KittyFormat::Rgba32,
+    };
+    let pane_image_id = grid.transmit(&command, image).expect("a transmission");
+    let internal = grid.pane_image_id_map()[&pane_image_id];
+    grid.place(
+        pane_image_id,
+        internal,
+        &command,
+        cursor_px,
+        SizeInPixels {
+            width: 10,
+            height: 20,
+        },
+        KittyVerticalAnchor {
+            canonical_line: 0,
+            offset_px_from_line_start: 0,
+        },
+    )
+    .expect("a placement");
+    internal
+}
+
+#[test]
+fn an_anonymous_image_covered_by_a_newer_placement_is_released() {
+    let mut grid = test_grid();
+    let old = transmit_and_place(&mut grid, None, (0, 0));
+    let new = transmit_and_place(&mut grid, None, (0, 0));
+    assert_eq!(grid.placements().len(), 1);
+    assert_eq!(grid.placements()[0].internal_id, new);
+    assert!(grid.kitty_image_store.borrow().get(old).is_none());
+}
+
+#[test]
+fn an_anonymous_image_only_partly_covered_is_kept() {
+    let mut grid = test_grid();
+    let old = transmit_and_place(&mut grid, None, (0, 0));
+    transmit_and_place(&mut grid, None, (10, 0));
+    assert_eq!(grid.placements().len(), 2);
+    assert!(grid.kitty_image_store.borrow().get(old).is_some());
+}
+
+#[test]
+fn an_image_with_an_id_is_kept_when_covered() {
+    let mut grid = test_grid();
+    let old = transmit_and_place(&mut grid, Some(7), (0, 0));
+    transmit_and_place(&mut grid, None, (0, 0));
+    assert_eq!(grid.placements().len(), 2);
+    assert!(grid.kitty_image_store.borrow().get(old).is_some());
+}
+
+#[test]
+fn streaming_anonymous_frames_never_fill_the_store() {
+    // Each frame stores 3200 bytes of source and 3200 bytes of scaled variant;
+    // the quota holds only a few frames.
+    let mut grid = grid_with_quota(20_000);
+    for _ in 0..50 {
+        transmit_and_place(&mut grid, None, (0, 0));
+    }
+    assert_eq!(grid.placements().len(), 1);
+    assert!(grid.kitty_image_store.borrow().total_bytes() <= 20_000);
+}
