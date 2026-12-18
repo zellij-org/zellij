@@ -272,7 +272,7 @@ pub enum Action {
     /// Toggle between fullscreen focus pane and normal layout.
     ToggleFocusFullscreen,
     ToggleFocusNoUiFullscreen,
-    /// Toggle frames around panes in the UI
+    /// Switch every tab to the next pane frame style: full, then titles, then none
     TogglePaneFrames,
     /// Switch the focused stack between showing its titles in a column (vertical) and in a row
     /// (horizontal)
