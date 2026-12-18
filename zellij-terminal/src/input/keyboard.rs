@@ -387,13 +387,23 @@ pub fn typed(press: &Press) -> Option<Typed> {
             None if !text.is_empty() => Some(Typed::Text(text.to_string())),
             None => None,
         },
-        Key::Named(NamedKey::Space) => {
-            Some(Typed::Key(with_modifiers(BareKey::Char(' '), modifiers)))
-        },
+        Key::Named(NamedKey::Space) => Some(Typed::Key(space(modifiers))),
         Key::Named(named) => {
             named_key(*named).map(|bare| Typed::Key(with_modifiers(bare, modifiers)))
         },
         Key::Dead(_) | Key::Unidentified(_) => None,
+    }
+}
+
+// Shift leaves no mark on a space, the way it capitalises a letter, so in a chord it is kept:
+// Ctrl+Shift+Space is not Ctrl+Space. Shift alone on a space is typing, and types a space.
+fn space(modifiers: ModifiersState) -> KeyWithModifier {
+    let key = with_modifiers(BareKey::Char(' '), modifiers);
+    let chording = ModifiersState::CONTROL | ModifiersState::ALT | ModifiersState::SUPER;
+    if modifiers.shift_key() && modifiers.intersects(chording) {
+        key.with_shift_modifier()
+    } else {
+        key
     }
 }
 
@@ -527,6 +537,7 @@ pub(crate) mod test_helpers;
 mod tests {
     use super::test_helpers::*;
     use super::*;
+    use std::str::FromStr;
     use winit::keyboard::{NativeKey, SmolStr};
 
     use crate::platform::Platform;
@@ -937,6 +948,60 @@ mod tests {
             bytes(&Key::Named(NamedKey::Tab), ModifiersState::SHIFT),
             b"\x1b[9;2u"
         );
+    }
+
+    fn binding(text: &str) -> KeyWithModifier {
+        KeyWithModifier::from_str(text).expect("a valid binding")
+    }
+
+    #[test]
+    fn shift_is_kept_on_a_space_chord() {
+        let space = Key::Named(NamedKey::Space);
+        let shift = ModifiersState::SHIFT;
+        for (held, with_shift, without_shift) in [
+            (ModifiersState::CONTROL, "Ctrl Shift Space", "Ctrl Space"),
+            (ModifiersState::ALT, "Alt Shift Space", "Alt Space"),
+            (ModifiersState::SUPER, "Super Shift Space", "Super Space"),
+        ] {
+            let key = translated(&space, held | shift);
+            assert_eq!(key, binding(with_shift), "{}", with_shift);
+            assert_ne!(key, binding(without_shift), "{}", with_shift);
+            assert_eq!(
+                translated(&space, held),
+                binding(without_shift),
+                "{}",
+                without_shift
+            );
+        }
+    }
+
+    #[test]
+    fn a_space_chord_with_shift_reaches_panes_as_its_own_key() {
+        let space = Key::Named(NamedKey::Space);
+        let ctrl_shift = ModifiersState::CONTROL | ModifiersState::SHIFT;
+        assert_eq!(bytes(&space, ctrl_shift), b"\x1b[32;6u");
+        assert_eq!(bytes(&space, ModifiersState::CONTROL), b"\x1b[32;5u");
+        assert_eq!(
+            translated(&space, ctrl_shift)
+                .serialize_non_kitty()
+                .as_deref(),
+            Some("\0"),
+            "a pane without the kitty protocol gets NUL, as for Ctrl+Space"
+        );
+        assert_eq!(
+            bytes(&space, ModifiersState::ALT | ModifiersState::SHIFT),
+            b"\x1b[32;4u"
+        );
+    }
+
+    #[test]
+    fn shift_alone_on_a_space_types_a_space() {
+        let space = Key::Named(NamedKey::Space);
+        assert_eq!(
+            translated(&space, ModifiersState::SHIFT),
+            KeyWithModifier::new(BareKey::Char(' '))
+        );
+        assert_eq!(bytes(&space, ModifiersState::SHIFT), b" ");
     }
 
     #[test]
