@@ -1335,6 +1335,8 @@ tail -f /tmp/my-live-logfile | zellij pipe --name logs --plugin https://example.
 pub enum CliAction {
     /// Write bytes to the terminal.
     Write {
+        /// Bytes to write, as decimal numbers from 0 to 255, eg. 97 98 99 for "abc", or 3 for
+        /// Ctrl c
         bytes: Vec<u8>,
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
@@ -1355,8 +1357,15 @@ pub enum CliAction {
         pane_id: Option<String>,
     },
     /// Send one or more keys to the terminal (e.g., "Ctrl a", "F1", "Alt Shift b")
+    ///
+    /// Each key is one argument: optional modifiers (Ctrl, Alt, Shift, Super), then a character
+    /// or a key name, eg. send-keys "Ctrl a" Enter. The key names are Enter, Esc, Tab, Space,
+    /// Backspace, Delete (or Del), Insert, Home, End, PageUp, PageDown, Left, Right, Up, Down, F1
+    /// to F12, CapsLock, ScrollLock, NumLock, PrintScreen, Pause and Menu. Case is ignored. A key
+    /// is a character, not a place on the keyboard: "Shift é" sends É, whatever the keyboard
+    /// layout.
     SendKeys {
-        /// Keys to send as space-separated strings
+        /// Keys to send, one per argument, each with its modifiers (eg. "Ctrl a" Enter)
         #[clap(value_parser, required = true)]
         keys: Vec<String>,
 
@@ -1384,14 +1393,10 @@ pub enum CliAction {
     /// Change focus to the last focused frame
     FocusLastPane,
     /// Move the focused pane in the specified direction. [right|left|up|down]
-    MoveFocus {
-        direction: Direction,
-    },
+    MoveFocus { direction: Direction },
     /// Move focus to the pane or tab (if on screen edge) in the specified direction
     /// [right|left|up|down]
-    MoveFocusOrTab {
-        direction: Direction,
-    },
+    MoveFocusOrTab { direction: Direction },
     /// Change the location of the focused pane in the specified direction or rotate forwrads
     /// [right|left|up|down]
     MovePane {
@@ -1434,7 +1439,8 @@ pub enum CliAction {
     DumpLayout,
     /// Save the current session state to disk immediately
     SaveSession,
-    /// Open the pane scrollback in your default editor
+    /// Open a copy of the pane scrollback in your default editor (changes don't go back to the
+    /// pane)
     EditScrollback {
         /// Target a specific pane by ID (eg. terminal_1, plugin_2, or 3)
         #[clap(short, long, value_parser)]
@@ -1510,7 +1516,7 @@ pub enum CliAction {
         )]
         pane_id: Option<String>,
     },
-    /// Toggle frames around panes in the UI
+    /// Switch every tab to the next pane frame style: full, then titles, then none
     TogglePaneFrames,
     /// Switch the focused stack between showing its titles in a column (vertical) and in a row
     /// (horizontal)
@@ -1523,6 +1529,8 @@ pub enum CliAction {
         )]
         pane_id: Option<String>,
     },
+    /// Set the pane frame style of every tab: full (a frame around each pane), titles (a title
+    /// above each pane) or none
     SetPaneFrameStyle {
         #[clap(value_enum, value_parser)]
         style: PaneFrameStyle,
@@ -1533,7 +1541,7 @@ pub enum CliAction {
     ToggleBars {
         #[clap(
             value_parser,
-            help = "Bars to hide, eg. tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
+            help = "Bars to hide: tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
         )]
         bars: Vec<String>,
     },
@@ -1541,7 +1549,7 @@ pub enum CliAction {
     HideBars {
         #[clap(
             value_parser,
-            help = "Bars to hide, eg. tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
+            help = "Bars to hide: tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
         )]
         bars: Vec<String>,
     },
@@ -1609,6 +1617,7 @@ pub enum CliAction {
             help = "Watch the pane: notify each time its command finishes or its output goes quiet, until the watch is turned off"
         )]
         notify: bool,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(long, value_parser)]
@@ -1756,10 +1765,10 @@ pub enum CliAction {
         #[clap(long, value_parser)]
         border_style: Option<String>,
     },
-    /// Switch input mode of all connected clients [locked|pane|tab|resize|move|search|session]
-    SwitchMode {
-        input_mode: InputMode,
-    },
+    /// Switch the input mode of one client: the one running the action, or from the CLI the last
+    /// one to press a key [normal, locked, resize, pane, tab, scroll, enter-search, search,
+    /// rename-tab, rename-pane, session, move, prompt, tmux, rename-session]
+    SwitchMode { input_mode: InputMode },
     /// Embed focused pane if floating or float focused pane if embedded
     TogglePaneEmbedOrFloating {
         /// Target a specific pane by ID (eg. terminal_1, plugin_2, or 3)
@@ -1823,10 +1832,8 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         tab_id: Option<usize>,
     },
-    /// Go to tab with index [index]
-    GoToTab {
-        index: u32,
-    },
+    /// Go to the tab at this position, counting from 1
+    GoToTab { index: u32 },
     /// Go to tab with name [name]
     ///
     /// Returns: When --create is used and tab is created, outputs the tab ID as a single number
@@ -1836,7 +1843,7 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         create: bool,
     },
-    /// Renames the focused pane
+    /// Renames the focused tab
     RenameTab {
         name: String,
         /// Target a specific tab by ID
@@ -1850,18 +1857,11 @@ pub enum CliAction {
         tab_id: Option<usize>,
     },
     /// Go to tab with stable ID
-    GoToTabById {
-        id: u64,
-    },
+    GoToTabById { id: u64 },
     /// Close tab with stable ID
-    CloseTabById {
-        id: u64,
-    },
+    CloseTabById { id: u64 },
     /// Rename tab by stable ID
-    RenameTabById {
-        id: u64,
-        name: String,
-    },
+    RenameTabById { id: u64, name: String },
     /// Create a new tab, optionally with a specified tab layout and name
     ///
     /// Returns: The created tab's ID as a single number on stdout
@@ -1942,11 +1942,13 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         tab_id: Option<usize>,
     },
+    /// Switch the tab to its previous swap layout
     PreviousSwapLayout {
         /// Target a specific tab by ID
         #[clap(short, long, value_parser)]
         tab_id: Option<usize>,
     },
+    /// Switch the tab to its next swap layout
     NextSwapLayout {
         /// Target a specific tab by ID
         #[clap(short, long, value_parser)]
@@ -2009,8 +2011,10 @@ pub enum CliAction {
     },
     /// Query all tab names
     QueryTabNames,
+    /// Reload a running plugin from its file, or start it in a new pane if it isn't running
     StartOrReloadPlugin {
         url: String,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
     },
@@ -2026,6 +2030,7 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         move_to_focused_tab: bool,
         url: String,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(short, long, value_parser)]
@@ -2044,6 +2049,7 @@ pub enum CliAction {
         #[clap(long, requires("in_place"))]
         close_replaced_pane: bool,
         url: String,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(short, long, value_parser)]
@@ -2057,9 +2063,8 @@ pub enum CliAction {
         #[clap(long, value_parser, conflicts_with("in_place"))]
         tab_id: Option<usize>,
     },
-    RenameSession {
-        name: String,
-    },
+    /// Rename the current session
+    RenameSession { name: String },
     /// Send data to one or more plugins, launch them if they are not running.
     #[clap(override_usage(
 r#"
@@ -2155,6 +2160,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         )]
         popup_outside_click: Option<crate::data::OutsideClick>,
     },
+    /// List the clients attached to the session, with each one's focused pane and its command
     ListClients,
     /// Report the session's diagnostics: panes and scrollback, memory,
     /// plugins, queues, clients and plugin errors
@@ -2202,11 +2208,12 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(short, long, value_parser)]
         geometry: bool,
 
-        /// Include all available fields
+        /// Include all available fields, and the panes that can't be focused, such as the bars
         #[clap(short, long, value_parser)]
         all: bool,
 
-        /// Output as JSON
+        /// Output as JSON, with every field (--tab, --command, --state and --geometry only pick
+        /// the table's columns)
         #[clap(short, long, value_parser)]
         json: bool,
     },
@@ -2234,7 +2241,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(short, long, value_parser)]
         all: bool,
 
-        /// Output as JSON
+        /// Output as JSON, with every field (--state, --dimensions, --panes and --layout only
+        /// pick the table's columns)
         #[clap(short, long, value_parser)]
         json: bool,
     },
@@ -2246,6 +2254,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(short, long, value_parser)]
         json: bool,
     },
+    /// Pin or unpin a floating pane: a pinned pane stays on top, even while floating panes are
+    /// hidden
     TogglePanePinned {
         /// Target a specific pane by ID (eg. terminal_1, plugin_2, or 3)
         #[clap(short, long, value_parser)]
@@ -2338,6 +2348,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(last(true), required(true))]
         pane_ids: Vec<String>,
     },
+    /// Change the position, size, pinning or border of a floating pane
     ChangeFloatingPaneCoordinates {
         /// The pane_id of the floating pane, eg.  terminal_1, plugin_2 or 3 (equivalent to
         /// terminal_3)
@@ -2366,11 +2377,13 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(long, value_parser)]
         border_style: Option<String>,
     },
+    /// Toggle whether a pane is drawn without a border
     TogglePaneBorderless {
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
         pane_id: String,
     },
+    /// Set whether a pane is drawn without a border
     SetPaneBorderless {
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
@@ -2380,6 +2393,9 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         borderless: bool,
     },
     /// Change the border line style of an existing pane
+    ///
+    /// Without full pane frames (set-pane-frame-style full), panes share the lines between them,
+    /// and a shared line shows a style only when the panes on both sides have it.
     SetPaneBorderStyle {
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
@@ -2404,7 +2420,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     SwitchSession {
         /// Name of the session to switch to
         name: String,
-        /// Optional tab position to focus
+        /// Optional tab position to focus, counting from 1 (list-tabs counts from 0)
         #[clap(long)]
         tab_position: Option<usize>,
         /// Optional pane ID to focus (eg. "terminal_1" for terminal pane with id 1, or "plugin_2" for plugin pane with id 2)
