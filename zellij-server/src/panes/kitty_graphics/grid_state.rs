@@ -393,6 +393,24 @@ impl KittyGrid {
             width: dst_w,
             height: dst_h,
         };
+        // An anonymous image (no id, no number) cannot be addressed again, so once a
+        // newer placement in this pane covers it completely, at the same or a higher
+        // layer, it can never be seen again. Drop it to release its image: otherwise
+        // programs that stream frames as anonymous `a=T` images pin every old frame
+        // in the session-wide store until the quota is full and new frames are refused.
+        {
+            let mut store = self.kitty_image_store.borrow_mut();
+            self.placements.retain(|placement| {
+                let hidden = placement.image_id == 0
+                    && placement.internal_id != internal
+                    && placement.z_index <= command.z_index
+                    && rect_contains(&display_rect, &placement.display_rect);
+                if hidden {
+                    store.free(placement.internal_id);
+                }
+                !hidden
+            });
+        }
         let placement_id = if pane_image_id != 0 {
             command.placement_id.unwrap_or(0)
         } else {
@@ -1113,6 +1131,13 @@ impl KittyGrid {
         }
         changed_kitty_image_chunks
     }
+}
+
+fn rect_contains(outer: &PixelRect, inner: &PixelRect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.width <= outer.x + outer.width
+        && inner.y + inner.height as isize <= outer.y + outer.height as isize
 }
 
 pub fn crop_rgba(
