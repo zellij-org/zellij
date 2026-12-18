@@ -14,6 +14,7 @@ Some(
                         "/path/to/my/file.rs",
                     ),
                     hold_on_close: false,
+                    drop_to_shell_on_exit: false,
                     hold_on_start: false,
                     originating_plugin: None,
                     use_terminal_title: true,
