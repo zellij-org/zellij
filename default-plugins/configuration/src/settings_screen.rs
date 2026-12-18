@@ -18,7 +18,9 @@ use crate::settings::{
 };
 use crate::theme_preview::{PreviewAction, ThemePreview, PREVIEWED_THEME_SETTINGS};
 use crate::themes_screen::ThemesScreen;
-use crate::ui_components::{print_link, take_close_request};
+use crate::ui_components::{
+    print_link, secondary_shortcut_hint, secondary_shortcut_label, take_close_request,
+};
 
 pub const MIN_COLS: usize = 50;
 pub const MIN_ROWS: usize = 12;
@@ -249,10 +251,6 @@ fn run_preview_action(action: PreviewAction) {
 
 fn is_plain_key(key: &KeyWithModifier, bare_key: BareKey) -> bool {
     key.bare_key == bare_key && key.has_no_modifiers()
-}
-
-fn is_ctrl_key(key: &KeyWithModifier, character: char) -> bool {
-    key.is_key_with_ctrl_modifier(BareKey::Char(character))
 }
 
 /// Whether picking `label` for `key` clears the setting rather than saving it.
@@ -1258,10 +1256,12 @@ impl SettingsScreen {
         if unsaved == 0 {
             close_self();
         } else {
+            let save_key = secondary_shortcut_label(&self.snapshot.keybinds, 'a');
             self.notice = Some(format!(
-                "{} unsaved change{} stay applied to this session. Ctrl+a in settings saves them.",
+                "{} unsaved change{} stay applied to this session. {} in settings saves them.",
                 unsaved,
-                if unsaved == 1 { "" } else { "s" }
+                if unsaved == 1 { "" } else { "s" },
+                save_key
             ));
             self.closing = true;
             self.clear_all_hover();
@@ -1681,20 +1681,20 @@ impl SettingsScreen {
             || self.page_captures_keys();
         if !keys_capture && self.editing.is_none() {
             self.notice = None;
-            if is_ctrl_key(&key, 'a') {
-                self.restore_theme_preview();
-                self.request_save();
-                return true;
-            }
-            if is_ctrl_key(&key, 'r') {
-                self.restore_theme_preview();
-                self.request_revert_all();
-                return true;
-            }
-            if is_ctrl_key(&key, 'w') {
-                self.restore_theme_preview();
-                self.setup_requested = true;
-                return true;
+            if key.has_secondary_leader(&self.snapshot.keybinds) {
+                if key.bare_key.eq_char_ignore_case('a') {
+                    self.restore_theme_preview();
+                    self.request_save();
+                    return true;
+                } else if key.bare_key.eq_char_ignore_case('r') {
+                    self.restore_theme_preview();
+                    self.request_revert_all();
+                    return true;
+                } else if key.bare_key.eq_char_ignore_case('w') {
+                    self.restore_theme_preview();
+                    self.setup_requested = true;
+                    return true;
+                }
             }
         }
         if self.showing_keys_screen()
@@ -2703,11 +2703,14 @@ impl SettingsScreen {
         } else {
             None
         };
+        let save_hint = secondary_shortcut_hint(&self.snapshot.keybinds, 'a');
+        let revert_hint = secondary_shortcut_hint(&self.snapshot.keybinds, 'r');
+        let wizard_hint = secondary_shortcut_hint(&self.snapshot.keybinds, 'w');
         let hints = page_hints.unwrap_or_else(|| {
             vec![
-                ("<Ctrl a>", "save"),
-                ("<Ctrl r>", "revert all"),
-                ("<Ctrl w>", "setup wizard"),
+                (save_hint.as_str(), "save"),
+                (revert_hint.as_str(), "revert all"),
+                (wizard_hint.as_str(), "setup wizard"),
             ]
         });
         let mut header = key_hints(&format!("{} · ", count), &hints, cols);
