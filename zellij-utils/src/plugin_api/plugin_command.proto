@@ -276,6 +276,8 @@ enum CommandName {
   UnregisterSettingsEntry = 285;
   RemoteConnections = 286;
   RequestDiagnostics = 287;
+  Paste = 288;
+  PasteToPaneId = 289;
 }
 
 message PluginCommand {
@@ -489,6 +491,8 @@ message PluginCommand {
     string register_settings_entry_payload = 226;
     string remote_connections_payload = 227;
     api.diagnostics.DiagnosticsRequest request_diagnostics_payload = 228;
+    string paste_payload = 229;
+    PasteToPaneIdPayload paste_to_pane_id_payload = 230;
   }
 }
 
@@ -1047,6 +1051,11 @@ message CloseTabWithIndexPayload {
 
 message WriteCharsToPaneIdPayload {
   string chars_to_write = 1;
+  PaneId pane_id = 2;
+}
+
+message PasteToPaneIdPayload {
+  string chars_to_paste = 1;
   PaneId pane_id = 2;
 }
 
