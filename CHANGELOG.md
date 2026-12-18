@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(plugins): a message to an unknown plugin alias shows an error naming it (https://github.com/zellij-org/zellij/pull/6175)
 * fix: fall back to modification time when listing sessions on systems where creation time is not available (https://github.com/zellij-org/zellij/pull/6177)
 * fix(windows): sessions and web servers started over SSH outlive the connection (https://github.com/zellij-org/zellij/pull/6176)
+* fix: keep earlier plugin permission grants + write the lpugin permissionc ache atomically (https://github.com/zellij-org/zellij/pull/5843)
 * fix(actions): `send-keys` and `--layout` work from a plugin, `launch-plugin` takes an alias or a file path (https://github.com/zellij-org/zellij/pull/6178)
 * fix(themes): a new `frame_unselected` takes the theme's own colours instead of the default theme's (https://github.com/zellij-org/zellij/pull/6179)
 
