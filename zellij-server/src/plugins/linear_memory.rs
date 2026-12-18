@@ -273,18 +273,26 @@ mod tests {
         let before = (128 * PAGE as u64, 64 * PAGE as u64);
         let after = (256 * PAGE as u64, 192 * PAGE as u64);
         let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let reading = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let reader = std::thread::spawn({
             let done = done.clone();
+            let reading = reading.clone();
             move || {
                 let mut readings = 0u64;
                 while !done.load(Ordering::Relaxed) {
                     let sample = gauge.sample().unwrap();
                     assert!(sample == before || sample == after, "{sample:?}");
                     readings += 1;
+                    reading.store(true, Ordering::Relaxed);
                 }
                 readings
             }
         });
+        // Don't start growing until the reader is reading, or a busy
+        // machine can run the whole loop before the reader is scheduled.
+        while !reading.load(Ordering::Relaxed) {
+            std::thread::yield_now();
+        }
         for _ in 0..200_000 {
             assert!(limits.memory_growing(64 * PAGE, 192 * PAGE, None).unwrap());
             limits.memory_grow_failed(&LimiterError::OutOfSystemMemory);
