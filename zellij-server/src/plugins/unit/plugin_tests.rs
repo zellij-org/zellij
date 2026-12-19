@@ -11030,6 +11030,7 @@ fn keybind_pipe_to(
         cli_client_id: pressing_client_id,
         plugin_and_client_id: None,
         notification_end: None,
+        client_local: false,
     }
 }
 
