@@ -85,6 +85,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: get the desktop copy key to also work for server text selection (https://github.com/zellij-org/zellij/pull/5975)
 * fix(terminal): Alt dropped from Alt+AltGr chords on Linux (Alt+] on German Dvorak) and from Alt+Shift on symbol keys (Alt++) (https://github.com/zellij-org/zellij/pull/5972)
 * feat: New Window in the Dock menu of the desktop app on macOS (https://github.com/zellij-org/zellij/pull/5982)
+* feat: kitty graphics Unicode-placeholder (U=1) image placements (https://github.com/zellij-org/zellij/pull/5878)
 
 ## [0.46.0] - 2026-11-11
 * (BREAKING CHANGE zellij-tile) `NestedListItem::new` now require a `Text` instead of a `&str` (https://github.com/zellij-org/zellij/pull/5611)
