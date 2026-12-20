@@ -689,9 +689,8 @@ impl SessionIndex {
         let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let mut deleted = 0;
         {
-            let mut statement = transaction.prepare_cached(
-                "DELETE FROM sessions WHERE id = ?1 OR (id IS NULL AND name = ?1)",
-            )?;
+            let mut statement = transaction
+                .prepare("DELETE FROM sessions WHERE id = ?1 OR (id IS NULL AND name = ?1)")?;
             for id in ids {
                 deleted += statement.execute(params![id])?;
             }
@@ -729,7 +728,7 @@ impl SessionIndex {
     }
 
     fn query_rows(&self, sql: &str, params: &[&dyn rusqlite::ToSql]) -> Result<Vec<SessionRow>> {
-        let mut statement = self.conn.prepare_cached(sql)?;
+        let mut statement = self.conn.prepare(sql)?;
         let rows = statement
             .query_map(params, Self::row_from_sql)?
             .filter_map(|r| r.ok())
@@ -1006,7 +1005,7 @@ fn add_id_column(conn: &Connection) -> Result<()> {
 // was renamed keeps its old name as its id.
 fn id_taken_by_another(conn: &Connection, name: &str) -> Result<bool> {
     Ok(conn
-        .prepare_cached("SELECT 1 FROM sessions WHERE id = ?1 AND name <> ?1")?
+        .prepare("SELECT 1 FROM sessions WHERE id = ?1 AND name <> ?1")?
         .exists(params![name])?)
 }
 
@@ -1031,7 +1030,7 @@ fn query_session_name(conn: &Connection, id: &str) -> Result<Option<String>> {
 }
 
 fn query_names_by_id(conn: &Connection) -> Result<HashMap<String, String>> {
-    let mut statement = conn.prepare_cached("SELECT COALESCE(id, name), name FROM sessions")?;
+    let mut statement = conn.prepare("SELECT COALESCE(id, name), name FROM sessions")?;
     let names = statement
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .filter_map(|r| r.ok())

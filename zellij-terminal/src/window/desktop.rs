@@ -4,12 +4,12 @@ use std::time::Instant;
 
 use anyhow::Result;
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
-use zellij_utils::app_control::OpenWindowRequest;
+use zellij_utils::app_control::{AppRequest, OpenWindowRequest};
 use zellij_utils::input::actions::Action;
 
 use super::conductor::{Conductor, Effect, Facts, Input};
 use super::{App, Session, TerminalWindow, Wake};
-use crate::app::desktop::tray::Anchor;
+use crate::app::desktop::tray::{Anchor, MenuAction, TrayEvent};
 use crate::app::{AppEvent, Background, Intent};
 use crate::config::options::Options;
 use crate::config::window_state::Startup;
@@ -40,12 +40,15 @@ pub(crate) type Connector =
 pub(crate) type PanelConnector =
     Arc<dyn Fn(Geometry, &'static str) -> Result<Connection> + Send + Sync>;
 
+pub(crate) type PlainRequest = Arc<dyn Fn() -> OpenWindowRequest + Send + Sync>;
+
 pub(crate) trait WindowMaker {
     fn prepare(&self, request: &OpenWindowRequest) -> Result<PreparedWindow>;
     fn connector(&self) -> Connector;
     fn make(&self, connection: Connection, prepared: PreparedWindow) -> TerminalWindow;
     fn panel(&self, area: (f64, f64)) -> Result<PreparedWindow>;
     fn panel_connector(&self) -> PanelConnector;
+    fn plain_request(&self) -> PlainRequest;
 }
 
 pub(crate) struct Hosting {
@@ -335,6 +338,12 @@ impl Desktop {
                 self.discard(ticket);
                 return;
             },
+            AppEvent::Tray(TrayEvent::Menu(MenuAction::Reopen)) => {
+                if self.reopen() {
+                    return;
+                }
+                AppEvent::Tray(TrayEvent::Menu(MenuAction::Reopen))
+            },
             other => other,
         };
         let Some(hosting) = self.hosting() else {
@@ -359,6 +368,21 @@ impl Desktop {
         if !intents.is_empty() {
             self.run(event_loop, Input::Intents(intents));
         }
+    }
+
+    fn reopen(&mut self) -> bool {
+        let proxy = self.proxy.clone();
+        let Some(hosting) = self.hosting() else {
+            return false;
+        };
+        let plain_request = hosting.maker.plain_request();
+        std::thread::Builder::new()
+            .name("app_reopen".to_owned())
+            .spawn(move || {
+                let request = AppRequest::OpenWindow(plain_request());
+                let _ = proxy.send_event(Wake::App(AppEvent::Request(request)));
+            })
+            .is_ok()
     }
 
     fn describe(&self) -> zellij_utils::app_control::AppState {

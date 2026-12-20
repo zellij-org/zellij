@@ -25,6 +25,12 @@ impl FontStack {
         Self::assemble_with_emoji(options, discovery, None)
     }
 
+    #[cfg(feature = "system_fonts")]
+    pub fn from_system_fonts(options: &FontOptions, discovery: Discovery) -> Result<Self> {
+        let base = system_base_faces(options, Some(&discovery))?;
+        Self::assemble_from(options, Some(discovery), base)
+    }
+
     pub fn fallback_faces(&self) -> &[FontId] {
         &self.fallbacks
     }

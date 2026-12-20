@@ -4,12 +4,18 @@ mod double_click;
 mod keybinds;
 mod link;
 mod mode_hints;
+mod output;
+mod painting;
 mod session_indicator;
 mod status_bar;
 mod tab_bar;
 mod tab_drag;
 mod tab_marker;
+mod tab_ribbon;
 mod timers;
+
+#[cfg(test)]
+mod render_tests;
 
 use std::collections::BTreeMap;
 use zellij_tile::prelude::*;

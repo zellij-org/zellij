@@ -58,6 +58,7 @@ message AppOpenWindowRequest {
   optional string ca_cert = 17;
   bool insecure = 18;
   map<string, string> env = 19;
+  optional bool configured_attach = 20;
 }
 
 message AppToggleTrayIconRequest {}

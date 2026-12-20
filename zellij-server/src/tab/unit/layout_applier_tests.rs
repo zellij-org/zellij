@@ -7624,6 +7624,86 @@ fn test_borderless_plugins_filling_the_screen_leave_a_non_empty_viewport() {
 }
 
 #[test]
+fn test_stacked_borderless_plugins_at_bottom_are_offset_out_of_viewport() {
+    // the inner bottom bar has a lower id than the outer one, so it is looked at before
+    // the outer bar has been stripped and it is not yet on the edge of the viewport
+    let kdl_layout = r#"
+        layout {
+            pane size=1 borderless=true {
+                plugin location="zellij:status-bar"
+            }
+            pane split_direction="vertical" {
+                pane
+                pane
+            }
+            pane size=1 borderless=true {
+                plugin location="zellij:compact-bar"
+            }
+            pane size=1 borderless=true {
+                plugin location="zellij:tab-bar"
+            }
+        }
+    "#;
+    let size = Size {
+        cols: 100,
+        rows: 30,
+    };
+    let viewport = viewport_after_applying_layout_with_plugins(
+        kdl_layout,
+        vec![(1, None), (2, None)],
+        vec![
+            ("zellij:status-bar", 100),
+            ("zellij:compact-bar", 101),
+            ("zellij:tab-bar", 102),
+        ],
+        size,
+    );
+    assert_eq!(
+        viewport,
+        Viewport {
+            x: 0,
+            y: 1,
+            rows: 27,
+            cols: 100,
+        }
+    );
+}
+
+#[test]
+fn test_stacked_borderless_plugins_at_top_are_offset_out_of_viewport_in_any_order() {
+    let kdl_layout = r#"
+        layout {
+            pane size=1 borderless=true {
+                plugin location="zellij:tab-bar"
+            }
+            pane size=1 borderless=true {
+                plugin location="zellij:status-bar"
+            }
+            pane
+        }
+    "#;
+    let size = Size {
+        cols: 100,
+        rows: 30,
+    };
+    let viewport = viewport_after_applying_layout_with_plugins(
+        kdl_layout,
+        vec![(1, None)],
+        vec![("zellij:status-bar", 100), ("zellij:tab-bar", 101)],
+        size,
+    );
+    assert_eq!(
+        viewport,
+        Viewport {
+            x: 0,
+            y: 2,
+            rows: 28,
+            cols: 100,
+        }
+    );
+}
+
+#[test]
 fn test_override_tiled_retained_pane_without_room_is_floated() {
     let initial_kdl = r#"
         layout {

@@ -74,6 +74,7 @@ pub enum BackgroundJob {
     HighlightPanesWithMessage(Vec<PaneId>, String),
     RenderToClients,
     RenderToClientsNow,
+    RenderToClientsAt(Instant),
     QueryZellijWebServerStatus,
     ClearHelpText {
         client_id: ClientId,
@@ -105,6 +106,7 @@ pub enum BackgroundJob {
         anchor: Option<zellij_utils::data::PreviewAnchor>,
     },
     PeerAttention(crate::attention::peers::PeerAttentionJob),
+    Remote(crate::remote_service::RemoteJob),
     SavedSessionPreview {
         plugin_id: PluginId,
         client_id: ClientId,
@@ -129,9 +131,9 @@ impl From<&BackgroundJob> for BackgroundJobContext {
             BackgroundJob::RunInBackground { .. } => BackgroundJobContext::RunInBackground,
             BackgroundJob::WebRequest(..) => BackgroundJobContext::WebRequest,
             BackgroundJob::ReportPluginList(..) => BackgroundJobContext::ReportPluginList,
-            BackgroundJob::RenderToClients | BackgroundJob::RenderToClientsNow => {
-                BackgroundJobContext::RenderToClients
-            },
+            BackgroundJob::RenderToClients
+            | BackgroundJob::RenderToClientsNow
+            | BackgroundJob::RenderToClientsAt(_) => BackgroundJobContext::RenderToClients,
             BackgroundJob::HighlightPanesWithMessage(..) => {
                 BackgroundJobContext::HighlightPanesWithMessage
             },
@@ -155,6 +157,7 @@ impl From<&BackgroundJob> for BackgroundJobContext {
             BackgroundJob::SessionPreview { .. } => BackgroundJobContext::SessionPreview,
             BackgroundJob::SavedSessionPreview { .. } => BackgroundJobContext::SavedSessionPreview,
             BackgroundJob::PeerAttention(..) => BackgroundJobContext::PeerAttention,
+            BackgroundJob::Remote(..) => BackgroundJobContext::RemoteServers,
             BackgroundJob::AttentionIdleCheck(..) => BackgroundJobContext::AttentionIdleCheck,
             BackgroundJob::ReportHostProgramStatus(..) => {
                 BackgroundJobContext::ReportHostProgramStatus
@@ -213,6 +216,7 @@ impl PendingRender {
 #[derive(Debug, Default)]
 struct RenderSchedule {
     pending: Option<PendingRender>,
+    deferred_at: Option<Instant>,
     exiting: bool,
 }
 
@@ -250,17 +254,32 @@ impl RenderSchedule {
         }
     }
 
+    fn request_at(&mut self, deadline: Instant) -> bool {
+        if self.deferred_at.is_some_and(|pending| pending <= deadline) {
+            return false;
+        }
+        self.deferred_at = Some(deadline);
+        true
+    }
+
     fn step(&mut self, now: Instant) -> RenderStep {
         if self.exiting {
             return RenderStep::Exit;
         }
-        match self.pending {
+        let normal_due = self.pending.map(|pending| pending.due());
+        let next_due = normal_due.into_iter().chain(self.deferred_at).min();
+        match next_due {
             None => RenderStep::Idle,
-            Some(pending) if now >= pending.due() => {
-                self.pending = None;
+            Some(deadline) if deadline > now => RenderStep::WaitFor(deadline - now),
+            Some(_) => {
+                if normal_due.is_some_and(|due| due <= now) {
+                    self.pending = None;
+                }
+                if self.deferred_at.is_some_and(|due| due <= now) {
+                    self.deferred_at = None;
+                }
                 RenderStep::Render
             },
-            Some(pending) => RenderStep::WaitFor(pending.due() - now),
         }
     }
 }
@@ -366,6 +385,7 @@ pub(crate) fn background_jobs_main(
         live_sessions,
         session_suggestions.clone(),
     );
+    let remote_servers = crate::remote_service::spawn_remote_service(bus.senders.clone());
     let pending_help_text_clear: Arc<Mutex<HashMap<ClientId, Instant>>> =
         Arc::new(Mutex::new(HashMap::new()));
     let pending_command_output_flash_clear: Arc<Mutex<HashMap<PaneId, Instant>>> =
@@ -692,6 +712,12 @@ pub(crate) fn background_jobs_main(
             BackgroundJob::RenderToClients => {
                 let (lock, wake) = &*render_schedule;
                 if lock.lock().unwrap().request(Instant::now()) {
+                    wake.notify_one();
+                }
+            },
+            BackgroundJob::RenderToClientsAt(deadline) => {
+                let (lock, wake) = &*render_schedule;
+                if lock.lock().unwrap().request_at(deadline) {
                     wake.notify_one();
                 }
             },
@@ -1073,6 +1099,9 @@ pub(crate) fn background_jobs_main(
             BackgroundJob::PeerAttention(job) => {
                 let _ = peer_attention.send(job);
             },
+            BackgroundJob::Remote(job) => {
+                let _ = remote_servers.send(job);
+            },
             BackgroundJob::SessionPreview {
                 plugin_id,
                 client_id,
@@ -1133,6 +1162,7 @@ pub(crate) fn background_jobs_main(
                     );
                 }
                 let _ = peer_attention.send(crate::attention::peers::PeerAttentionJob::Exit);
+                let _ = remote_servers.send(crate::remote_service::RemoteJob::Exit);
                 {
                     let (lock, wake) = &*render_schedule;
                     lock.lock().unwrap().exiting = true;
@@ -1241,8 +1271,11 @@ pub fn scan_session_list(
             info.available_layouts = available_layouts.to_vec();
         }
     }
-    let resurrectable_sessions =
-        find_resurrectable_sessions(&session_infos_on_machine, session_info_cache_dir);
+    let resurrectable_sessions = find_resurrectable_sessions(
+        &session_infos_on_machine,
+        session_info_cache_dir,
+        read_file_times,
+    );
     (session_infos_on_machine, resurrectable_sessions)
 }
 
@@ -1260,9 +1293,23 @@ pub fn scan_session_list_default_dirs(
     )
 }
 
+struct FileTimes {
+    created: std::io::Result<std::time::SystemTime>,
+    modified: std::io::Result<std::time::SystemTime>,
+}
+
+fn read_file_times(path: &Path) -> std::io::Result<FileTimes> {
+    let metadata = std::fs::metadata(path)?;
+    Ok(FileTimes {
+        created: metadata.created(),
+        modified: metadata.modified(),
+    })
+}
+
 fn find_resurrectable_sessions(
     session_infos_on_machine: &BTreeMap<String, SessionInfo>,
     session_info_cache_dir: &Path,
+    read_file_times: fn(&Path) -> std::io::Result<FileTimes>,
 ) -> BTreeMap<String, Duration> {
     // Cache folders are keyed by session id; map each to its display name so we
     // can compare against the (name-keyed) live set and report a readable name.
@@ -1284,20 +1331,11 @@ fn find_resurrectable_sessions(
                         return None;
                     }
                     let layout_file_name = folder_name.join("session-layout.kdl");
-                    let ctime = match std::fs::metadata(&layout_file_name)
-                        .and_then(|metadata| metadata.created())
-                    {
-                        Ok(created) => Some(created),
+                    let ctime = match read_file_times(&layout_file_name) {
+                        Ok(file_times) => file_times.created.or(file_times.modified).ok(),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
                         Err(e) => {
-                            if e.kind() == std::io::ErrorKind::NotFound {
-                                return None; // no layout file, cannot resurrect session, let's not
-                                             // list it
-                            } else {
-                                log::error!(
-                                    "Failed to read created stamp of resurrection file: {:?}",
-                                    e
-                                );
-                            }
+                            log::error!("Failed to read resurrection file metadata: {:?}", e);
                             None
                         },
                     };
@@ -1344,7 +1382,7 @@ fn query_webserver_via_ipc(web_server_base_url: &str) -> Result<WebServerStatus>
                     return Ok(WebServerStatus::DifferentVersion(info.version));
                 }
             },
-            Err(_) => continue,
+            Ok(_) | Err(_) => continue,
         }
     }
 
@@ -1373,6 +1411,62 @@ mod tests {
         let folder = info_dir.join(session);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("session-layout.kdl"), "layout { }").unwrap();
+    }
+
+    const TWO_HOURS: Duration = Duration::from_secs(2 * 60 * 60);
+
+    fn without_creation_time(path: &Path) -> std::io::Result<FileTimes> {
+        std::fs::metadata(path)?;
+        Ok(FileTimes {
+            created: Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "creation time is not available on this platform currently",
+            )),
+            modified: Ok(std::time::SystemTime::now() - TWO_HOURS),
+        })
+    }
+
+    fn created_two_hours_ago(path: &Path) -> std::io::Result<FileTimes> {
+        std::fs::metadata(path)?;
+        Ok(FileTimes {
+            created: Ok(std::time::SystemTime::now() - TWO_HOURS),
+            modified: Ok(std::time::SystemTime::now()),
+        })
+    }
+
+    fn assert_about_two_hours(age: Duration) {
+        assert!(
+            age >= TWO_HOURS && age < TWO_HOURS + Duration::from_secs(60),
+            "expected an age of about two hours, got {:?}",
+            age
+        );
+    }
+
+    #[test]
+    fn an_exited_session_is_aged_by_its_last_change_where_creation_time_is_unavailable() {
+        let info_dir = tempdir().unwrap();
+        write_layout(info_dir.path(), "exited");
+        let resurrectable =
+            find_resurrectable_sessions(&BTreeMap::new(), info_dir.path(), without_creation_time);
+        assert_about_two_hours(resurrectable["exited"]);
+    }
+
+    #[test]
+    fn an_exited_session_is_aged_by_its_creation_time_where_available() {
+        let info_dir = tempdir().unwrap();
+        write_layout(info_dir.path(), "exited");
+        let resurrectable =
+            find_resurrectable_sessions(&BTreeMap::new(), info_dir.path(), created_two_hours_ago);
+        assert_about_two_hours(resurrectable["exited"]);
+    }
+
+    #[test]
+    fn a_session_folder_without_a_layout_is_not_resurrectable_where_creation_time_is_unavailable() {
+        let info_dir = tempdir().unwrap();
+        std::fs::create_dir_all(info_dir.path().join("no-layout")).unwrap();
+        let resurrectable =
+            find_resurrectable_sessions(&BTreeMap::new(), info_dir.path(), without_creation_time);
+        assert!(resurrectable.is_empty());
     }
 
     #[test]
@@ -1542,6 +1636,27 @@ async fn run_in_background(
 #[cfg(test)]
 mod render_schedule_tests {
     use super::*;
+
+    #[test]
+    fn ordinary_render_does_not_consume_a_pending_synchronized_update_deadline() {
+        let start = Instant::now();
+        let first_deadline = start + Duration::from_millis(150);
+        let later_deadline = first_deadline + Duration::from_millis(25);
+        let mut schedule = RenderSchedule::default();
+
+        assert!(schedule.request_at(later_deadline));
+        assert!(schedule.request_at(first_deadline));
+        assert!(!schedule.request_at(later_deadline));
+        schedule.request_now(start);
+        assert_eq!(schedule.step(start), RenderStep::Render);
+        assert_eq!(
+            schedule.step(start),
+            RenderStep::WaitFor(first_deadline - start)
+        );
+
+        assert_eq!(schedule.step(first_deadline), RenderStep::Render);
+        assert_eq!(schedule.step(first_deadline), RenderStep::Idle);
+    }
 
     #[test]
     fn a_lone_request_renders_after_the_quiet_period() {

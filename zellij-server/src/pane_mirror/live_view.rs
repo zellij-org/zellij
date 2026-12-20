@@ -163,6 +163,7 @@ pub enum CaptureRefusal {
     NoTarget,
     ViewOnly,
     NotFocused,
+    Closed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -595,6 +596,9 @@ impl LiveViews {
             None => Some(CaptureRefusal::NoView),
             Some(slot) if !slot.has_target() => Some(CaptureRefusal::NoTarget),
             Some(slot) if slot.view.is_view_only() => Some(CaptureRefusal::ViewOnly),
+            Some(slot) if matches!(slot.view.state(), MirrorState::Closed(_)) => {
+                Some(CaptureRefusal::Closed)
+            },
             Some(_) if !has_focus => Some(CaptureRefusal::NotFocused),
             Some(_) => None,
         };

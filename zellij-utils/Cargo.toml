@@ -5,7 +5,7 @@ authors = ["Kunal Mohan <kunalmohan99@gmail.com>"]
 edition.workspace = true
 description = "A utility library for Zellij client and server"
 license.workspace = true
-include = ["src/**/*", "assets/"]
+include = ["src/**/*", "assets/", "build.rs", "codegen/"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -15,12 +15,13 @@ backtrace = { version = "0.3.55", default-features = false, features = ["std"] }
 bitflags = { version = "2.5.0", default-features = false }
 clap = { workspace = true }
 clap_complete = { version = "4.6", default-features = false }
+clap_mangen = { version = "0.3", default-features = false }
 colored = { version = "3.1", default-features = false }
 colorsys = { version = "0.6.5", default-features = false, features = ["std"] }
 crossbeam = { version = "0.8.1", default-features = false, features = ["alloc", "std"] }
 directories = { version = "6.0", default-features = false }
 include_dir = { version = "0.7.3", default-features = false }
-kdl = { version = "4.5.0", default-features = false, features = ["span"] }
+kdl = { workspace = true }
 lazy_static = { workspace = true }
 log = { workspace = true }
 miette = { workspace = true }
@@ -43,7 +44,7 @@ sha2 = { workspace = true }
 libc = { workspace = true }
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-base64 = { version = "0.22", default-features = false, features = ["std"] }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 tokio = { workspace = true }
 tokio-stream = { version = "0.1" }
 tokio-util = { version = "0.7", default-features = false, features = ["compat", "io"] }
@@ -55,8 +56,15 @@ curl-sys = { version = "0.4", default-features = false, features = ["force-syste
 humantime = { workspace = true }
 suggest = { workspace = true }
 names = { workspace = true }
-rusqlite = { version = "0.30", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }
 notify = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "aws_lc_rs", "tls12"] }
+rustls-pki-types = "1"
+rustls-native-certs = "0.8"
+rustls-pemfile = "2"
+tokio-rustls = "0.26"
+tokio-tungstenite = "0.28"
+futures-util = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 nix = { workspace = true, features = ["user"] }
@@ -80,7 +88,11 @@ dunce = "1.0"
 insta = "1.48"
 expect-test = "1.4.1"
 
+[build-dependencies]
+prost-build = { version = "0.14", default-features = false, optional = true }
+
 [features]
+regenerate_protobuf = ["dep:prost-build"]
 # If this feature is NOT set (default):
 #   - builtin plugins (status-bar, tab-bar, ...) are loaded directly from the application binary
 # If this feature is set:

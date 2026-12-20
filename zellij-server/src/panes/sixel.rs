@@ -1,6 +1,6 @@
 use crate::output::SixelImageChunk;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 
 use sixel_image::{SixelDeserializer, SixelImage};
@@ -61,7 +61,9 @@ impl PixelRect {
 
 #[derive(Debug, Clone, Default)]
 pub struct SixelGrid {
-    sixel_image_locations: HashMap<usize, PixelRect>,
+    // ordered by image id (oldest first), so that overlapping images are always drawn in the
+    // same order, with the newest on top
+    sixel_image_locations: BTreeMap<usize, PixelRect>,
     previous_cell_size: Option<SizeInPixels>,
     character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
     currently_parsing: Option<SixelDeserializer>,
@@ -356,10 +358,8 @@ impl SixelGrid {
     }
     pub fn clear(&mut self) -> Option<Vec<usize>> {
         // returns image ids to reap
-        let mut image_ids: Vec<usize> = self
-            .sixel_image_locations
-            .drain()
-            .map(|(image_id, _image_rect)| image_id)
+        let mut image_ids: Vec<usize> = std::mem::take(&mut self.sixel_image_locations)
+            .into_keys()
             .collect();
         image_ids.append(&mut self.image_ids_to_reap);
         self.images_to_check_for_emptiness.clear();

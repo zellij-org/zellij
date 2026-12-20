@@ -15,6 +15,7 @@ pub mod vt_parser;
 pub mod attention;
 pub mod background_jobs;
 mod desktop_app;
+mod diagnostics;
 pub use desktop_app::{set_app_starter, AppStarter};
 mod global_async_runtime;
 mod logging_pipe;
@@ -26,6 +27,7 @@ pub mod pane_mirror;
 mod plugins;
 mod pty;
 mod pty_writer;
+mod remote_service;
 mod route;
 mod screen;
 mod session_layout_metadata;
@@ -33,6 +35,7 @@ pub mod session_link;
 mod session_previews;
 pub mod session_suggestions;
 mod socket_folder_watcher;
+pub mod styled_snapshot;
 mod terminal_bytes;
 mod thread_bus;
 mod ui;
@@ -106,7 +109,7 @@ use zellij_utils::{
         ClientAttributes, ClientToServerMsg, ExitReason, IpcReceiveError, IpcReceiverWithContext,
         ServerToClientMsg,
     },
-    shared::web_server_base_url,
+    shared::{web_server_base_url, web_server_base_url_from_config},
 };
 
 pub use zellij_utils::data::ClientId;
@@ -238,7 +241,7 @@ pub enum ServerInstruction {
         triggers: Vec<(InputMode, MouseTrigger)>,
         write_config_to_disk: bool,
     },
-    StartWebServer(ClientId),
+    StartWebServer,
     ShareCurrentSession(ClientId),
     StopSharingCurrentSession(ClientId),
     SendWebClientsForbidden(ClientId),
@@ -308,7 +311,7 @@ impl From<&ServerInstruction> for ServerContext {
             ServerInstruction::SaveKeybindsAsPreset { .. } => ServerContext::SaveKeybindsAsPreset,
             ServerInstruction::WriteThemeFile { .. } => ServerContext::WriteThemeFile,
             ServerInstruction::DeleteThemeFile { .. } => ServerContext::DeleteThemeFile,
-            ServerInstruction::StartWebServer(..) => ServerContext::StartWebServer,
+            ServerInstruction::StartWebServer => ServerContext::StartWebServer,
             ServerInstruction::ShareCurrentSession(..) => ServerContext::ShareCurrentSession,
             ServerInstruction::StopSharingCurrentSession(..) => {
                 ServerContext::StopSharingCurrentSession
@@ -369,12 +372,36 @@ fn settings_without_keybinds(first: &Config, second: &Config) -> BTreeSet<Settin
         .collect()
 }
 
+/// An attaching client's options: its own over the session's saved ones.
+/// But a client whose configuration doesn't say whether to redact
+/// diagnostics gets the default, redacted, rather than another
+/// configuration's opt-out: turning redaction off is each client's own
+/// choice.
+fn options_for_attaching_client(saved: &Options, client: Option<Options>) -> Options {
+    let says_whether_to_redact = client
+        .as_ref()
+        .is_some_and(|options| options.redact_diagnostics.is_some());
+    let mut options = match client {
+        Some(client) => saved.merge(client),
+        None => saved.clone(),
+    };
+    if !says_whether_to_redact && options.redact_diagnostics == Some(false) {
+        options.redact_diagnostics = Some(true);
+    }
+    options
+}
+
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SessionConfiguration {
     command_line_keybinds: HashMap<ClientId, Options>,
     command_line_settings: HashMap<ClientId, CommandLineSettings>,
     layout_settings: Option<LayoutSettings>,
     base_modes: HashMap<ClientId, InputMode>,
+    /// Each attached client's own `redact_diagnostics`. The session's
+    /// policy is on while any of them is.
+    redact_diagnostics: HashMap<ClientId, bool>,
+    /// The policy as the plugin thread last heard it.
+    redaction_policy: Option<bool>,
     runtime_config: HashMap<ClientId, Config>, // if present, overrides the saved_config
     saved_config: Config,                      // the config as it is on disk (not guaranteed),
                                                // when changed, this resets the runtime config to
@@ -483,6 +510,25 @@ impl SessionConfiguration {
             Some(previous_base_mode) => previous_base_mode != base_mode,
             None => false,
         }
+    }
+    pub fn set_client_redact_diagnostics(&mut self, client_id: ClientId, redact: bool) {
+        self.redact_diagnostics.insert(client_id, redact);
+    }
+    /// The session's `redact_diagnostics`, if it changed since it was last
+    /// taken: on while any attached client's configuration turns it on, so
+    /// a client whose own setting says on always sees redacted reports, and
+    /// none can turn it off for another. With no client attached, it stays
+    /// as it was.
+    pub fn take_redaction_policy_change(&mut self) -> Option<bool> {
+        if self.redact_diagnostics.is_empty() {
+            return None;
+        }
+        let policy = self.redact_diagnostics.values().any(|redact| *redact);
+        if self.redaction_policy == Some(policy) {
+            return None;
+        }
+        self.redaction_policy = Some(policy);
+        Some(policy)
     }
     pub fn client_ids(&self) -> Vec<ClientId> {
         let mut client_ids: Vec<ClientId> = self.runtime_config.keys().copied().collect();
@@ -622,9 +668,12 @@ impl SessionConfiguration {
             .or_else(|| config_blocks::built_in_themes().get_theme(name).cloned());
         Ok((path, replacement))
     }
+    // The client that wrote the file's changes already has them, so none of
+    // its unsaved changes conflict with them.
     pub fn change_saved_config(
         &mut self,
         mut new_saved_config: Config,
+        written_by: Option<ClientId>,
     ) -> (Vec<(ClientId, Config)>, Vec<(ClientId, Vec<SettingKey>)>) {
         self.carry_session_keybinds_state(&mut new_saved_config);
         self.apply_layout_settings(&mut new_saved_config);
@@ -646,10 +695,12 @@ impl SessionConfiguration {
             let mut rebased_config = new_saved_config.clone();
             rebased_config.set_command_line_keybinds(&current_runtime_config.options);
             let mut dropped = vec![];
+            let wrote_the_changes = written_by == Some(client_id);
             for key in
                 config_settings::differing_settings(&current_runtime_config, &old_saved_config)
             {
                 if !changed_in_file.contains(&key)
+                    || wrote_the_changes
                     || (key == SettingKey::Keybinds && only_the_preset_files_changed)
                 {
                     config_settings::copy_setting(
@@ -825,6 +876,10 @@ impl SessionConfiguration {
             client_id,
             client_config.options.default_mode.unwrap_or_default(),
         );
+        self.redact_diagnostics.insert(
+            client_id,
+            client_config.options.redact_diagnostics.unwrap_or(true),
+        );
         self.runtime_config.insert(client_id, client_config);
     }
     fn share_keybinds(&self, config: &mut Config) {
@@ -841,6 +896,7 @@ impl SessionConfiguration {
         self.command_line_keybinds.remove(client_id);
         self.command_line_settings.remove(client_id);
         self.base_modes.remove(client_id);
+        self.redact_diagnostics.remove(client_id);
         self.runtime_config.remove(client_id);
     }
     pub fn get_client_keybinds(&self, client_id: &ClientId) -> &Keybinds {
@@ -1228,6 +1284,15 @@ impl SessionMetaData {
             preset_errors,
         ));
     }
+    /// Tells the plugin thread the session's `redact_diagnostics` when it
+    /// changes: as clients attach, detach and change their own.
+    pub fn sync_redaction_policy(&mut self) {
+        if let Some(redact) = self.session_configuration.take_redaction_policy_change() {
+            let _ = self
+                .senders
+                .send_to_plugin(PluginInstruction::RedactDiagnostics(redact));
+        }
+    }
     pub fn propagate_configuration_changes(
         &mut self,
         config_changes: Vec<(ClientId, Config)>,
@@ -1244,6 +1309,10 @@ impl SessionMetaData {
             let base_mode_changed = self
                 .session_configuration
                 .take_base_mode_change(client_id, base_mode);
+            self.session_configuration.set_client_redact_diagnostics(
+                client_id,
+                new_config.options.redact_diagnostics.unwrap_or(true),
+            );
             if new_plugin_config.is_none() {
                 new_plugin_config = Some(new_config.plugins.clone());
             }
@@ -1451,6 +1520,8 @@ impl SessionMetaData {
                 })
                 .unwrap();
         }
+
+        self.sync_redaction_policy();
 
         // Detect and notify plugins of configuration changes
         if config_was_written_to_disk {
@@ -2034,7 +2105,7 @@ mod session_state_tests {
         "#;
         let new_saved_config = Config::from_kdl(file_binding, Some(config.clone())).unwrap();
         let (config_changes, dropped_changes) =
-            session_configuration.change_saved_config(new_saved_config);
+            session_configuration.change_saved_config(new_saved_config, None);
         assert!(config_changes.iter().any(|(client_id, _)| *client_id == 1));
         assert!(dropped_changes
             .iter()
@@ -2198,7 +2269,7 @@ mod session_state_tests {
         .unwrap();
 
         let (config_changes, dropped_changes) =
-            session_configuration.change_saved_config(new_saved_config);
+            session_configuration.change_saved_config(new_saved_config, None);
 
         assert_eq!(config_changes.len(), 1);
         assert!(dropped_changes.is_empty());
@@ -2229,7 +2300,7 @@ mod session_state_tests {
         .unwrap();
 
         let (_config_changes, dropped_changes) =
-            session_configuration.change_saved_config(new_saved_config);
+            session_configuration.change_saved_config(new_saved_config, None);
 
         assert_eq!(
             current_value(&session_configuration, SettingKey::MouseMode),
@@ -2319,7 +2390,8 @@ mod session_state_tests {
         assert!(locked_mode_action(&session_configuration, "Ctrl y").is_some());
 
         std::fs::write(&preset_path, preset_with_unlock_key("Ctrl t")).unwrap();
-        let (config_changes, dropped_changes) = session_configuration.change_saved_config(load());
+        let (config_changes, dropped_changes) =
+            session_configuration.change_saved_config(load(), None);
 
         assert_eq!(config_changes.len(), 1);
         assert!(dropped_changes.is_empty());
@@ -2380,7 +2452,8 @@ mod session_state_tests {
         )
         .unwrap();
 
-        let (_, dropped_changes) = session_configuration.change_saved_config(new_saved_config);
+        let (_, dropped_changes) =
+            session_configuration.change_saved_config(new_saved_config, None);
 
         assert!(dropped_changes.is_empty());
         let config = session_configuration.get_client_configuration(&1);
@@ -2476,7 +2549,7 @@ mod session_state_tests {
             "keybinds {\n locked {\n bind \"Ctrl t\" { SwitchToMode \"Normal\"; }\n }\n}",
         )
         .unwrap();
-        let (_, dropped_changes) = session_configuration.change_saved_config(load());
+        let (_, dropped_changes) = session_configuration.change_saved_config(load(), None);
 
         assert!(dropped_changes.is_empty());
         assert!(locked_mode_action(&session_configuration, "Ctrl t").is_some());
@@ -2526,7 +2599,7 @@ mod session_state_tests {
             saved_config.keybinds_layers.user.preset.as_deref(),
             Some("unlock-first")
         );
-        let (_, dropped) = session_configuration.change_saved_config(saved_config);
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, None);
         assert!(dropped.is_empty());
         assert_eq!(
             session_configuration
@@ -2586,6 +2659,103 @@ mod session_state_tests {
             Some(&"vim".to_owned())
         );
         assert!(saved_config.plugins.aliases.contains_key("mine"));
+    }
+
+    #[test]
+    fn an_env_variable_written_to_disk_leaves_another_unsaved_one_unsaved() {
+        let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
+        let mut session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
+        session_configuration.reconfigure_runtime_config(&1, "env { A \"1\"; }".to_owned());
+        let before = session_configuration.get_client_configuration(&1);
+        let (after, _) =
+            session_configuration.reconfigure_runtime_config(&1, "env { B \"2\"; }".to_owned());
+        let outcome = session_configuration.save_change_to_file(
+            &path,
+            Some(FILE_WITH_COMMENTS),
+            &before,
+            &after.unwrap(),
+            true,
+        );
+        let (file_contents, saved_config) = written_config(outcome);
+        let file_contents = file_contents.unwrap();
+        assert!(file_contents.contains("B \"2\""), "{}", file_contents);
+        assert!(!file_contents.contains("A \"1\""), "{}", file_contents);
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, Some(1));
+        assert!(dropped.is_empty(), "{:?}", dropped);
+        let env = session_configuration.get_client_configuration(&1).env;
+        assert_eq!(env.inner().get("A"), Some(&"1".to_owned()));
+        let snapshot = session_configuration.config_snapshot(&1, Some(&path));
+        assert!(snapshot.setting(SettingKey::Env).unwrap().is_unsaved());
+    }
+
+    #[test]
+    fn a_plugin_load_written_to_disk_leaves_another_unsaved_one_unsaved() {
+        let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
+        let mut session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
+        session_configuration
+            .reconfigure_runtime_config(&1, "load_plugins { \"zellij:strider\"; }".to_owned());
+        let before = session_configuration.get_client_configuration(&1);
+        let (after, _) = session_configuration.reconfigure_runtime_config(
+            &1,
+            "load_plugins { \"zellij:strider\"; \"zellij:bars\"; }".to_owned(),
+        );
+        let outcome = session_configuration.save_change_to_file(
+            &path,
+            Some(FILE_WITH_COMMENTS),
+            &before,
+            &after.unwrap(),
+            true,
+        );
+        let (file_contents, saved_config) = written_config(outcome);
+        let file_contents = file_contents.unwrap();
+        assert!(file_contents.contains("zellij:bars"), "{}", file_contents);
+        assert!(
+            !file_contents.contains("zellij:strider"),
+            "{}",
+            file_contents
+        );
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, Some(1));
+        assert!(dropped.is_empty(), "{:?}", dropped);
+        let loaded = session_configuration
+            .get_client_configuration(&1)
+            .background_plugins;
+        assert_eq!(loaded.len(), 2, "{:?}", loaded);
+        let snapshot = session_configuration.config_snapshot(&1, Some(&path));
+        assert!(snapshot
+            .setting(SettingKey::LoadPlugins)
+            .unwrap()
+            .is_unsaved());
+    }
+
+    #[test]
+    fn a_key_written_to_disk_leaves_another_unsaved_key_unsaved() {
+        let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
+        let mut session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
+        session_configuration.reconfigure_runtime_config(
+            &1,
+            "keybinds { normal { bind \"Alt F1\" { NewTab; }; }; }".to_owned(),
+        );
+        let before = session_configuration.get_client_configuration(&1);
+        let (after, _) = session_configuration.reconfigure_runtime_config(
+            &1,
+            "keybinds { normal { bind \"Alt F2\" { NewTab; }; }; }".to_owned(),
+        );
+        let outcome = session_configuration.save_change_to_file(
+            &path,
+            Some(FILE_WITH_COMMENTS),
+            &before,
+            &after.unwrap(),
+            true,
+        );
+        let (file_contents, saved_config) = written_config(outcome);
+        let file_contents = file_contents.unwrap();
+        assert!(file_contents.contains("Alt F2"), "{}", file_contents);
+        assert!(!file_contents.contains("Alt F1"), "{}", file_contents);
+        let (_, dropped) = session_configuration.change_saved_config(saved_config, Some(1));
+        assert!(dropped.is_empty(), "{:?}", dropped);
+        let snapshot = session_configuration.config_snapshot(&1, Some(&path));
+        assert!(snapshot.setting(SettingKey::Keybinds).unwrap().is_unsaved());
+        assert_eq!(snapshot.unsaved_count(), 1);
     }
 
     #[test]
@@ -3050,6 +3220,101 @@ theme \"first\"
     }
 
     #[test]
+    fn an_attaching_client_that_doesn_t_say_gets_redaction_not_another_s_opt_out() {
+        let with = |redact: Option<bool>| Options {
+            redact_diagnostics: redact,
+            ..Default::default()
+        };
+        let attaching = |saved: Option<bool>, client: Option<Option<bool>>| {
+            options_for_attaching_client(&with(saved), client.map(with)).redact_diagnostics
+        };
+        // The session started with it off; a stock configuration attaches.
+        assert_eq!(attaching(Some(false), Some(None)), Some(true));
+        assert_eq!(attaching(Some(false), None), Some(true));
+        // A client's own say stands.
+        assert_eq!(attaching(Some(false), Some(Some(false))), Some(false));
+        assert_eq!(attaching(Some(true), Some(Some(false))), Some(false));
+        assert_eq!(attaching(None, Some(Some(true))), Some(true));
+        // Nothing to override: left as it was, on by default.
+        assert_eq!(attaching(None, Some(None)), None);
+        assert_eq!(attaching(Some(true), Some(None)), Some(true));
+    }
+
+    #[test]
+    fn diagnostics_are_redacted_while_any_attached_client_wants_it() {
+        let mut session_configuration = session_configuration_with_one_client("");
+        // Client 2 attached with redaction off; client 1 has it on.
+        let mut off = session_configuration.saved_config.clone();
+        off.options.redact_diagnostics = Some(false);
+        session_configuration.set_client_runtime_configuration(2, off.clone());
+        assert_eq!(
+            session_configuration.take_redaction_policy_change(),
+            Some(true)
+        );
+        let (session_data, _screen_receiver, plugin_receiver) =
+            test_session(session_configuration, None);
+        let policy_changes = || -> Vec<bool> {
+            plugin_receiver
+                .try_iter()
+                .filter_map(|(instruction, _)| match instruction {
+                    PluginInstruction::RedactDiagnostics(redact) => Some(redact),
+                    _ => None,
+                })
+                .collect()
+        };
+        let in_session = |change: &dyn Fn(&mut SessionMetaData)| {
+            change(session_data.write().unwrap().as_mut().unwrap());
+        };
+
+        reconfigure_session(&session_data, 2, "simplified_ui true", false);
+        assert!(policy_changes().is_empty(), "client 1 still wants it");
+        reconfigure_session(&session_data, 1, "redact_diagnostics false", false);
+        assert_eq!(policy_changes(), vec![false], "no client wants it now");
+        reconfigure_session(&session_data, 2, "redact_diagnostics true", false);
+        assert_eq!(policy_changes(), vec![true]);
+        // The client that wanted it detaches: client 1 has it off.
+        in_session(&|session| {
+            session.session_configuration.remove_client(&2);
+            session.sync_redaction_policy();
+        });
+        assert_eq!(policy_changes(), vec![false]);
+        // With none attached, it stays as it was.
+        in_session(&|session| {
+            session.session_configuration.remove_client(&1);
+            session.sync_redaction_policy();
+        });
+        assert!(policy_changes().is_empty());
+        // One attaching with it on turns it on.
+        in_session(&|session| {
+            let config = session.session_configuration.saved_config.clone();
+            session
+                .session_configuration
+                .set_client_runtime_configuration(3, config);
+            session.sync_redaction_policy();
+        });
+        assert_eq!(policy_changes(), vec![true]);
+        // One attaching with it off leaves it on.
+        in_session(&|session| {
+            session
+                .session_configuration
+                .set_client_runtime_configuration(4, off.clone());
+            session.sync_redaction_policy();
+        });
+        assert!(policy_changes().is_empty());
+        // Both detach, the one with it on last: it stays on.
+        in_session(&|session| {
+            session.session_configuration.remove_client(&4);
+            session.sync_redaction_policy();
+            session.session_configuration.remove_client(&3);
+            session.sync_redaction_policy();
+        });
+        assert!(
+            policy_changes().is_empty(),
+            "with no client attached, it stays as it was"
+        );
+    }
+
+    #[test]
     fn an_overwrite_without_outside_changes_tells_no_client() {
         let (_config_dir, path) = config_file_with(FILE_WITH_COMMENTS);
         let session_configuration = session_configuration_with_one_client(FILE_WITH_COMMENTS);
@@ -3101,7 +3366,7 @@ theme \"first\"
         let file_contents = file_contents.unwrap();
         assert!(file_contents.contains("simplified_ui true"));
         assert!(!file_contents.contains("pane_frames"));
-        session_configuration.change_saved_config(saved_config);
+        session_configuration.change_saved_config(saved_config, None);
         assert_eq!(
             current_value(&session_configuration, SettingKey::PaneFrames),
             Some("false".to_owned())
@@ -3174,7 +3439,7 @@ theme \"first\"
         session_configuration.set_client_runtime_configuration(1, config_with_layout);
 
         let (_, dropped_changes) = session_configuration
-            .change_saved_config(load("mouse_mode false\nscroll_buffer_size 5000"));
+            .change_saved_config(load("mouse_mode false\nscroll_buffer_size 5000"), None);
 
         assert!(dropped_changes.is_empty());
         assert_eq!(
@@ -3192,7 +3457,7 @@ theme \"first\"
             0
         );
 
-        session_configuration.change_saved_config(load("mouse_mode false\npane_frames true"));
+        session_configuration.change_saved_config(load("mouse_mode false\npane_frames true"), None);
 
         assert_eq!(
             current_value(&session_configuration, SettingKey::PaneFrames),
@@ -3397,6 +3662,23 @@ fn handle_new_connection(
                 #[cfg(windows)]
                 reply_stream,
                 ServerToClientMsg::SessionPreview { preview },
+            );
+            return Ok(());
+        },
+        ClientToServerMsg::SetWebSharing { share } => {
+            if let Some(session_data) = session_data.read().unwrap().as_ref() {
+                let instruction = if share {
+                    ServerInstruction::ShareCurrentSession(0)
+                } else {
+                    ServerInstruction::StopSharingCurrentSession(0)
+                };
+                let _ = session_data.senders.send_to_server(instruction);
+            }
+            answer_before_registration(
+                &receiver,
+                #[cfg(windows)]
+                reply_stream,
+                ServerToClientMsg::Connected,
             );
             return Ok(());
         },
@@ -4029,6 +4311,7 @@ pub fn start_server_impl(
                 session
                     .session_configuration
                     .set_client_runtime_configuration(client_id, runtime_configuration);
+                session.sync_redaction_policy();
                 let client_configuration = session
                     .session_configuration
                     .get_client_configuration(&client_id);
@@ -4046,6 +4329,9 @@ pub fn start_server_impl(
                     client_attributes.size,
                     is_web_client,
                 );
+                if starts_web_server_with_session(&runtime_config_options) {
+                    start_web_server(&session_data);
+                }
 
                 session_data
                     .read()
@@ -4252,10 +4538,8 @@ pub fn start_server_impl(
                         ExitReason::KickedByHost,
                     ));
                 }
-                let runtime_config_options = match cli_assets.configuration_options {
-                    Some(configuration_options) => config.options.merge(configuration_options),
-                    None => config.options.clone(),
-                };
+                let runtime_config_options =
+                    options_for_attaching_client(&config.options, cli_assets.configuration_options);
 
                 let client_attributes = ClientAttributes {
                     size: cli_assets.terminal_window_size,
@@ -4278,6 +4562,7 @@ pub fn start_server_impl(
                 session_data
                     .session_configuration
                     .set_client_runtime_configuration(client_id, runtime_configuration);
+                session_data.sync_redaction_policy();
 
                 let default_input_mode = session_data
                     .session_configuration
@@ -4480,6 +4765,7 @@ pub fn start_server_impl(
                     drop(completion_tx); // prevent deadlock with route thread
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                         let _ = session_data
                             .senders
                             .send_to_screen(ScreenInstruction::RemoveClient(client_id));
@@ -4540,6 +4826,7 @@ pub fn start_server_impl(
                     remove_client!(client_id, os_input, session_state, session_data);
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                         let _ = session_data
                             .senders
                             .send_to_screen(ScreenInstruction::RemoveClient(client_id));
@@ -4613,6 +4900,7 @@ pub fn start_server_impl(
                 for client_id in client_ids {
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                         let _ = session_data
                             .senders
                             .send_to_screen(ScreenInstruction::RemoveClient(client_id));
@@ -4778,10 +5066,16 @@ pub fn start_server_impl(
                     history_move,
                     client_id,
                 ) {
-                    Ok(connect_to_session) => {
+                    Ok(HistoryStep::Switch(connect_to_session)) => {
                         let _ = to_server.send(ServerInstruction::SwitchSession(
                             connect_to_session,
                             client_id,
+                            completion_tx,
+                        ));
+                    },
+                    Ok(HistoryStep::GoHome) => {
+                        let _ = to_server.send(ServerInstruction::DetachSession(
+                            vec![client_id],
                             completion_tx,
                         ));
                     },
@@ -4799,7 +5093,9 @@ pub fn start_server_impl(
                 }
             },
             ServerInstruction::SwitchSession(mut connect_to_session, client_id, completion_tx) => {
-                if connect_to_session.name.as_deref() == Some(own_session_name.as_str()) {
+                if connect_to_session.remote_url.is_none()
+                    && connect_to_session.name.as_deref() == Some(own_session_name.as_str())
+                {
                     log::error!("Cannot attach to same session");
                 } else {
                     attach_switch_context(
@@ -4834,6 +5130,7 @@ pub fn start_server_impl(
 
                     if let Some(session_data) = session_data.write().unwrap().as_mut() {
                         session_data.session_configuration.remove_client(&client_id);
+                        session_data.sync_redaction_policy();
                     }
                     session_data
                         .write()
@@ -4909,7 +5206,7 @@ pub fn start_server_impl(
                 );
             },
             ServerInstruction::ConfigWrittenToDisk(new_config) => {
-                apply_new_saved_config(new_config, &session_data);
+                apply_new_saved_config(new_config, None, &session_data);
                 let watcher_ids = session_state.read().unwrap().watcher_client_ids();
                 if let Some(session_data) = session_data.write().unwrap().as_mut() {
                     session_data.send_saved_terminal_settings(&watcher_ids);
@@ -5084,7 +5381,7 @@ pub fn start_server_impl(
                                     .saved_config_with_theme(&name, Some(theme))
                             });
                         if let Some(new_saved_config) = new_saved_config {
-                            apply_new_saved_config(new_saved_config, &session_data);
+                            apply_new_saved_config(new_saved_config, None, &session_data);
                         }
                         Ok(path.display().to_string())
                     },
@@ -5116,7 +5413,7 @@ pub fn start_server_impl(
                                     .saved_config_with_theme(&name, replacement)
                             });
                         if let Some(new_saved_config) = new_saved_config {
-                            apply_new_saved_config(new_saved_config, &session_data);
+                            apply_new_saved_config(new_saved_config, None, &session_data);
                         }
                         Ok(path.display().to_string())
                     },
@@ -5209,15 +5506,9 @@ pub fn start_server_impl(
                     client_id,
                 );
             },
-            ServerInstruction::StartWebServer(client_id) => {
+            ServerInstruction::StartWebServer => {
                 if cfg!(feature = "web_server_capability") {
-                    send_to_client!(
-                        client_id,
-                        os_input,
-                        ServerToClientMsg::StartWebServer,
-                        session_state,
-                        session_data
-                    );
+                    start_web_server(&session_data);
                 } else {
                     // TODO: test this
                     log::error!("Cannot start web server: this instance of Zellij was compiled without web_server_capability");
@@ -5688,6 +5979,7 @@ fn init_session(
                 .or_else(|| default_layout_dir());
             let background_plugins = config.background_plugins.clone();
             let session_env_vars = session_env_vars.clone();
+            let redact_diagnostics = config_options.redact_diagnostics.unwrap_or(true);
             move || {
                 plugin_thread_main(
                     plugin_bus,
@@ -5706,6 +5998,7 @@ fn init_session(
                     default_keybinds,
                     background_plugins,
                     client_id,
+                    redact_diagnostics,
                 )
                 .fatal()
             }
@@ -6096,6 +6389,7 @@ fn report_changes_in_layout_dir(
 
 fn apply_new_saved_config(
     new_saved_config: Config,
+    written_by: Option<ClientId>,
     session_data: &Arc<RwLock<Option<SessionMetaData>>>,
 ) -> bool {
     let (changes, dropped_changes) = session_data
@@ -6104,7 +6398,7 @@ fn apply_new_saved_config(
         .as_mut()
         .unwrap()
         .session_configuration
-        .change_saved_config(new_saved_config);
+        .change_saved_config(new_saved_config, written_by);
     let propagated_changes = !changes.is_empty();
     let config_was_written_to_disk = true;
     let mut session_data = session_data.write().unwrap();
@@ -6172,7 +6466,8 @@ fn history_move_switch(
     live_sessions: &crate::attention::peers::LiveSessions,
     history_move: zellij_utils::session_history::HistoryMove,
     client_id: ClientId,
-) -> std::result::Result<ConnectToSession, zellij_utils::session_history::SessionHistory> {
+) -> std::result::Result<HistoryStep, zellij_utils::session_history::SessionHistory> {
+    use zellij_utils::session_history::HistoryEntry;
     let mut history = client_histories
         .get(&client_id)
         .cloned()
@@ -6188,35 +6483,63 @@ fn history_move_switch(
                         &target,
                         zellij_utils::session_history::SessionArrival::Toggle,
                     );
-                    return Ok(ConnectToSession {
+                    return Ok(HistoryStep::Switch(ConnectToSession {
                         name: Some(target),
                         switch_context: Some(context),
                         ..Default::default()
-                    });
+                    }));
                 }
             }
             client_histories.insert(client_id, history.clone());
             return Err(history);
         };
-        let is_live = live_sessions
-            .is_live(&target)
-            .unwrap_or_else(|| zellij_utils::consts::session_socket_path(&target).exists());
-        if is_live {
-            history.apply(history_move, own_session_name);
-            return Ok(ConnectToSession {
-                name: Some(target),
-                switch_context: Some(zellij_utils::session_history::SwitchContext {
-                    history,
-                    arrival: Some(history_move.into()),
-                    from_session: Some(own_session_name.to_owned()),
-                    startup_card: None,
-                    disconnect_others: false,
-                }),
-                ..Default::default()
-            });
+        let switch_context = |history| zellij_utils::session_history::SwitchContext {
+            history,
+            arrival: Some(history_move.into()),
+            from_session: Some(own_session_name.to_owned()),
+            startup_card: None,
+            disconnect_others: false,
+        };
+        match HistoryEntry::parse(&target) {
+            HistoryEntry::Home { .. } => {
+                history.apply(history_move, own_session_name);
+                client_histories.insert(client_id, history);
+                return Ok(HistoryStep::GoHome);
+            },
+            HistoryEntry::Remote { url, session } => {
+                if zellij_utils::remote_http::saved_login(url).is_some() {
+                    let (url, session) = (url.to_owned(), session.to_owned());
+                    history.apply(history_move, own_session_name);
+                    return Ok(HistoryStep::Switch(ConnectToSession {
+                        name: Some(session),
+                        remote_url: Some(url),
+                        switch_context: Some(switch_context(history)),
+                        ..Default::default()
+                    }));
+                }
+            },
+            HistoryEntry::Local(_) => {
+                let is_live = live_sessions
+                    .is_live(&target)
+                    .unwrap_or_else(|| zellij_utils::consts::session_socket_path(&target).exists());
+                if is_live {
+                    history.apply(history_move, own_session_name);
+                    return Ok(HistoryStep::Switch(ConnectToSession {
+                        name: Some(target),
+                        switch_context: Some(switch_context(history)),
+                        ..Default::default()
+                    }));
+                }
+            },
         }
         history.remove_session(&target);
     }
+}
+
+#[derive(Debug, PartialEq)]
+enum HistoryStep {
+    Switch(ConnectToSession),
+    GoHome,
 }
 
 fn next_live_session(
@@ -6253,7 +6576,15 @@ fn attach_switch_context(
     client_id: ClientId,
 ) {
     let mut switch_context = connect_to_session.switch_context.take().unwrap_or_default();
-    if switch_context.from_session.is_none() {
+    if connect_to_session.remote_url.is_some() {
+        if switch_context.from_session.is_none() {
+            switch_context.history = client_histories
+                .get(&client_id)
+                .cloned()
+                .unwrap_or_default();
+            switch_context.from_session = Some(own_session_name.to_owned());
+        }
+    } else if switch_context.from_session.is_none() {
         let mut history = client_histories
             .get(&client_id)
             .cloned()
@@ -6403,7 +6734,12 @@ fn write_config_change(
             if let Some(session_data) = session_data.write().unwrap().as_mut() {
                 session_data.config_file.contents_when_read = file_contents;
             }
-            let propagated_changes = apply_new_saved_config(saved_config, session_data);
+            let written_by = if changed_outside {
+                None
+            } else {
+                Some(client_id)
+            };
+            let propagated_changes = apply_new_saved_config(saved_config, written_by, session_data);
             if !propagated_changes {
                 send_to_plugin_thread(session_data, PluginInstruction::ConfigWasWrittenToDisk);
             }
@@ -6437,6 +6773,64 @@ fn notify_every_client_that_the_config_file_changed(
                 .send_to_plugin(PluginInstruction::ConfigFileChangedSinceRead(client_id));
         }
     }
+}
+
+fn start_web_server(session_data: &Arc<RwLock<Option<SessionMetaData>>>) {
+    let Some((config_file, config_dir, base_url, senders)) =
+        session_data.read().unwrap().as_ref().map(|session_data| {
+            (
+                session_data.config_file_path.clone(),
+                session_data.config_file.config_dir.clone(),
+                web_server_base_url_from_config(
+                    session_data
+                        .session_configuration
+                        .saved_configuration()
+                        .options
+                        .clone(),
+                ),
+                session_data.senders.clone(),
+            )
+        })
+    else {
+        return;
+    };
+    let started = thread::Builder::new()
+        .name("web_server_start".to_owned())
+        .spawn(move || {
+            let instruction = web_server_start_outcome(
+                zellij_utils::web_server_commands::local_web_server().running,
+                base_url,
+                || {
+                    zellij_utils::web_server_commands::start_web_server_process(
+                        config_file.as_deref(),
+                        config_dir.as_deref(),
+                    )
+                },
+            );
+            let _ = senders.send_to_server(instruction);
+        });
+    if let Err(e) = started {
+        log::error!("Failed to start the web server: {}", e);
+    }
+}
+
+fn web_server_start_outcome(
+    already_running: bool,
+    base_url: String,
+    launch: impl FnOnce() -> std::result::Result<(), String>,
+) -> ServerInstruction {
+    let outcome = if already_running { Ok(()) } else { launch() };
+    match outcome {
+        Ok(()) => ServerInstruction::WebServerStarted(base_url),
+        Err(error) => {
+            log::error!("Failed to start the web server: {}", error);
+            ServerInstruction::FailedToStartWebServer(error)
+        },
+    }
+}
+
+fn starts_web_server_with_session(options: &Options) -> bool {
+    cfg!(feature = "web_server_capability") && options.web_server == Some(true)
 }
 
 fn load_saved_config_from_disk(
@@ -6477,7 +6871,7 @@ fn reload_config_file(session_data: &Arc<RwLock<Option<SessionMetaData>>>) {
     if let Some(session_data) = session_data.write().unwrap().as_mut() {
         session_data.config_file.contents_when_read = contents;
     }
-    let propagated_changes = apply_new_saved_config(reloaded, session_data);
+    let propagated_changes = apply_new_saved_config(reloaded, None, session_data);
     if !propagated_changes {
         send_to_plugin_thread(session_data, PluginInstruction::ConfigWasWrittenToDisk);
     }
@@ -6532,7 +6926,7 @@ mod theme_file_tests {
             .unwrap();
         assert_eq!(theme.palette, dracula.palette);
         let new_saved_config = session_configuration.saved_config_with_theme("mine", Some(theme));
-        let (changes, dropped) = session_configuration.change_saved_config(new_saved_config);
+        let (changes, dropped) = session_configuration.change_saved_config(new_saved_config, None);
         assert!(dropped.is_empty());
         assert!(changes.iter().any(
             |(client_id, config)| *client_id == 1 && config.themes.get_theme("mine").is_some()
@@ -6664,6 +7058,95 @@ mod adopted_history_tests {
             adopt_client_history(&mut client_histories, "s2", 4, SessionHistory::default())
                 .is_empty()
         );
+    }
+}
+
+#[cfg(test)]
+mod web_server_start_tests {
+    use super::*;
+
+    #[test]
+    fn a_running_web_server_is_reported_as_started_without_launching_another() {
+        let mut launched = false;
+        let instruction = web_server_start_outcome(true, "https://box:8082".to_owned(), || {
+            launched = true;
+            Ok(())
+        });
+        assert!(!launched);
+        assert!(
+            matches!(instruction, ServerInstruction::WebServerStarted(ref url) if url == "https://box:8082")
+        );
+    }
+
+    #[test]
+    fn a_stopped_web_server_is_launched_and_its_failure_is_passed_on() {
+        let mut launched = false;
+        let started = web_server_start_outcome(false, "http://127.0.0.1:8082".to_owned(), || {
+            launched = true;
+            Ok(())
+        });
+        assert!(launched);
+        assert!(matches!(started, ServerInstruction::WebServerStarted(_)));
+        let failed = web_server_start_outcome(false, String::new(), || {
+            Err("port 8082 is in use".to_owned())
+        });
+        assert!(
+            matches!(failed, ServerInstruction::FailedToStartWebServer(ref error) if error == "port 8082 is in use")
+        );
+    }
+
+    #[test]
+    fn only_web_server_true_starts_the_web_server_with_the_session() {
+        let mut options = Options::default();
+        assert!(!starts_web_server_with_session(&options));
+        options.web_server = Some(false);
+        assert!(!starts_web_server_with_session(&options));
+        options.web_server = Some(true);
+        assert_eq!(
+            starts_web_server_with_session(&options),
+            cfg!(feature = "web_server_capability")
+        );
+    }
+}
+
+#[cfg(test)]
+mod way_home_tests {
+    use super::*;
+    use zellij_utils::session_history::{home_entry, HistoryMove, SessionHistory};
+
+    #[test]
+    fn toggling_back_past_a_remote_arrival_goes_home_to_the_other_machine() {
+        let home = home_entry("A-laptop on laptop").unwrap();
+        let mut history = SessionHistory::default();
+        history.record_switch(&home, "B-main");
+        let mut client_histories = HashMap::new();
+        client_histories.insert(3, history);
+        let step = history_move_switch(
+            &mut client_histories,
+            "B-main",
+            &crate::attention::peers::LiveSessions::default(),
+            HistoryMove::Toggle,
+            3,
+        );
+        assert_eq!(step, Ok(HistoryStep::GoHome));
+    }
+
+    #[test]
+    fn a_session_on_a_machine_this_one_is_not_logged_in_to_is_skipped() {
+        let remote =
+            zellij_utils::session_history::remote_entry("https://nowhere.invalid:1", "api");
+        let mut history = SessionHistory::default();
+        history.record_switch(&remote, "A-laptop");
+        let mut client_histories = HashMap::new();
+        client_histories.insert(4, history);
+        let step = history_move_switch(
+            &mut client_histories,
+            "A-laptop",
+            &crate::attention::peers::LiveSessions::default(),
+            HistoryMove::Back,
+            4,
+        );
+        assert!(step.is_err());
     }
 }
 

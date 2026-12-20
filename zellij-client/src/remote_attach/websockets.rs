@@ -176,11 +176,24 @@ pub struct WebSocketConnections {
     pub web_client_id: String,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct ClientDeclaration {
     pub size: Option<zellij_utils::pane_size::Size>,
     pub cell: Option<zellij_utils::pane_size::SizeInPixels>,
     pub structured: bool,
+    pub focus: Option<(u32, bool)>,
+    pub came_from: Option<String>,
+}
+
+pub fn came_from_label(
+    switch_context: Option<&zellij_utils::session_history::SwitchContext>,
+) -> Option<String> {
+    let from = switch_context?.from_session.as_deref()?;
+    let from = zellij_utils::session_history::display_name(from);
+    Some(match zellij_utils::session_index::hostname() {
+        Some(host) => format!("{} on {}", from, host),
+        None => from,
+    })
 }
 
 impl ClientDeclaration {
@@ -197,6 +210,18 @@ impl ClientDeclaration {
         }
         if self.structured {
             query.push_str("&structured=true");
+        }
+        if let Some((pane_id, is_plugin)) = self.focus {
+            query.push_str(&format!(
+                "&pane_id={}&pane_is_plugin={}",
+                pane_id, is_plugin
+            ));
+        }
+        if let Some(came_from) = self.came_from.as_deref() {
+            query.push_str(&format!(
+                "&came_from={}",
+                zellij_utils::remote_http::encode_query(came_from)
+            ));
         }
         query
     }
@@ -219,18 +244,68 @@ pub async fn establish_websocket_connections(
     insecure: bool,
     declaration: ClientDeclaration,
 ) -> Result<WebSocketConnections, Box<dyn std::error::Error>> {
-    let parsed_url = url::Url::parse(server_base_url)?;
-    let host = parsed_url
-        .host_str()
-        .ok_or("no host in server URL")?
-        .to_string();
-    let port = parsed_url
-        .port_or_known_default()
-        .ok_or("no port in server URL")?;
-    let is_tls = parsed_url.scheme() == "https";
+    let is_tls = url::Url::parse(server_base_url)?.scheme() == "https";
+    let tls_config = if is_tls {
+        Some(build_tls_config(ca_cert, insecure)?)
+    } else {
+        None
+    };
+    establish_with_tls(
+        web_client_id,
+        http_client.get_cookie_header(),
+        server_base_url,
+        session_name,
+        tls_config,
+        declaration,
+    )
+    .await
+}
+
+pub async fn connect_with_trust(
+    web_client_id: &str,
+    session_token: &str,
+    server_base_url: &str,
+    session_name: &str,
+    trust: &zellij_utils::remote_http::Trust,
+    declaration: ClientDeclaration,
+) -> Result<WebSocketConnections, Box<dyn std::error::Error>> {
+    let is_tls = url::Url::parse(server_base_url)?.scheme() == "https";
+    let tls_config = if is_tls {
+        Some(
+            zellij_utils::remote_http::tls_config(trust)
+                .map_err(|e| e.to_string())?
+                .config,
+        )
+    } else {
+        None
+    };
+    establish_with_tls(
+        web_client_id,
+        Some(format!("session_token={}", session_token)),
+        server_base_url,
+        session_name,
+        tls_config,
+        declaration,
+    )
+    .await
+}
+
+async fn establish_with_tls(
+    web_client_id: &str,
+    cookie_header: Option<String>,
+    server_base_url: &str,
+    session_name: &str,
+    tls_config: Option<Arc<rustls::ClientConfig>>,
+    declaration: ClientDeclaration,
+) -> Result<WebSocketConnections, Box<dyn std::error::Error>> {
+    let endpoint =
+        zellij_utils::remote_http::Endpoint::parse(server_base_url).map_err(|e| e.to_string())?;
+    let host = endpoint.host.clone();
+    let port = endpoint.port;
+    let is_tls = endpoint.is_tls;
 
     let ws_protocol = if is_tls { "wss" } else { "ws" };
-    let base_host = format!("{}:{}", host, port);
+    let base_host = endpoint.host_header.clone();
 
     let size_query = declaration.query();
 
@@ -287,20 +362,13 @@ pub async fn establish_websocket_connections(
         .header("Sec-WebSocket-Version", "13");
 
     // Add cookies if available
-    if let Some(cookie_header) = http_client.get_cookie_header() {
+    if let Some(cookie_header) = cookie_header {
         terminal_request = terminal_request.header("Cookie", &cookie_header);
         control_request = control_request.header("Cookie", &cookie_header);
     }
 
     let terminal_request = terminal_request.body(())?;
     let control_request = control_request.body(())?;
-
-    // Build TLS config (only for wss://)
-    let tls_config = if is_tls {
-        Some(build_tls_config(ca_cert, insecure)?)
-    } else {
-        None
-    };
 
     // Connect to both WebSockets
     let terminal_ws = connect_ws(terminal_request, &host, port, tls_config.clone()).await?;
@@ -329,6 +397,34 @@ mod tests {
     }
 
     #[test]
+    fn a_switching_client_names_the_session_it_left_and_this_machine() {
+        use zellij_utils::session_history::{home_entry, SwitchContext};
+        let host = zellij_utils::session_index::hostname();
+        let on_this_machine = |name: &str| match host.as_ref() {
+            Some(host) => format!("{} on {}", name, host),
+            None => name.to_owned(),
+        };
+        let from_here = SwitchContext {
+            from_session: Some("A-laptop".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(
+            came_from_label(Some(&from_here)),
+            Some(on_this_machine("A-laptop"))
+        );
+        let from_further = SwitchContext {
+            from_session: home_entry("C-desk on desk"),
+            ..Default::default()
+        };
+        assert_eq!(
+            came_from_label(Some(&from_further)),
+            Some(on_this_machine("C-desk on desk"))
+        );
+        assert_eq!(came_from_label(Some(&SwitchContext::default())), None);
+        assert_eq!(came_from_label(None), None);
+    }
+
+    #[test]
     fn a_window_declares_its_own_grid_its_measured_cell_and_that_it_is_structured() {
         let declaration = ClientDeclaration {
             size: Some(Size {
@@ -340,10 +436,31 @@ mod tests {
                 height: 18,
             }),
             structured: true,
+            focus: None,
+            came_from: None,
         };
         assert_eq!(
             declaration.query(),
             "&rows=40&cols=120&cell_width=7&cell_height=18&structured=true"
+        );
+        let from_afar = ClientDeclaration {
+            came_from: Some("A-laptop on laptop".to_owned()),
+            ..declaration.clone()
+        };
+        assert!(
+            from_afar
+                .query()
+                .ends_with("&came_from=A-laptop%20on%20laptop"),
+            "{}",
+            from_afar.query()
+        );
+        let focused = ClientDeclaration {
+            focus: Some((4, false)),
+            ..declaration
+        };
+        assert_eq!(
+            focused.query(),
+            "&rows=40&cols=120&cell_width=7&cell_height=18&structured=true&pane_id=4&pane_is_plugin=false"
         );
     }
 }
