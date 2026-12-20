@@ -94,7 +94,7 @@ pub fn create_first_message(
         config_opts.web_sharing = Some(WebSharing::On);
         let cli_assets = CliAssets {
             config_file_path,
-            config_dir: None,
+            config_dir: super::CONFIG_DIR.get().cloned(),
             should_ignore_config: false,
             configuration_options: Some(config_opts),
             layout: layout_info,
@@ -116,7 +116,7 @@ pub fn create_first_message(
     } else {
         let cli_assets = CliAssets {
             config_file_path,
-            config_dir: None,
+            config_dir: super::CONFIG_DIR.get().cloned(),
             should_ignore_config: false,
             configuration_options: Some(config_opts),
             layout: None,

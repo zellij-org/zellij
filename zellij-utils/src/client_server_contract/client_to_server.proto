@@ -18,8 +18,6 @@ message ClientToServerMsg {
     ClientExitedMsg client_exited = 11;
     KillSessionMsg kill_session = 12;
     ConnStatusMsg conn_status = 13;
-    WebServerStartedMsg web_server_started = 14;
-    FailedToStartWebServerMsg failed_to_start_web_server = 15;
     AttachWatcherClientMsg attach_watcher_client = 16;
     SubscribeToPaneRendersMsg subscribe_to_pane_renders = 17;
     DesktopNotificationResponseMsg desktop_notification_response = 18;
@@ -43,7 +41,9 @@ message ClientToServerMsg {
     AdoptSessionHistoryMsg adopt_session_history = 36;
     ClipboardPasteSupportMsg clipboard_paste_support = 37;
     SubscribeToEventsMsg subscribe_to_events = 38;
+    SetWebSharingMsg set_web_sharing = 39;
   }
+  reserved 14, 15;
 }
 
 message DetachSessionMsg {
@@ -112,14 +112,6 @@ message ConnStatusMsg {
   // Empty message (just indicates connection status request)
 }
 
-message WebServerStartedMsg {
-  string base_url = 1;
-}
-
-message FailedToStartWebServerMsg {
-  string error = 1;
-}
-
 message SubscribeToPaneRendersMsg {
   repeated PaneId pane_ids = 1;
   optional uint32 scrollback = 2;
@@ -181,6 +173,10 @@ message RequestSessionPreviewMsg {
 
 message RequestSessionAttentionMsg {
   bool include_command_text = 1;
+}
+
+message SetWebSharingMsg {
+  bool share = 1;
 }
 
 message PeerAttentionChangedMsg {

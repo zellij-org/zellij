@@ -45,6 +45,9 @@ pub type TabIndex = u32;
 
 const ORIGIN_PANE_ID_ENV_VAR: &str = "ZELLIJ_ORIGIN_PANE_ID";
 const PANE_ID_ENV_VAR: &str = "ZELLIJ_PANE_ID";
+// An editor command that hands the file to another process and returns (`code` without
+// `--wait`) closes its pane before that process has read the file
+const SCROLLBACK_DUMP_GRACE_PERIOD: std::time::Duration = std::time::Duration::from_secs(10);
 
 fn pane_env_with_origin(pane_env: &PaneEnv, origin_pane_id: Option<PaneId>) -> PaneEnv {
     let mut pane_env = pane_env.clone();
@@ -257,6 +260,9 @@ pub(crate) struct Pty {
     terminals_with_shell_cwd: HashSet<u32>,
     resurrect_commands: HashMap<u32, ResurrectCommand>,
     session_id: Option<String>,
+    scrollback_dumps: HashMap<u32, PathBuf>, // editor terminal_id => the scrollback dump it edits
+    closed_scrollback_dumps: Arc<std::sync::Mutex<HashSet<PathBuf>>>, // waiting to be deleted
+    scrollback_dump_grace_period: std::time::Duration,
 }
 
 pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: String) -> Result<()> {
@@ -511,30 +517,7 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
                 client_tab_index_or_pane_id,
                 _completion_tx,
             ) => {
-                let err_context = || format!("failed to open in-place editor for client");
-
-                match pty.spawn_terminal(
-                    Some(TerminalAction::OpenFile(OpenFilePayload::new(
-                        temp_file,
-                        line_number,
-                        None,
-                    ))),
-                    client_tab_index_or_pane_id,
-                    None,
-                ) {
-                    Ok((pid, _starts_held)) => {
-                        pty.bus
-                            .senders
-                            .send_to_screen(ScreenInstruction::OpenInPlaceEditor(
-                                PaneId::Terminal(pid),
-                                client_tab_index_or_pane_id,
-                            ))
-                            .with_context(err_context)?;
-                    },
-                    Err(e) => {
-                        Err::<(), _>(e).with_context(err_context).non_fatal();
-                    },
-                }
+                pty.open_in_place_editor(temp_file, line_number, client_tab_index_or_pane_id)?;
             },
             PtyInstruction::UpdateActivePane(pane_id, client_id) => {
                 pty.set_active_pane(pane_id, client_id);
@@ -1040,6 +1023,9 @@ impl Pty {
             terminals_with_shell_cwd: HashSet::new(),
             resurrect_commands: HashMap::new(),
             session_id: None,
+            scrollback_dumps: HashMap::new(),
+            closed_scrollback_dumps: Arc::new(std::sync::Mutex::new(HashSet::new())),
+            scrollback_dump_grace_period: SCROLLBACK_DUMP_GRACE_PERIOD,
         }
     }
     pub fn get_default_terminal(
@@ -2006,12 +1992,68 @@ impl Pty {
             Some(Run::Plugin(_)) => Ok(None),
         }
     }
+    fn open_in_place_editor(
+        &mut self,
+        scrollback_dump: PathBuf,
+        line_number: Option<usize>,
+        client_tab_index_or_pane_id: ClientTabIndexOrPaneId,
+    ) -> Result<()> {
+        let err_context = || format!("failed to open in-place editor for client");
+
+        match self.spawn_terminal(
+            Some(TerminalAction::OpenFile(OpenFilePayload::new(
+                scrollback_dump.clone(),
+                line_number,
+                None,
+            ))),
+            client_tab_index_or_pane_id,
+            None,
+        ) {
+            Ok((pid, _starts_held)) => {
+                self.scrollback_dumps.insert(pid, scrollback_dump);
+                self.bus
+                    .senders
+                    .send_to_screen(ScreenInstruction::OpenInPlaceEditor(
+                        PaneId::Terminal(pid),
+                        client_tab_index_or_pane_id,
+                    ))
+                    .with_context(err_context)?;
+            },
+            Err(e) => {
+                delete_scrollback_dump(&scrollback_dump);
+                Err::<(), _>(e).with_context(err_context).non_fatal();
+            },
+        }
+        Ok(())
+    }
+    fn delete_scrollback_dump_after_grace_period(&self, scrollback_dump: PathBuf) {
+        self.closed_scrollback_dumps
+            .lock()
+            .unwrap()
+            .insert(scrollback_dump.clone());
+        let closed_scrollback_dumps = self.closed_scrollback_dumps.clone();
+        let grace_period = self.scrollback_dump_grace_period;
+        async_runtime().spawn(async move {
+            tokio::time::sleep(grace_period).await;
+            // at the end of the session, the dump is deleted without waiting
+            if closed_scrollback_dumps
+                .lock()
+                .unwrap()
+                .remove(&scrollback_dump)
+            {
+                delete_scrollback_dump(&scrollback_dump);
+            }
+        });
+    }
     pub fn close_pane(&mut self, id: PaneId) -> Result<()> {
         let err_context = || format!("failed to close for pane {id:?}");
         match id {
             PaneId::Terminal(id) => {
                 if let Some(handle) = self.task_handles.remove(&id) {
                     handle.abort();
+                }
+                if let Some(scrollback_dump) = self.scrollback_dumps.remove(&id) {
+                    self.delete_scrollback_dump_after_grace_period(scrollback_dump);
                 }
                 if let Some(child_pid) = self.id_to_child_pid.remove(&id) {
                     let err_context = || format!("failed to kill child processes for pane {id}");
@@ -2710,6 +2752,33 @@ impl Drop for Pty {
             self.close_pane(PaneId::Terminal(id))
                 .with_context(|| format!("failed to close pane for pid {id}"))
                 .fatal();
+        }
+        // the dumps of editors still open, and of those closed within the grace period
+        let closed_scrollback_dumps: Vec<PathBuf> = self
+            .closed_scrollback_dumps
+            .lock()
+            .unwrap()
+            .drain()
+            .collect();
+        for scrollback_dump in self
+            .scrollback_dumps
+            .drain()
+            .map(|(_, scrollback_dump)| scrollback_dump)
+            .chain(closed_scrollback_dumps)
+        {
+            delete_scrollback_dump(&scrollback_dump);
+        }
+    }
+}
+
+fn delete_scrollback_dump(scrollback_dump: &Path) {
+    if let Err(e) = std::fs::remove_file(scrollback_dump) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            log::warn!(
+                "failed to delete scrollback dump {:?}: {}",
+                scrollback_dump,
+                e
+            );
         }
     }
 }

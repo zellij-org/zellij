@@ -81,7 +81,16 @@ impl ActionRunner {
         } else {
             self.queues.insert(client_id, (owner.to_owned(), id, queue));
         }
-        run_action(first, Self::context(owner, id));
+        self.start(owner, client_id, id, first);
+    }
+
+    /// Runs one of the sequence's actions. One a plugin can't run ends the sequence: no
+    /// `ActionComplete` would come to start the next.
+    fn start(&mut self, owner: &str, client_id: ClientId, id: u64, action: Action) {
+        if let Err(error) = run_action(action, Self::context(owner, id)) {
+            self.queues.remove(&client_id);
+            eprintln!("Not running the rest of the click's actions: {error}");
+        }
     }
 
     pub fn action_completed(&mut self, owner: &str, client_id: ClientId, event: &Event) -> bool {
@@ -103,7 +112,7 @@ impl ActionRunner {
                 if queue.is_empty() {
                     self.queues.remove(&client_id);
                 }
-                run_action(next, Self::context(owner, id));
+                self.start(owner, client_id, id, next);
             },
             None => {
                 self.queues.remove(&client_id);
@@ -156,6 +165,21 @@ mod tests {
         assert!(!runner.action_completed("status", 1, &completion("status", 1)));
         assert!(runner.action_completed("status", 1, &completion("status", 2)));
         assert_eq!(runner.pending_for(1), 0);
+    }
+
+    #[test]
+    fn an_action_a_plugin_cant_run_ends_the_sequence() {
+        let mut runner = ActionRunner::default();
+        runner.run("status", 1, vec![Action::ListClients, Action::ScrollUp]);
+        assert_eq!(runner.pending_for(1), 0, "the first action");
+        runner.run(
+            "status",
+            1,
+            vec![Action::ScrollUp, Action::ListClients, Action::Detach],
+        );
+        assert_eq!(runner.pending_for(1), 2);
+        assert!(runner.action_completed("status", 1, &completion("status", 2)));
+        assert_eq!(runner.pending_for(1), 0, "an action in the middle");
     }
 
     #[test]

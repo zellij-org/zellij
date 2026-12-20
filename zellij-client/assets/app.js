@@ -547,7 +547,6 @@ function initTerminal(config) {
     );
     window.term = term;
     const fitAddon = new FitAddon.FitAddon();
-    const clipboardAddon = new ClipboardAddon.ClipboardAddon();
 
     const { linkHandler, activateLink } = build_link_handler();
     const webLinksAddon = new WebLinksAddon.WebLinksAddon(
@@ -558,7 +557,11 @@ function initTerminal(config) {
 
     const webglAddon = new WebglAddon.WebglAddon();
     term.loadAddon(fitAddon);
-    term.loadAddon(clipboardAddon);
+    if (typeof ClipboardAddon !== "undefined") {
+        term.loadAddon(new ClipboardAddon.ClipboardAddon());
+    } else {
+        installOsc52Copy(term);
+    }
     term.loadAddon(webLinksAddon);
     webglAddon.onContextLoss((e) => {
         webglAddon.dispose();
@@ -567,6 +570,23 @@ function initTerminal(config) {
     term.open(document.getElementById("terminal"));
     term.focus();
     return { term, fitAddon };
+}
+
+function installOsc52Copy(term) {
+    term.parser.registerOscHandler(52, (data) => {
+        const separator = data.indexOf(";");
+        const payload = separator === -1 ? "" : data.slice(separator + 1);
+        if (payload === "" || payload === "?" || !navigator.clipboard) {
+            return true;
+        }
+        try {
+            const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+            navigator.clipboard
+                .writeText(new TextDecoder().decode(bytes))
+                .catch(() => {});
+        } catch (e) {}
+        return true;
+    });
 }
 
 const MIN_FONT_SIZE_PX = 6;

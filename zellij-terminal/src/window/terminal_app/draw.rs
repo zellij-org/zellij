@@ -169,6 +169,7 @@ impl App {
         self.retained.refresh(
             SceneInputs {
                 state: &self.state,
+                bidi: self.options.bidi,
                 phase: self.timing.blink,
                 paints: &self.options.paints,
                 cursor: cursor,
@@ -190,6 +191,7 @@ impl App {
             &mut self.layer,
             SceneInputs {
                 state: &self.state,
+                bidi: self.options.bidi,
                 phase: self.timing.blink,
                 paints: &self.options.paints,
                 cursor: cursor,

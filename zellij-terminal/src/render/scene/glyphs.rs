@@ -1,5 +1,6 @@
 use crate::emulation::screen_buffer::Occupancy;
 use crate::render::atlas::{GlyphCache, Lookup};
+use crate::render::scene::bidi::RowBidi;
 use crate::render::scene::runs::region_of;
 use crate::render::scene::CellPaint;
 use crate::render::scene::GlyphQuad;
@@ -13,6 +14,26 @@ pub(super) fn push_glyphs(
     out: &mut RowScene,
     cache: &mut GlyphCache,
     entry: &RowCell,
+    origin: (i32, i32),
+    metrics: CellMetrics,
+    spill: u32,
+) {
+    push_glyph_char(
+        out,
+        cache,
+        entry,
+        entry.cell.character(),
+        origin,
+        metrics,
+        spill,
+    );
+}
+
+pub(super) fn push_glyph_char(
+    out: &mut RowScene,
+    cache: &mut GlyphCache,
+    entry: &RowCell,
+    character: char,
     (origin_x, origin_y): (i32, i32),
     metrics: CellMetrics,
     spill: u32,
@@ -24,7 +45,6 @@ pub(super) fn push_glyphs(
     } else {
         1
     };
-    let character = cell.character();
     if is_invisible(character) {
         return;
     }
@@ -57,17 +77,29 @@ pub(super) fn spill_room(
     row: usize,
     col: usize,
 ) -> u32 {
-    let Some(next) = cells.get(col + 1) else {
+    spill_room_visual(cells, &RowBidi::default(), geometry, row, col)
+}
+
+pub(super) fn spill_room_visual(
+    cells: &[RowCell],
+    bidi: &RowBidi,
+    geometry: &GeometryRecord,
+    row: usize,
+    visual: usize,
+) -> u32 {
+    if visual + 1 >= cells.len() || bidi.is_rtl(visual) || bidi.is_rtl(visual + 1) {
         return 0;
-    };
-    let spreads = cells[col].occupancy == Occupancy::Single
+    }
+    let current = &cells[bidi.logical_col(visual)];
+    let next = &cells[bidi.logical_col(visual + 1)];
+    let spreads = current.occupancy == Occupancy::Single
         && next.occupancy == Occupancy::Single
         && !next.composing
         && !next.held
         && !next.complex
         && next.cell.character() == ' '
-        && region_of(geometry, row, col).is_some()
-        && region_of(geometry, row, col) == region_of(geometry, row, col + 1);
+        && region_of(geometry, row, visual).is_some()
+        && region_of(geometry, row, visual) == region_of(geometry, row, visual + 1);
     u32::from(spreads)
 }
 

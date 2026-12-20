@@ -368,6 +368,8 @@ fn main() {
         opts.new_session_with_layout = None;
         opts.layout = Some(layout_for_new_session.clone());
         commands::start_client(opts);
+    } else if let Some(Command::Remote(remote_command)) = &opts.command {
+        commands::remote_command(remote_command.clone());
     } else if let Some(Command::Web(web_opts)) = &opts.command {
         if web_opts.get_start() {
             let daemonize = web_opts.daemonize;
@@ -399,6 +401,10 @@ fn main() {
             if let Some(port) = web_opts.port {
                 config_options.web_server_port = Some(port);
             }
+            if web_opts.cert.is_some() {
+                config_options.web_server_cert = web_opts.cert.clone();
+            }
+            commands::print_web_server_fingerprint(&config_options);
             let web_server_base_url = web_server_base_url_from_config(config_options);
             match commands::web_server_status(&web_server_base_url, web_opts.timeout) {
                 Ok(version) => {

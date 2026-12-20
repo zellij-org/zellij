@@ -7,7 +7,7 @@ use crate::web_client::message_handlers::{
     parse_stdin, render_to_client, send_control_messages_to_client, StdinSession,
 };
 use crate::web_client::server_listener::zellij_server_listener;
-use crate::web_client::types::{AppState, ControlParams, TerminalParams};
+use crate::web_client::types::{AppState, ControlParams, RelayInput, TerminalParams};
 
 use axum::{
     extract::{
@@ -130,15 +130,20 @@ async fn handle_ws_control(socket: WebSocket, params: ControlParams, state: AppS
     let mut heartbeat = Heartbeat::new(PING_INTERVAL, PONG_TIMEOUT);
 
     let send_message_to_server = |deserialized_msg: WebClientToWebServerControlMessage| {
-        let (client_os_api, is_structured) = {
+        let (client_os_api, is_structured, relay) = {
             let connection_table = state.connection_table.lock().unwrap();
             (
                 connection_table
                     .get_client_os_api(&deserialized_msg.web_client_id)
                     .cloned(),
                 connection_table.is_client_structured(&deserialized_msg.web_client_id),
+                connection_table.relay_input(&deserialized_msg.web_client_id),
             )
         };
+        if let Some(relay) = relay {
+            let _ = relay.send(RelayInput::Control(deserialized_msg.payload));
+            return;
+        }
         let Some(client_connection) = client_os_api else {
             log::error!("Unknown web_client_id: {}", deserialized_msg.web_client_id);
             return;
@@ -233,6 +238,9 @@ async fn handle_ws_terminal(
         _ => None,
     };
     let is_structured_client = params.structured.unwrap_or(false);
+    let focus_pane = params
+        .pane_id
+        .map(|pane_id| (pane_id, params.pane_is_plugin.unwrap_or(false)));
     let web_client_id = params.web_client_id;
 
     // Verify the session token owns this web_client_id
@@ -271,6 +279,7 @@ async fn handle_ws_terminal(
     let (attachment_complete_tx, attachment_complete_rx) = tokio::sync::oneshot::channel();
 
     zellij_server_listener(
+        tokio::runtime::Handle::current(),
         os_input.clone(),
         state.connection_table.clone(),
         session_name.map(|p| p.0),
@@ -284,6 +293,8 @@ async fn handle_ws_terminal(
         client_pixel_dims,
         state.pending_welcome_sessions.clone(),
         is_structured_client,
+        focus_pane,
+        params.came_from.clone(),
     );
 
     let terminal_channel_cancellation_token = CancellationToken::new();
@@ -380,6 +391,22 @@ async fn handle_ws_terminal(
                 continue;
             },
         };
+        if let Message::Binary(_) | Message::Text(_) = &msg {
+            let relay = state
+                .connection_table
+                .lock()
+                .unwrap()
+                .relay_input(&web_client_id);
+            if let Some(relay) = relay {
+                let bytes = match &msg {
+                    Message::Binary(buf) => buf.to_vec(),
+                    Message::Text(text) => text.as_bytes().to_vec(),
+                    _ => vec![],
+                };
+                let _ = relay.send(RelayInput::Terminal(bytes));
+                continue;
+            }
+        }
         match msg {
             Message::Binary(buf) => {
                 let Some(client_connection) = state
@@ -433,6 +460,15 @@ async fn handle_ws_terminal(
                 log::error!("Unsupported websocket msg type");
             },
         }
+    }
+    if let Some(relay) = state
+        .connection_table
+        .lock()
+        .unwrap()
+        .relays
+        .remove(&web_client_id)
+    {
+        relay.cancel.cancel();
     }
     os_input.send_to_server(ClientToServerMsg::ClientExited);
 }

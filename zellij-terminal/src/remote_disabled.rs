@@ -22,6 +22,8 @@ pub fn connect(
     _attach: &AttachArgs,
     _geometry: Geometry,
     _local_config: LocalConfig,
+    _focus: Option<(u32, bool)>,
+    _came_from: Option<String>,
 ) -> Result<Connection> {
     bail!("This zellij was built without web server support, so it cannot reach a remote session.")
 }

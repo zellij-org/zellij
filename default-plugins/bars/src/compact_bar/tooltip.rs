@@ -231,13 +231,13 @@ impl<'a> TooltipRenderer<'a> {
                 if base_x + x + total_element_width > cols {
                     let remaining_space = cols.saturating_sub(base_x + x);
                     let ellipsis = Text::from("...").opaque();
-                    print_text_with_coordinates(
-                        ellipsis,
+                    crate::output::emit(&serialize_text_with_coordinates(
+                        &ellipsis,
                         origin_x + base_x + x,
                         origin_y + base_y,
                         Some(remaining_space),
                         None,
-                    );
+                    ));
                     break;
                 }
 
@@ -249,33 +249,33 @@ impl<'a> TooltipRenderer<'a> {
                 } else {
                     ribbon
                 };
-                print_text_with_coordinates(
-                    text.opaque(),
+                crate::output::emit(&serialize_text_with_coordinates(
+                    &text.opaque(),
                     origin_x + base_x + x,
                     origin_y + base_y,
                     None,
                     None,
-                );
-                print_ribbon_with_coordinates(
-                    ribbon,
+                ));
+                crate::output::emit(&serialize_ribbon_with_coordinates(
+                    &ribbon,
                     origin_x + base_x + x + text_width,
                     origin_y + base_y,
                     None,
                     None,
-                );
+                ));
             }
         } else {
             let (table, tooltip_rows, tooltip_columns) =
                 self.other_mode_tooltip(current_mode, hovered);
             let base_x = cols.saturating_sub(tooltip_columns) / 2;
             let base_y = rows.saturating_sub(tooltip_rows) / 2;
-            print_table_with_coordinates(
-                table,
+            crate::output::emit(&serialize_table_with_coordinates(
+                &table,
                 self.origin.0 + base_x,
                 self.origin.1 + base_y,
                 None,
                 None,
-            );
+            ));
         }
     }
 

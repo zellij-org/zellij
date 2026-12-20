@@ -20,4 +20,6 @@ enum PermissionType {
   RunActionsAsUser = 14;
   WriteToClipboard = 15;
   ReadSessionEnvironmentVariables = 16;
+  ManageRemoteConnections = 17;
+  ReadDiagnostics = 18;
 }

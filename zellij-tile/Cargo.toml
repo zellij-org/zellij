@@ -14,3 +14,7 @@ strum = { workspace = true }
 strum_macros = { workspace = true }
 unicode-width = { workspace = true }
 zellij-utils = { workspace = true }
+
+[features]
+disable_automatic_asset_installation = ["zellij-utils/disable_automatic_asset_installation"]
+regenerate_protobuf = ["zellij-utils/regenerate_protobuf"]

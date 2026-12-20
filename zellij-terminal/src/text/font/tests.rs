@@ -1743,3 +1743,30 @@ fn a_chosen_family_is_used_even_when_system_fonts_are_off() {
         "system_fonts off still consulted the system for a missing character"
     );
 }
+
+#[cfg(feature = "system_fonts")]
+#[test]
+fn the_system_font_stack_takes_iosevka_term_and_its_fallbacks_from_the_system() {
+    let Some(discovery) = synthetic_discovery() else {
+        return;
+    };
+    let mut stack = FontStack::from_system_fonts(&FontOptions::default(), discovery).unwrap();
+    let latin = stack.lookup(FaceStyle::Regular, 'a').unwrap();
+    assert!(stack.is_primary(latin.font));
+    let ideograph = stack.lookup(FaceStyle::Regular, '\u{6f22}').unwrap();
+    assert!(!stack.is_primary(ideograph.font));
+    assert!(stack.lookup(FaceStyle::Regular, '\u{e0b0}').is_some());
+}
+
+#[cfg(feature = "system_fonts")]
+#[test]
+fn the_system_font_stack_refuses_to_start_without_any_monospace_font() {
+    let directory = tempfile::tempdir().unwrap();
+    let Some(discovery) = Discovery::synthetic(directory.path()) else {
+        return;
+    };
+    let error = FontStack::from_system_fonts(&FontOptions::default(), discovery)
+        .err()
+        .expect("a system without fonts cannot draw text");
+    assert!(error.to_string().contains("no monospace font"));
+}

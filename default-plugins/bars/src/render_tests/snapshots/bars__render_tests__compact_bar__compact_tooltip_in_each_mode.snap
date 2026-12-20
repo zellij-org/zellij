@@ -1,0 +1,1044 @@
+---
+source: default-plugins/bars/src/render_tests/compact_bar.rs
+expression: report.finish()
+---
+== Rgb, simplified_ui false, Pane
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<n>/<Alt n>                                   - New pane    │
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>/<Alt ↓>/<Alt ↑>/<Alt j>/<Alt k> - Move focus  │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccc│
+ 6 │<x>                                           - Close pane  │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │<c>                                           - Rename pane │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<f>                                           - Toggle fulls│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<Alt f>/<w>                                   - Show/hide fl│
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+10 │<e>                                           - Float or emb│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<Shift z>                                     - Show/hide ba│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │<s>                                           - New stacked │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+13 │<Shift s>                                     - Show stack t│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+14 │<d>/<r>                                       - Split right/│
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+15 │down                                                        │
+   │ccccccccccccccccccccc.......................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Tab
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │.........aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.........│
+ 5 │         <hjkl>/<←↓↑→> - Move tab focus                     │
+   │.........bbbbbbbbbbbbbccccccccccccccccccccccccccccc.........│
+ 6 │         <n>           - New tab                            │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 7 │         <x>           - Close tab                          │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 8 │         <r>           - Rename tab                         │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 9 │         <s>           - Sync panes in tab                  │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+10 │         <b>           - Break pane to new tab              │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+11 │         <[]>          - Break pane to adjacent tab         │
+   │.........bbbbcccccccccccccccccccccccccccccccccccccc.........│
+12 │         <TAB>         - Circle tab focus                   │
+   │.........bbbbbccccccccccccccccccccccccccccccccccccc.........│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Resize
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │............................................................│
+ 7 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..│
+ 8 │ <+->/<Alt +>/<Alt ->/<Alt => - Increase or decrease size   │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccc..│
+ 9 │ <hjkl>/<←↓↑→>                - Increase size in direction  │
+   │.bbbbbbbbbbbbbcccccccccccccccccccccccccccccccccccccccccccc..│
+10 │ <HJKL>                       - Decrease size in direction  │
+   │.bbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc..│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Move
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │............................................................│
+ 7 │                                                            │
+   │............................................................│
+ 8 │                                                            │
+   │.................aaaaaaaaaaaaaaaaaaaaaaaaa..................│
+ 9 │                 <hjkl>/<←↓↑→> - Move pane                  │
+   │.................bbbbbbbbbbbbbcccccccccccc..................│
+10 │                                                            │
+   │............................................................│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Scroll
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 7 │<jk>/<↓↑>                               - Scroll            │
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<d>/<u>                                 - Scroll half Page  │
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<hl>/<←→>/<PgUp|PgDn>/<Ctrl b>/<Ctrl f> - Scroll page       │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccc│
+10 │<s>                                     - Search            │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<e>                                     - Open pane scrollba│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │ck in editor                                                │
+   │cccccccccccc................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Search
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.│
+ 6 │ <jk>/<↓↑>                               - Scroll           │
+   │.bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc.│
+ 7 │ <hl>/<←→>/<PgUp|PgDn>/<Ctrl b>/<Ctrl f> - Scroll page      │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccc.│
+ 8 │ <d>/<u>                                 - Scroll half Page │
+   │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+ 9 │ <n>/<p>                                 - Search           │
+   │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+10 │ <c>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+11 │ <w>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+12 │ <o>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Session
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │...................aaaaaaaaaaaaaaaaaaaaa....................│
+ 6 │                   <i> - Inbox                              │
+   │...................bbbcccccccccccccccccc....................│
+ 7 │                   <d> - Detach                             │
+   │...................bbbcccccccccccccccccc....................│
+ 8 │                   <r> - Rename session                     │
+   │...................bbbcccccccccccccccccc....................│
+ 9 │                   <w> - Session manager                    │
+   │...................bbbcccccccccccccccccc....................│
+10 │                   <p> - Plugin manager                     │
+   │...................bbbcccccccccccccccccc....................│
+11 │                   <c> - Settings                           │
+   │...................bbbcccccccccccccccccc....................│
+12 │                   <a> - About Zellij                       │
+   │...................bbbcccccccccccccccccc....................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== Rgb, simplified_ui false, Normal
+== width 200
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== width 120
+ 0 │                                                                                                                        │
+   │........................................................................................................................│
+ 1 │        Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit          │
+   │........aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.........│
+ 2 │                                                                                                                        │
+   │........................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== width 80
+ 0 │                                                                                │
+   │................................................................................│
+ 1 │Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll ...    │
+   │aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdeeeeeee│
+ 2 │                                                                                │
+   │................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 40
+ 0 │                                        │
+   │........................................│
+ 1 │Ctrl g  Lock  p  Pane  t  Tab ... │
+   │aaaaaaabccccccdaaabccccccdaaabcccccdeeee│
+ 2 │                                        │
+   │........................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base bg=text_unselected.bg bold
+
+
+== EightBit, simplified_ui true, Pane
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<n>/<Alt n>                                   - New pane    │
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>/<Alt ↓>/<Alt ↑>/<Alt j>/<Alt k> - Move focus  │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccc│
+ 6 │<x>                                           - Close pane  │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │<c>                                           - Rename pane │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<f>                                           - Toggle fulls│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<Alt f>/<w>                                   - Show/hide fl│
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+10 │<e>                                           - Float or emb│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<Shift z>                                     - Show/hide ba│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │<s>                                           - New stacked │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+13 │<Shift s>                                     - Show stack t│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+14 │<d>/<r>                                       - Split right/│
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+15 │down                                                        │
+   │ccccccccccccccccccccc.......................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Tab
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │.........aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.........│
+ 5 │         <hjkl>/<←↓↑→> - Move tab focus                     │
+   │.........bbbbbbbbbbbbbccccccccccccccccccccccccccccc.........│
+ 6 │         <n>           - New tab                            │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 7 │         <x>           - Close tab                          │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 8 │         <r>           - Rename tab                         │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 9 │         <s>           - Sync panes in tab                  │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+10 │         <b>           - Break pane to new tab              │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+11 │         <[]>          - Break pane to adjacent tab         │
+   │.........bbbbcccccccccccccccccccccccccccccccccccccc.........│
+12 │         <TAB>         - Circle tab focus                   │
+   │.........bbbbbccccccccccccccccccccccccccccccccccccc.........│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Resize
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │............................................................│
+ 7 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..│
+ 8 │ <+->/<Alt +>/<Alt ->/<Alt => - Increase or decrease size   │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccc..│
+ 9 │ <hjkl>/<←↓↑→>                - Increase size in direction  │
+   │.bbbbbbbbbbbbbcccccccccccccccccccccccccccccccccccccccccccc..│
+10 │ <HJKL>                       - Decrease size in direction  │
+   │.bbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc..│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Move
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │............................................................│
+ 7 │                                                            │
+   │............................................................│
+ 8 │                                                            │
+   │.................aaaaaaaaaaaaaaaaaaaaaaaaa..................│
+ 9 │                 <hjkl>/<←↓↑→> - Move pane                  │
+   │.................bbbbbbbbbbbbbcccccccccccc..................│
+10 │                                                            │
+   │............................................................│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Scroll
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 7 │<jk>/<↓↑>                               - Scroll            │
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<d>/<u>                                 - Scroll half Page  │
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<hl>/<←→>/<PgUp|PgDn>/<Ctrl b>/<Ctrl f> - Scroll page       │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccc│
+10 │<s>                                     - Search            │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<e>                                     - Open pane scrollba│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │ck in editor                                                │
+   │cccccccccccc................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Search
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.│
+ 6 │ <jk>/<↓↑>                               - Scroll           │
+   │.bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc.│
+ 7 │ <hl>/<←→>/<PgUp|PgDn>/<Ctrl b>/<Ctrl f> - Scroll page      │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccc.│
+ 8 │ <d>/<u>                                 - Scroll half Page │
+   │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+ 9 │ <n>/<p>                                 - Search           │
+   │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+10 │ <c>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+11 │ <w>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+12 │ <o>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Session
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │...................aaaaaaaaaaaaaaaaaaaaa....................│
+ 6 │                   <i> - Inbox                              │
+   │...................bbbcccccccccccccccccc....................│
+ 7 │                   <d> - Detach                             │
+   │...................bbbcccccccccccccccccc....................│
+ 8 │                   <r> - Rename session                     │
+   │...................bbbcccccccccccccccccc....................│
+ 9 │                   <w> - Session manager                    │
+   │...................bbbcccccccccccccccccc....................│
+10 │                   <p> - Plugin manager                     │
+   │...................bbbcccccccccccccccccc....................│
+11 │                   <c> - Settings                           │
+   │...................bbbcccccccccccccccccc....................│
+12 │                   <a> - About Zellij                       │
+   │...................bbbcccccccccccccccccc....................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== EightBit, simplified_ui true, Normal
+== width 200
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock    p  Pane    t  Tab    r  Resize    m  Move    s  Scroll    o  Session    Ctrl q  Quit                                                    │
+   │................................................aaaaaaabbbbbb..aaabbbbbb..aaabbbbb..aaabbbbbbbb..aaabbbbbb..aaabbbbbbbb..aaabbbbbbbbb..aaaaaaaabbbbbb...................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+
+== width 120
+ 0 │                                                                                                                        │
+   │........................................................................................................................│
+ 1 │        Ctrl g  Lock    p  Pane    t  Tab    r  Resize    m  Move    s  Scroll    o  Session    Ctrl q  Quit            │
+   │........aaaaaaabbbbbb..aaabbbbbb..aaabbbbb..aaabbbbbbbb..aaabbbbbb..aaabbbbbbbb..aaabbbbbbbbb..aaaaaaaabbbbbb...........│
+ 2 │                                                                                                                        │
+   │........................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+
+== width 80
+ 0 │                                                                                │
+   │................................................................................│
+ 1 │Ctrl g  Lock    p  Pane    t  Tab    r  Resize    m  Move    s  Scroll   ...    │
+   │aaaaaaabbbbbb..aaabbbbbb..aaabbbbb..aaabbbbbbbb..aaabbbbbb..aaabbbbbbbb..ccccccc│
+ 2 │                                                                                │
+   │................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 40
+ 0 │                                        │
+   │........................................│
+ 1 │Ctrl g  Lock    p  Pane    t  Tab   ... │
+   │aaaaaaabbbbbb..aaabbbbbb..aaabbbbb..cccc│
+ 2 │                                        │
+   │........................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=text_unselected.base bg=text_unselected.bg bold
+
+
+== RgbWithHover, simplified_ui false, Pane
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 4 │<n>/<Alt n>                                   - New pane    │
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 5 │<hjkl>/<←↓↑→>/<Alt ↓>/<Alt ↑>/<Alt j>/<Alt k> - Move focus  │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccc│
+ 6 │<x>                                           - Close pane  │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │<c>                                           - Rename pane │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<f>                                           - Toggle fulls│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<Alt f>/<w>                                   - Show/hide fl│
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+10 │<e>                                           - Float or emb│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<Shift z>                                     - Show/hide ba│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │<s>                                           - New stacked │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+13 │<Shift s>                                     - Show stack t│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+14 │<d>/<r>                                       - Split right/│
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+15 │down                                                        │
+   │ccccccccccccccccccccc.......................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Tab
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │.........aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.........│
+ 5 │         <hjkl>/<←↓↑→> - Move tab focus                     │
+   │.........bbbbbbbbbbbbbccccccccccccccccccccccccccccc.........│
+ 6 │         <n>           - New tab                            │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 7 │         <x>           - Close tab                          │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 8 │         <r>           - Rename tab                         │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+ 9 │         <s>           - Sync panes in tab                  │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+10 │         <b>           - Break pane to new tab              │
+   │.........bbbccccccccccccccccccccccccccccccccccccccc.........│
+11 │         <[]>          - Break pane to adjacent tab         │
+   │.........bbbbcccccccccccccccccccccccccccccccccccccc.........│
+12 │         <TAB>         - Circle tab focus                   │
+   │.........bbbbbccccccccccccccccccccccccccccccccccccc.........│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Resize
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │............................................................│
+ 7 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..│
+ 8 │ <+->/<Alt +>/<Alt ->/<Alt => - Increase or decrease size   │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccc..│
+ 9 │ <hjkl>/<←↓↑→>                - Increase size in direction  │
+   │.bbbbbbbbbbbbbcccccccccccccccccccccccccccccccccccccccccccc..│
+10 │ <HJKL>                       - Decrease size in direction  │
+   │.bbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc..│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Move
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │............................................................│
+ 7 │                                                            │
+   │............................................................│
+ 8 │                                                            │
+   │.................aaaaaaaaaaaaaaaaaaaaaaaaa..................│
+ 9 │                 <hjkl>/<←↓↑→> - Move pane                  │
+   │.................bbbbbbbbbbbbbcccccccccccc..................│
+10 │                                                            │
+   │............................................................│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Scroll
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 7 │<jk>/<↓↑>                               - Scroll            │
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<d>/<u>                                 - Scroll half Page  │
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<hl>/<←→>/<PgUp|PgDn>/<Ctrl b>/<Ctrl f> - Scroll page       │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccc│
+10 │<s>                                     - Search            │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<e>                                     - Open pane scrollba│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │ck in editor                                                │
+   │cccccccccccc................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Search
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.│
+ 6 │ <jk>/<↓↑>                               - Scroll           │
+   │.bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc.│
+ 7 │ <hl>/<←→>/<PgUp|PgDn>/<Ctrl b>/<Ctrl f> - Scroll page      │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccc.│
+ 8 │ <d>/<u>                                 - Scroll half Page │
+   │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+ 9 │ <n>/<p>                                 - Search           │
+   │.bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+10 │ <c>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+11 │ <w>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+12 │ <o>                                     - Other action     │
+   │.bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccc.│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Session
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │...................aaaaaaaaaaaaaaaaaaaaa....................│
+ 6 │                   <i> - Inbox                              │
+   │...................bbbcccccccccccccccccc....................│
+ 7 │                   <d> - Detach                             │
+   │...................bbbcccccccccccccccccc....................│
+ 8 │                   <r> - Rename session                     │
+   │...................bbbcccccccccccccccccc....................│
+ 9 │                   <w> - Session manager                    │
+   │...................bbbcccccccccccccccccc....................│
+10 │                   <p> - Plugin manager                     │
+   │...................bbbcccccccccccccccccc....................│
+11 │                   <c> - Settings                           │
+   │...................bbbcccccccccccccccccc....................│
+12 │                   <a> - About Zellij                       │
+   │...................bbbcccccccccccccccccc....................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+16 │                                                            │
+   │............................................................│
+17 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+
+== RgbWithHover, simplified_ui false, Normal
+== width 200
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== width 120
+ 0 │                                                                                                                        │
+   │........................................................................................................................│
+ 1 │        Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit          │
+   │........aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.........│
+ 2 │                                                                                                                        │
+   │........................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+
+== width 80
+ 0 │                                                                                │
+   │................................................................................│
+ 1 │Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll ...    │
+   │aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdeeeeeee│
+ 2 │                                                                                │
+   │................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 40
+ 0 │                                        │
+   │........................................│
+ 1 │Ctrl g  Lock  p  Pane  t  Tab ... │
+   │aaaaaaabccccccdaaabccccccdaaabcccccdeeee│
+ 2 │                                        │
+   │........................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.base bg=text_unselected.bg bold

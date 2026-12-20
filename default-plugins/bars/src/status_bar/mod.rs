@@ -5,17 +5,11 @@ mod second_line;
 mod session_hints;
 mod tip;
 
-use ansi_term::{
-    unstyle, ANSIString, ANSIStrings,
-    Colour::{Fixed, RGB},
-    Style,
-};
-
+use crate::painting::{Ink, PaintStyle, Painted, PaintedLine};
 use std::collections::BTreeMap;
 use std::fmt::{Display, Error, Formatter};
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::{palette_match, style};
 
 use first_line::first_line;
 use one_line_ui::one_line_ui;
@@ -24,7 +18,6 @@ use second_line::{
     fullscreen_panes_to_hide, keybinds, locked_floating_panes_are_visible,
     locked_fullscreen_panes_to_hide, system_clipboard_error, text_copied_hint,
 };
-use tip::utils::get_cached_tip_name;
 
 use crate::click_actions::{region_at, ActionRunner, ClickRegion};
 use crate::keybinds::KeybindStore;
@@ -36,8 +29,23 @@ const RUNNER_OWNER: &str = "status-bar";
 static ARROW_SEPARATOR: &str = "";
 static MORE_MSG: &str = " ... ";
 
-pub(crate) fn unstyled_len(strings: &ANSIStrings) -> usize {
-    zellij_tile::graphemes::display_width(&unstyle(strings))
+#[cfg(not(test))]
+fn initial_tip_name() -> String {
+    tip::utils::get_cached_tip_name()
+}
+
+#[cfg(test)]
+fn initial_tip_name() -> String {
+    String::from("quicknav")
+}
+
+#[cfg(test)]
+pub(crate) fn tip_names() -> Vec<&'static str> {
+    tip::data::TIPS.keys().copied().collect()
+}
+
+pub(crate) fn unstyled_len(strings: &PaintedLine) -> usize {
+    crate::painting::plain_width(strings)
 }
 const TO_NORMAL: Action = Action::SwitchToMode {
     input_mode: InputMode::Normal,
@@ -216,149 +224,18 @@ impl Display for LinePart {
 
 #[derive(Clone, Copy)]
 pub struct ColoredElements {
-    pub selected: SegmentStyle,
-    pub unselected: SegmentStyle,
-    pub unselected_alternate: SegmentStyle,
-    pub disabled: SegmentStyle,
-    pub superkey_prefix: Style,
-    pub superkey_suffix_separator: Style,
+    pub superkey_prefix: PaintStyle,
+    pub superkey_suffix_separator: PaintStyle,
 }
 
-#[derive(Clone, Copy)]
-pub struct SegmentStyle {
-    pub prefix_separator: Style,
-    pub char_left_separator: Style,
-    pub char_shortcut: Style,
-    pub char_right_separator: Style,
-    pub styled_text: Style,
-    pub suffix_separator: Style,
-}
-
-fn color_elements(
-    palette: Styling,
-    different_color_alternates: bool,
-    dimmed: bool,
-) -> ColoredElements {
-    if dimmed {
-        let background = palette.text_unselected.background;
-        let foreground = palette.text_unselected.base;
-        let ribbon_background = palette.ribbon_unselected.background;
-        let italic_on_ribbon = style!(palette.ribbon_unselected.base, ribbon_background).italic();
-        let dim_segment = SegmentStyle {
-            prefix_separator: style!(background, ribbon_background),
-            char_left_separator: italic_on_ribbon,
-            char_shortcut: italic_on_ribbon,
-            char_right_separator: italic_on_ribbon,
-            styled_text: italic_on_ribbon,
-            suffix_separator: style!(ribbon_background, background),
-        };
-        return ColoredElements {
-            selected: dim_segment,
-            unselected: dim_segment,
-            unselected_alternate: dim_segment,
-            disabled: dim_segment,
-            superkey_prefix: style!(foreground, background).italic(),
-            superkey_suffix_separator: style!(background, background),
-        };
-    }
-    let background = palette.text_unselected.background;
-    let foreground = palette.text_unselected.base;
-    let alternate_background_color = if different_color_alternates {
-        palette.ribbon_unselected.base
-    } else {
-        palette.ribbon_unselected.background
-    };
+fn color_elements(dimmed: bool) -> ColoredElements {
     ColoredElements {
-        selected: SegmentStyle {
-            prefix_separator: style!(background, palette.ribbon_selected.background),
-            char_left_separator: style!(
-                palette.ribbon_selected.base,
-                palette.ribbon_selected.background
-            )
-            .bold(),
-            char_shortcut: style!(
-                palette.ribbon_selected.emphasis_0,
-                palette.ribbon_selected.background
-            )
-            .bold(),
-            char_right_separator: style!(
-                palette.ribbon_selected.base,
-                palette.ribbon_selected.background
-            )
-            .bold(),
-            styled_text: style!(
-                palette.ribbon_selected.base,
-                palette.ribbon_selected.background
-            )
-            .bold(),
-            suffix_separator: style!(palette.ribbon_selected.background, background).bold(),
+        superkey_prefix: if dimmed {
+            PaintStyle::new().fg(Ink::Base).italic()
+        } else {
+            PaintStyle::new().fg(Ink::Base).bold()
         },
-        unselected: SegmentStyle {
-            prefix_separator: style!(background, palette.ribbon_unselected.background),
-            char_left_separator: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .bold(),
-            char_shortcut: style!(
-                palette.ribbon_unselected.emphasis_0,
-                palette.ribbon_unselected.background
-            )
-            .bold(),
-            char_right_separator: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .bold(),
-            styled_text: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .bold(),
-            suffix_separator: style!(palette.ribbon_unselected.background, background).bold(),
-        },
-        unselected_alternate: SegmentStyle {
-            prefix_separator: style!(background, alternate_background_color),
-            char_left_separator: style!(background, alternate_background_color).bold(),
-            char_shortcut: style!(
-                palette.ribbon_unselected.emphasis_0,
-                alternate_background_color
-            )
-            .bold(),
-            char_right_separator: style!(background, alternate_background_color).bold(),
-            styled_text: style!(palette.ribbon_unselected.base, alternate_background_color).bold(),
-            suffix_separator: style!(alternate_background_color, background).bold(),
-        },
-        disabled: SegmentStyle {
-            prefix_separator: style!(background, palette.ribbon_unselected.background),
-            char_left_separator: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .dimmed()
-            .italic(),
-            char_shortcut: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .dimmed()
-            .italic(),
-            char_right_separator: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .dimmed()
-            .italic(),
-            styled_text: style!(
-                palette.ribbon_unselected.base,
-                palette.ribbon_unselected.background
-            )
-            .dimmed()
-            .italic(),
-            suffix_separator: style!(palette.ribbon_unselected.background, background),
-        },
-        superkey_prefix: style!(foreground, background).bold(),
-        superkey_suffix_separator: style!(background, background),
+        superkey_suffix_separator: PaintStyle::new().fg(Ink::Separator),
     }
 }
 
@@ -371,8 +248,15 @@ impl StatusBar {
         std::mem::take(&mut self.timer_requests)
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_tip_name(&mut self, tip_name: &str) {
+        for slot in self.slots.values_mut() {
+            slot.tip_name = tip_name.to_owned();
+        }
+    }
+
     pub fn slot_added(&mut self, slot: &Slot) {
-        let tip_name = get_cached_tip_name();
+        let tip_name = initial_tip_name();
         let classic_ui = slot
             .configuration
             .get("classic")
@@ -675,6 +559,19 @@ impl StatusBar {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn column_map(&self, slot_id: SlotId, client_id: ClientId) -> String {
+        let Some(slot_client) = self.slot_clients.get(&(slot_id, client_id)) else {
+            return String::new();
+        };
+        let regions: Vec<String> = slot_client
+            .clicks
+            .iter()
+            .map(|region| format!("{}..{} {:?}", region.start, region.end, region.actions))
+            .collect();
+        format!("click regions\n{}\n", regions.join("\n"))
+    }
+
     fn render_client(&mut self, rows: usize, cols: usize, slot_id: SlotId, client_id: ClientId) {
         let offer_active = self.desktop_offer.active(session_hints::now_ms());
         let Some(client) = self.clients.get(&client_id) else {
@@ -690,13 +587,7 @@ impl StatusBar {
             ""
         };
 
-        let background = client.mode_info.style.colors.text_unselected.background;
-
         if rows == 1 && !slot.classic_ui {
-            let fill_bg = match background {
-                PaletteColor::Rgb((r, g, b)) => format!("\u{1b}[48;2;{};{};{}m\u{1b}[0K", r, g, b),
-                PaletteColor::EightBit(color) => format!("\u{1b}[48;5;{}m\u{1b}[0K", color),
-            };
             let active_tab = client.tabs.iter().find(|t| t.active);
             let mut hints = client.session_hints();
             if offer_active {
@@ -738,7 +629,8 @@ impl StatusBar {
             let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
             slot_client.clicks = std::mem::take(&mut line.clicks);
             slot_client.cols = cols;
-            print!("{}{}", line, fill_bg);
+            let fill = crate::painting::fill_line();
+            crate::output::emit(&format!("{}{}", line, fill));
             return;
         }
         let slot_client = self.slot_clients.entry((slot_id, client_id)).or_default();
@@ -751,37 +643,17 @@ impl StatusBar {
         let show_nested_session_hint = client.mode_info.session_dimmed.unwrap_or(false)
             || client.mode_info.session_ascended.unwrap_or(false);
 
-        match background {
-            PaletteColor::Rgb((r, g, b)) => {
-                if rows > 1 {
-                    println!("{}\u{1b}[48;2;{};{};{}m\u{1b}[0K", first_line, r, g, b);
-                } else {
-                    if show_nested_session_hint {
-                        print!("\u{1b}[m{}\u{1b}[0K", second_line);
-                    } else if client.mode_info.mode == InputMode::Normal {
-                        print!("{}\u{1b}[48;2;{};{};{}m\u{1b}[0K", first_line, r, g, b);
-                    } else {
-                        print!("\u{1b}[m{}\u{1b}[0K", second_line);
-                    }
-                }
-            },
-            PaletteColor::EightBit(color) => {
-                if rows > 1 {
-                    println!("{}\u{1b}[48;5;{}m\u{1b}[0K", first_line, color);
-                } else {
-                    if show_nested_session_hint {
-                        print!("\u{1b}[m{}\u{1b}[0K", second_line);
-                    } else if client.mode_info.mode == InputMode::Normal {
-                        print!("{}\u{1b}[48;5;{}m\u{1b}[0K", first_line, color);
-                    } else {
-                        print!("\u{1b}[m{}\u{1b}[0K", second_line);
-                    }
-                }
-            },
+        let first_line_fill = crate::painting::fill_line();
+        if rows > 1 {
+            crate::output::emit(&format!("{}{}\n", first_line, first_line_fill));
+        } else if show_nested_session_hint || client.mode_info.mode != InputMode::Normal {
+            crate::output::emit(&format!("\u{1b}[m{}\u{1b}[0K", second_line));
+        } else {
+            crate::output::emit(&format!("{}{}", first_line, first_line_fill));
         }
 
         if rows > 1 {
-            print!("\u{1b}[m{}\u{1b}[0K", second_line);
+            crate::output::emit(&format!("\u{1b}[m{}\u{1b}[0K", second_line));
         }
     }
 }
@@ -798,26 +670,18 @@ fn second_line(client: &ClientState, tip_name: &str, cols: usize) -> LinePart {
     if let Some(copy_destination) = client.text_copy_destination {
         text_copied_hint(copy_destination)
     } else if client.display_system_clipboard_failure {
-        system_clipboard_error(&client.mode_info.style.colors)
+        system_clipboard_error()
     } else if let Some(active_tab) = active_tab {
         if active_tab.is_fullscreen_active {
             match client.mode_info.mode {
-                InputMode::Normal => fullscreen_panes_to_hide(
-                    &client.mode_info.style.colors,
-                    active_tab.panes_to_hide,
-                ),
-                InputMode::Locked => locked_fullscreen_panes_to_hide(
-                    &client.mode_info.style.colors,
-                    active_tab.panes_to_hide,
-                ),
+                InputMode::Normal => fullscreen_panes_to_hide(active_tab.panes_to_hide),
+                InputMode::Locked => locked_fullscreen_panes_to_hide(active_tab.panes_to_hide),
                 _ => keybinds(&client.mode_info, tip_name, cols),
             }
         } else if active_tab.are_floating_panes_visible {
             match client.mode_info.mode {
                 InputMode::Normal => floating_panes_are_visible(&client.mode_info),
-                InputMode::Locked => {
-                    locked_floating_panes_are_visible(&client.mode_info.style.colors)
-                },
+                InputMode::Locked => locked_floating_panes_are_visible(),
                 _ => keybinds(&client.mode_info, tip_name, cols),
             }
         } else {
@@ -883,18 +747,14 @@ pub fn action_key_group(
     ret
 }
 
-pub fn style_key_with_modifier(
-    keyvec: &[KeyWithModifier],
-    palette: &Styling,
-    background: Option<PaletteColor>,
-) -> Vec<ANSIString<'static>> {
+pub fn style_key_with_modifier(keyvec: &[KeyWithModifier]) -> Vec<Painted<'static>> {
     if keyvec.is_empty() {
         return vec![];
     }
 
-    let text_color = palette_match!(palette.text_unselected.base);
-    let green_color = palette_match!(palette.text_unselected.emphasis_2);
-    let orange_color = palette_match!(palette.text_unselected.emphasis_0);
+    let text_color = Ink::Base;
+    let green_color = Ink::Emphasis(2);
+    let orange_color = Ink::Emphasis(0);
     let mut ret = vec![];
 
     let common_modifiers = get_common_modifiers(keyvec.iter().collect());
@@ -905,34 +765,17 @@ pub fn style_key_with_modifier(
         .map(|m| m.to_string())
         .collect::<Vec<_>>()
         .join("-");
-    let painted_modifier = if modifier_str.is_empty() {
-        Style::new().paint("")
-    } else {
-        if let Some(background) = background {
-            let background = palette_match!(background);
-            Style::new()
+    if !modifier_str.is_empty() {
+        ret.push(
+            PaintStyle::new()
                 .fg(orange_color)
-                .on(background)
                 .bold()
-                .paint(modifier_str)
-        } else {
-            Style::new().fg(orange_color).bold().paint(modifier_str)
-        }
-    };
-    ret.push(painted_modifier);
+                .paint(modifier_str),
+        );
+    }
 
     let group_start_str = if no_common_modifier { "<" } else { " + <" };
-    if let Some(background) = background {
-        let background = palette_match!(background);
-        ret.push(
-            Style::new()
-                .fg(text_color)
-                .on(background)
-                .paint(group_start_str),
-        );
-    } else {
-        ret.push(Style::new().fg(text_color).paint(group_start_str));
-    }
+    ret.push(PaintStyle::new().fg(text_color).paint(group_start_str));
 
     let key = keyvec
         .iter()
@@ -969,44 +812,12 @@ pub fn style_key_with_modifier(
 
     for (idx, key) in key.iter().enumerate() {
         if idx > 0 && !key_separator.is_empty() {
-            if let Some(background) = background {
-                let background = palette_match!(background);
-                ret.push(
-                    Style::new()
-                        .fg(text_color)
-                        .on(background)
-                        .paint(key_separator),
-                );
-            } else {
-                ret.push(Style::new().fg(text_color).paint(key_separator));
-            }
+            ret.push(PaintStyle::new().fg(text_color).paint(key_separator));
         }
-        if let Some(background) = background {
-            let background = palette_match!(background);
-            ret.push(
-                Style::new()
-                    .fg(green_color)
-                    .on(background)
-                    .bold()
-                    .paint(key.clone()),
-            );
-        } else {
-            ret.push(Style::new().fg(green_color).bold().paint(key.clone()));
-        }
+        ret.push(PaintStyle::new().fg(green_color).bold().paint(key.clone()));
     }
 
-    let group_end_str = ">";
-    if let Some(background) = background {
-        let background = palette_match!(background);
-        ret.push(
-            Style::new()
-                .fg(text_color)
-                .on(background)
-                .paint(group_end_str),
-        );
-    } else {
-        ret.push(Style::new().fg(text_color).paint(group_end_str));
-    }
+    ret.push(PaintStyle::new().fg(text_color).paint(">"));
 
     ret
 }
@@ -1014,8 +825,8 @@ pub fn style_key_with_modifier(
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use ansi_term::unstyle;
-    use ansi_term::ANSIStrings;
+    use crate::painting::plain_text;
+    use crate::painting::PaintedLine;
 
     fn big_keymap() -> Vec<(KeyWithModifier, Vec<Action>)> {
         vec![
@@ -1158,10 +969,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char('b')),
             KeyWithModifier::new(BareKey::Char('c')),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "<a|b|c>".to_string())
     }
@@ -1174,10 +984,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char('k')),
             KeyWithModifier::new(BareKey::Char('l')),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "<hjkl>".to_string())
     }
@@ -1190,10 +999,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Up),
             KeyWithModifier::new(BareKey::Right),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "<←↓↑→>".to_string())
     }
@@ -1204,10 +1012,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Left),
             KeyWithModifier::new(BareKey::Right),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "<←→>".to_string())
     }
@@ -1218,10 +1025,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Down),
             KeyWithModifier::new(BareKey::Up),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "<↓↑>".to_string())
     }
@@ -1234,10 +1040,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char('c')).with_ctrl_modifier(),
             KeyWithModifier::new(BareKey::Char('d')).with_ctrl_modifier(),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "Ctrl + <a|b|c|d>".to_string())
     }
@@ -1250,10 +1055,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char('c')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Char('d')).with_alt_modifier(),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "Alt + <a|b|c|d>".to_string())
     }
@@ -1266,10 +1070,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Up).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Right).with_alt_modifier(),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "Alt + <←↓↑→>".to_string())
     }
@@ -1281,10 +1084,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char('b')).with_ctrl_modifier(),
             KeyWithModifier::new(BareKey::Char('c')),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "<Alt a|Ctrl b|c>".to_string())
     }
@@ -1304,10 +1106,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Tab),
             KeyWithModifier::new(BareKey::Esc),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(
             ret,
@@ -1322,10 +1123,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char(' ')).with_ctrl_modifier(),
             KeyWithModifier::new(BareKey::Tab).with_ctrl_modifier(),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "Ctrl + <ENTER|SPACE|TAB>".to_string())
     }
@@ -1337,10 +1137,9 @@ pub mod tests {
             KeyWithModifier::new(BareKey::Char(' ')).with_alt_modifier(),
             KeyWithModifier::new(BareKey::Tab).with_alt_modifier(),
         ];
-        let palette = Styling::default();
 
-        let ret = style_key_with_modifier(&keyvec, &palette, None);
-        let ret = unstyle(&ANSIStrings(&ret));
+        let ret = style_key_with_modifier(&keyvec);
+        let ret = plain_text(&PaintedLine(&ret));
 
         assert_eq!(ret, "Alt + <ENTER|SPACE|TAB>".to_string())
     }
