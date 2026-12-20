@@ -757,27 +757,103 @@ impl Setup {
             },
         };
         let mut out = std::io::stdout();
-        clap_complete::generate(
+        let _ = Self::write_completion(
             shell,
             &mut CliArgs::command_for_distribution(),
             crate::distribution::name(),
             &mut out,
         );
+    }
+
+    fn write_completion<W: Write>(
+        shell: Shell,
+        cmd: &mut clap::Command,
+        bin_name: &str,
+        out: &mut W,
+    ) -> std::io::Result<()> {
+        if shell == Shell::Zsh {
+            let mut buf = Vec::new();
+            clap_complete::generate(shell, cmd, bin_name, &mut buf);
+            let script =
+                Self::patch_zsh_completion(String::from_utf8_lossy(&buf).into_owned(), bin_name);
+            out.write_all(script.as_bytes())?;
+            out.write_all(ZSH_EXTRA_COMPLETION)?;
+            return Ok(());
+        }
+        clap_complete::generate(shell, cmd, bin_name, out);
         // add shell dependent extra completion
         match shell {
             Shell::Bash => {
-                let _ = out.write_all(BASH_EXTRA_COMPLETION);
+                out.write_all(BASH_EXTRA_COMPLETION)?;
             },
             Shell::Elvish => {},
             Shell::Fish => {
-                let _ = out.write_all(FISH_EXTRA_COMPLETION);
+                out.write_all(FISH_EXTRA_COMPLETION)?;
             },
             Shell::PowerShell => {},
-            Shell::Zsh => {
-                let _ = out.write_all(ZSH_EXTRA_COMPLETION);
-            },
             _ => {},
         };
+        Ok(())
+    }
+
+    fn patch_zsh_completion(script: String, bin_name: &str) -> String {
+        let sessions_fn = format!("_{}_sessions", bin_name);
+        let sessions_helper = format!(
+            concat!(
+                "(( $+functions[{sessions_fn}] )) ||\n",
+                "{sessions_fn}() {{\n",
+                "    local -a sessions\n",
+                "    sessions=(${{(f)\"$({bin_name} list-sessions --short --no-formatting 2>/dev/null)\"}})\n",
+                "    (( ${{#sessions[@]}} )) || return 1\n",
+                "    sessions=(\"${{(@)sessions//:/\\\\:}}\")\n",
+                "    _describe -t sessions '{bin_name} sessions' sessions \"$@\"\n",
+                "}}\n\n",
+            ),
+            sessions_fn = sessions_fn,
+            bin_name = bin_name,
+        );
+
+        let default_suffix = ":_default' \\";
+        let patched_suffix = format!(":{}' \\", sessions_fn);
+        let entry_marker = format!("if [ \"$funcstack[1]\" = \"_{}\" ]; then", bin_name);
+        let mut output = String::with_capacity(script.len() + sessions_helper.len() + 256);
+        let mut inserted_helper = false;
+
+        for line in script.lines() {
+            if !inserted_helper && line == entry_marker {
+                output.push_str(&sessions_helper);
+                inserted_helper = true;
+            }
+            if Self::is_zsh_session_arg_spec(line) && line.ends_with(default_suffix) {
+                let prefix = &line[..line.len() - default_suffix.len()];
+                output.push_str(prefix);
+                output.push_str(&patched_suffix);
+            } else if line.starts_with("'::initial_command ") && line.ends_with(default_suffix) {
+                // `initial_command` is a `last(true)` argument (only valid after `--`),
+                // so leaving `_default` on this optional positional causes zsh to mix
+                // current-directory filenames into `zellij attach <TAB>` session names.
+                // Use an empty candidate list `()` (not an empty action, which would call
+                // `_message` and inhibit flag auto-insertion).
+                let prefix = &line[..line.len() - default_suffix.len()];
+                output.push_str(prefix);
+                output.push_str(":()' \\");
+            } else {
+                output.push_str(line);
+            }
+            output.push('\n');
+        }
+        if !inserted_helper {
+            output.push_str(&sessions_helper);
+        }
+        output
+    }
+
+    fn is_zsh_session_arg_spec(line: &str) -> bool {
+        line.starts_with("'::session_name ")
+            || line.starts_with("'::session_name:")
+            || line.starts_with("'::target_session ")
+            || line.starts_with("'::target_session:")
+            || line.starts_with("':name -- Name of the session to switch to:")
     }
 
     fn generate_man_pages(dir: &PathBuf) -> Result<()> {
@@ -966,6 +1042,7 @@ mod setup_test {
     use crate::cli::{CliArgs, Command};
     use crate::data::LayoutInfo;
     use crate::input::options::Options;
+    use clap_complete::Shell;
     use insta::assert_snapshot;
     use std::path::PathBuf;
 
@@ -1234,5 +1311,110 @@ mod setup_test {
             );
         };
         assert_eq!(content, layout_kdl);
+    }
+
+    fn generate_zsh_completion_script(
+        build_cmd: fn() -> clap::Command,
+        bin_name: &'static str,
+    ) -> String {
+        // Building CliArgs::command() in debug mode exceeds the default 2 MiB test thread stack.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || {
+                let mut cmd = build_cmd();
+                let mut out = Vec::new();
+                Setup::write_completion(Shell::Zsh, &mut cmd, bin_name, &mut out).unwrap();
+                String::from_utf8(out).unwrap()
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn zsh_completion_includes_dynamic_session_names() {
+        let script = generate_zsh_completion_script(CliArgs::command_for_distribution, "zellij");
+
+        let helper_pos = script
+            .find("_zellij_sessions() {")
+            .expect("zsh completion should define _zellij_sessions");
+        let entry_pos = script
+            .find("if [ \"$funcstack[1]\" = \"_zellij\" ]; then")
+            .expect("zsh completion should contain autoload entrypoint");
+        assert!(
+            helper_pos < entry_pos,
+            "_zellij_sessions must be defined before autoload entrypoint"
+        );
+
+        assert!(
+            script.contains("zellij list-sessions --short --no-formatting 2>/dev/null"),
+            "session helper should query zellij list-sessions"
+        );
+        assert_eq!(
+            script
+                .matches("'::session_name -- Name of the session to attach to:_zellij_sessions'")
+                .count(),
+            3, // attach, a, terminal
+        );
+        assert_eq!(
+            script
+                .matches("'::session_name -- Name of the session to watch:_zellij_sessions'")
+                .count(),
+            2, // watch, w
+        );
+        assert_eq!(
+            script
+                .matches("'::target_session -- Name of target session:_zellij_sessions'")
+                .count(),
+            4, // kill-session, k, delete-session, d
+        );
+        assert_eq!(
+            script
+                .matches("':name -- Name of the session to switch to:_zellij_sessions'")
+                .count(),
+            2, // action switch-session, ac switch-session
+        );
+        assert!(
+            !script.contains("'::session_name -- Name of the session to attach to:_default'"),
+            "attach session_name should no longer fall back to _default"
+        );
+        assert!(
+            !script.contains("'::target_session -- Name of target session:_default'"),
+            "target_session should no longer fall back to _default"
+        );
+        assert!(
+            !script.contains(
+                "'::initial_command -- Command to run in the first pane of the session, if it is created:_default'"
+            ),
+            "attach initial_command should not fall back to _default filenames"
+        );
+        assert!(
+            script.contains("function zr ()"),
+            "extra zsh helper functions should still be appended"
+        );
+    }
+
+    #[test]
+    fn zsh_completion_uses_distribution_binary_name() {
+        fn custom_command() -> clap::Command {
+            use clap::CommandFactory;
+            CliArgs::command()
+                .name("custom-dist")
+                .bin_name("custom-dist")
+        }
+
+        let script = generate_zsh_completion_script(custom_command, "custom-dist");
+
+        let helper_pos = script
+            .find("_custom-dist_sessions() {")
+            .expect("zsh completion should name helper after distribution");
+        let entry_pos = script
+            .find("if [ \"$funcstack[1]\" = \"_custom-dist\" ]; then")
+            .expect("zsh completion should contain distribution autoload entrypoint");
+        assert!(helper_pos < entry_pos);
+        assert!(script.contains("custom-dist list-sessions --short --no-formatting 2>/dev/null"));
+        assert!(script.contains(
+            "'::session_name -- Name of the session to attach to:_custom-dist_sessions'"
+        ));
     }
 }
