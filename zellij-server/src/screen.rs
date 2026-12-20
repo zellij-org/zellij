@@ -2326,16 +2326,41 @@ const SERVER_FORWARD_TIMEOUT_MS: u64 = 1000;
 
 const SERVER_CLIPBOARD_FORWARD_TIMEOUT_MS: u64 = 35_000;
 
-/// Registers answered by the `OSC 4 ; N ; <color>` replies in `reply`.
-fn answered_palette_registers(reply: &[u8]) -> HashSet<u8> {
-    reply
-        .split(|byte| *byte == 0x1b)
-        .filter_map(|osc| {
-            let params = osc.strip_prefix(b"]4;")?;
-            let end = params.iter().position(|byte| *byte == b';')?;
-            std::str::from_utf8(&params[..end]).ok()?.parse().ok()
-        })
-        .collect()
+/// The complete `OSC 4 ; N ; <color>` replies (BEL or ST terminated) in
+/// `reply`, by register; the first one wins if the host repeats a register.
+fn palette_replies_by_register(reply: &[u8]) -> HashMap<u8, &[u8]> {
+    let mut replies = HashMap::new();
+    let mut rest = reply;
+    while let Some(start) = rest.windows(4).position(|window| window == b"\x1b]4;") {
+        let osc = &rest[start..];
+        // The OSC ends at BEL or at ST; any other ESC starts a new sequence.
+        let Some(end) = osc[1..]
+            .iter()
+            .position(|byte| *byte == 0x07 || *byte == 0x1b)
+            .map(|offset| offset + 1)
+        else {
+            break;
+        };
+        let len = match osc[end] {
+            0x07 => end + 1,
+            _ if osc.get(end + 1) == Some(&b'\\') => end + 2,
+            _ => {
+                rest = &osc[end..];
+                continue;
+            },
+        };
+        let params = &osc[4..end];
+        let index = params
+            .iter()
+            .position(|byte| *byte == b';')
+            .and_then(|semicolon| std::str::from_utf8(&params[..semicolon]).ok())
+            .and_then(|index| index.parse().ok());
+        if let Some(index) = index {
+            replies.entry(index).or_insert(&osc[..len]);
+        }
+        rest = &osc[len..];
+    }
+    replies
 }
 
 const RECENTLY_DISCONNECTED_CLIENTS_LIMIT: usize = 256;
@@ -5899,25 +5924,32 @@ impl Screen {
         }
     }
 
-    /// Append a cached reply for every register of a palette batch that
-    /// `reply` does not answer. The client gives up on a forward after a
-    /// fixed deadline, and a host that answers one register per frame
-    /// (VTE) only gets through part of a full palette batch before it.
+    /// Rebuild the reply to a palette batch register by register, in the
+    /// order asked: the color the pane set, else the host's answer, else
+    /// the cached color. The client gives up on a forward after a fixed
+    /// deadline, and a host that answers one register per frame (VTE) only
+    /// gets through part of a full palette batch before it.
     fn complete_palette_reply(
         &self,
-        registers: &[(u8, crate::host_query::OscTerminator)],
-        mut reply: Vec<u8>,
+        registers: &[crate::host_query::HostQuery],
+        reply: Vec<u8>,
     ) -> Vec<u8> {
         use crate::host_query::HostQuery;
-        let answered = answered_palette_registers(&reply);
-        for &(index, terminator) in registers {
-            if !answered.contains(&index) {
-                reply.extend(
-                    self.synthesize_cached_reply(&HostQuery::PaletteRegister { index, terminator }),
-                );
+        let host_replies = palette_replies_by_register(&reply);
+        let mut completed = Vec::new();
+        for query in registers {
+            if let Some(pane_reply) = query.pane_reply_bytes() {
+                completed.extend(pane_reply);
+            } else if let Some(host_reply) = match query {
+                HostQuery::PaletteRegister { index, .. } => host_replies.get(index),
+                _ => None,
+            } {
+                completed.extend_from_slice(host_reply);
+            } else {
+                completed.extend(self.synthesize_cached_reply(query));
             }
         }
-        reply
+        completed
     }
 
     pub fn render(&mut self, plugin_render_assets: Option<Vec<PluginRenderAsset>>) -> Result<()> {

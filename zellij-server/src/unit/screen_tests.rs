@@ -10472,7 +10472,18 @@ fn partial_palette_batch_reply_is_completed_from_cache() {
         (2, "rgb:2222/2222/2222".to_string()),
     ]);
     let batch = HostQuery::PaletteRegisters {
-        registers: vec![(1, OscTerminator::St), (2, OscTerminator::Bel)],
+        registers: vec![
+            HostQuery::PaletteRegister {
+                index: 1,
+                terminator: OscTerminator::St,
+                pane_color: None,
+            },
+            HostQuery::PaletteRegister {
+                index: 2,
+                terminator: OscTerminator::Bel,
+                pane_color: None,
+            },
+        ],
     };
     let token = screen.forward_host_query(pane, batch);
     let _ = capture.drain_forward_queries();
@@ -10488,6 +10499,43 @@ fn partial_palette_batch_reply_is_completed_from_cache() {
         std::str::from_utf8(&writes[0].0).unwrap(),
         "\u{1b}]4;1;rgb:abab/abab/abab\u{1b}\\\u{1b}]4;2;rgb:2222/2222/2222\u{7}",
         "the host's answer is kept; the missing register comes from the cache"
+    );
+}
+
+#[test]
+fn palette_batch_reply_gives_the_pane_its_own_colors_in_order() {
+    // A register the pane set gets the pane's color back, not the
+    // host's, and every register keeps the place it was asked in.
+    let size = Size { cols: 80, rows: 20 };
+    let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+    let pane = PaneId::Terminal(1);
+    let batch = HostQuery::PaletteRegisters {
+        registers: vec![
+            HostQuery::PaletteRegister {
+                index: 1,
+                terminator: OscTerminator::Bel,
+                pane_color: Some((0xff, 0, 0)),
+            },
+            HostQuery::PaletteRegister {
+                index: 2,
+                terminator: OscTerminator::Bel,
+                pane_color: None,
+            },
+        ],
+    };
+    let token = screen.forward_host_query(pane, batch);
+    let _ = capture.drain_forward_queries();
+
+    let host_reply = b"\x1b]4;2;rgb:abab/abab/abab\x07\x1b]4;1;rgb:0000/0000/0000\x07".to_vec();
+    screen
+        .handle_forwarded_reply_from_host(token, host_reply)
+        .expect("ok");
+
+    let writes = capture.drain_pty_writes();
+    assert_eq!(writes.len(), 1);
+    assert_eq!(
+        std::str::from_utf8(&writes[0].0).unwrap(),
+        "\u{1b}]4;1;rgb:ffff/0000/0000\u{7}\u{1b}]4;2;rgb:abab/abab/abab\u{7}",
     );
 }
 
@@ -11563,7 +11611,13 @@ fn full_palette_query_burst_is_forwarded_as_one_batch() {
     pane.handle_pty_bytes(input);
 
     let queries = pane.drain_forwarded_queries();
-    let expected: Vec<(u8, OscTerminator)> = (0..=255u8).map(|i| (i, OscTerminator::St)).collect();
+    let expected: Vec<HostQuery> = (0..=255u8)
+        .map(|index| HostQuery::PaletteRegister {
+            index,
+            terminator: OscTerminator::St,
+            pane_color: None,
+        })
+        .collect();
     assert_eq!(
         queries,
         vec![HostQuery::PaletteRegisters {
@@ -11591,12 +11645,61 @@ fn palette_query_batch_stops_at_a_setter() {
     assert_eq!(
         queries,
         vec![HostQuery::PaletteRegisters {
-            registers: vec![(1, OscTerminator::Bel), (2, OscTerminator::Bel)]
+            registers: vec![
+                HostQuery::PaletteRegister {
+                    index: 1,
+                    terminator: OscTerminator::Bel,
+                    pane_color: None,
+                },
+                HostQuery::PaletteRegister {
+                    index: 2,
+                    terminator: OscTerminator::Bel,
+                    pane_color: None,
+                },
+            ]
         }]
     );
     assert_eq!(
         pane.drain_pending_pty_input(),
         b"\x1b]4;3;rgb:ff/00/00\x07\x1b]4;4;?\x07".to_vec()
+    );
+}
+
+#[test]
+fn palette_query_batch_stops_at_a_register_the_pane_set() {
+    // The grid answers a getter for a register the pane set on its own;
+    // run before the host reply, that answer would overtake it.
+    use crate::host_query::{HostQuery, OscTerminator};
+    let mut pane = new_terminal_pane_for_pause_test(1);
+    let mut input = b"\x1b]4;3;rgb:ff/00/00\x07\x1b]4;1;?\x07\x1b]4;2;?\x07".to_vec();
+    input.extend_from_slice(b"\x1b]4;3;?\x07\x1b]4;4;?\x07");
+    pane.handle_pty_bytes(input);
+
+    let queries = pane.drain_forwarded_queries();
+    assert_eq!(
+        queries,
+        vec![HostQuery::PaletteRegisters {
+            registers: vec![
+                HostQuery::PaletteRegister {
+                    index: 1,
+                    terminator: OscTerminator::Bel,
+                    pane_color: None,
+                },
+                HostQuery::PaletteRegister {
+                    index: 2,
+                    terminator: OscTerminator::Bel,
+                    pane_color: None,
+                },
+            ]
+        }]
+    );
+    assert!(
+        pane.drain_messages_to_pty().is_empty(),
+        "the pane's own answer must wait for the host reply"
+    );
+    assert_eq!(
+        pane.drain_pending_pty_input(),
+        b"\x1b]4;3;?\x07\x1b]4;4;?\x07".to_vec()
     );
 }
 
@@ -11610,7 +11713,8 @@ fn single_palette_query_is_not_batched() {
         pane.drain_forwarded_queries(),
         vec![HostQuery::PaletteRegister {
             index: 7,
-            terminator: OscTerminator::St
+            terminator: OscTerminator::St,
+            pane_color: None,
         }]
     );
     // The ST's final `\` is consumed with the query; the text stays queued.

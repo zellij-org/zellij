@@ -63,8 +63,9 @@ pub enum HostQuery {
     },
     /// Consecutive `OSC 4 ; N ; ?` queries sent as one batch, so a full
     /// palette refresh costs one host round trip instead of one per
-    /// register.
-    PaletteRegisters { registers: Vec<(u8, OscTerminator)> },
+    /// register. Each entry is a `PaletteRegister`, which keeps its own
+    /// `pane_color`.
+    PaletteRegisters { registers: Vec<HostQuery> },
     ClipboardContent {
         selection: char,
         terminator: OscTerminator,
@@ -107,9 +108,7 @@ impl HostQuery {
             },
             HostQuery::PaletteRegisters { registers } => registers
                 .iter()
-                .flat_map(|&(index, terminator)| {
-                    HostQuery::PaletteRegister { index, terminator }.to_query_bytes()
-                })
+                .flat_map(HostQuery::to_query_bytes)
                 .collect(),
             HostQuery::ClipboardContent {
                 selection,

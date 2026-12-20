@@ -902,17 +902,14 @@ impl Pane for TerminalPane {
     fn drain_forwarded_queries(&mut self) -> Vec<HostQuery> {
         self.batch_pending_palette_queries();
         let queries: Vec<HostQuery> = self.grid.pending_forwarded_queries.drain(..).collect();
-        let registers: Vec<_> = queries
-            .iter()
-            .filter_map(|query| match query {
-                HostQuery::PaletteRegister { index, terminator } => Some((*index, *terminator)),
-                _ => None,
-            })
-            .collect();
-        if registers.len() < 2 || registers.len() < queries.len() {
+        if queries.len() < 2
+            || !queries
+                .iter()
+                .all(|query| matches!(query, HostQuery::PaletteRegister { .. }))
+        {
             return queries;
         }
-        vec![HostQuery::PaletteRegisters { registers }]
+        vec![HostQuery::PaletteRegisters { registers: queries }]
     }
 
     fn drain_nested_session_messages(&mut self) -> Vec<NestedSessionMessage> {
@@ -1623,16 +1620,16 @@ impl Pane for TerminalPane {
     }
 }
 
-/// Length of a complete `OSC 4 ; N ; ?` getter (BEL or ST terminated) at
-/// the start of `bytes`, if there is one.
-fn palette_query_len(bytes: &[u8]) -> Option<usize> {
+/// Length and register of a complete `OSC 4 ; N ; ?` getter (BEL or ST
+/// terminated) at the start of `bytes`, if there is one.
+fn palette_query_len(bytes: &[u8]) -> Option<(usize, u8)> {
     let params = bytes.strip_prefix(b"\x1b]4;")?;
     let digits = params
         .iter()
         .take(3)
         .take_while(|byte| byte.is_ascii_digit())
         .count();
-    std::str::from_utf8(&params[..digits])
+    let index = std::str::from_utf8(&params[..digits])
         .ok()?
         .parse::<u8>()
         .ok()?;
@@ -1644,15 +1641,17 @@ fn palette_query_len(bytes: &[u8]) -> Option<usize> {
     } else {
         return None;
     };
-    Some(4 + digits + suffix_len)
+    Some((4 + digits + suffix_len, index))
 }
 
 impl TerminalPane {
     /// When the parser paused on a palette getter, feed the palette getters
     /// queued right behind it so they share its host round trip: apps such
     /// as notcurses query all 256 registers at once, and one round trip each
-    /// stalls them for seconds over SSH. Stops at any other byte, so a setter
-    /// or a locally answered query never overtakes the pending host reply.
+    /// stalls them for seconds over SSH. Stops at any other byte and at a
+    /// getter for a register the pane set (the grid answers that one
+    /// locally), so a setter or a locally answered query never overtakes
+    /// the pending host reply.
     fn batch_pending_palette_queries(&mut self) {
         let Some(HostQuery::PaletteRegister { terminator, .. }) =
             self.grid.pending_forwarded_queries.last()
@@ -1669,9 +1668,12 @@ impl TerminalPane {
             consumed = 1;
         }
         while self.grid.pending_forwarded_queries.len() < MAX_PALETTE_QUERY_BATCH {
-            let Some(len) = palette_query_len(&bytes[consumed..]) else {
+            let Some((len, index)) = palette_query_len(&bytes[consumed..]) else {
                 break;
             };
+            if self.grid.pane_palette_color(index).is_some() {
+                break;
+            }
             self.vte_parser
                 .feed(&mut self.grid, &bytes[consumed..consumed + len]);
             consumed += len;
