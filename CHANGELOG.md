@@ -49,6 +49,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(themes): a new `frame_unselected` takes the theme's own colours instead of the default theme's (https://github.com/zellij-org/zellij/pull/6179)
 * docs(cli): correct and complete the help of `zellij action` (https://github.com/zellij-org/zellij/pull/6184)
 * fix(terminal): Ctrl/Alt/Super+Shift+Space keybinds never firing (https://github.com/zellij-org/zellij/pull/6185)
+* fix: a collapsed pane coming back between other panes after a split, a new pane or a closed pane (https://github.com/zellij-org/zellij/pull/6102)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)

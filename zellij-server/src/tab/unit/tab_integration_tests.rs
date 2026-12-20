@@ -19223,6 +19223,199 @@ fn a_collapsed_bar_gives_its_row_to_the_viewport_across_a_swap_layout() {
     );
 }
 
+const RAIL: PaneId = PaneId::Plugin(1);
+const MINI_RAIL: PaneId = PaneId::Plugin(2);
+const RAIL_COLS: usize = 36;
+const MINI_RAIL_COLS: usize = 5;
+const TAB_COLS: usize = 262;
+
+/// The layout of a sidebar plugin that shows one of two panes at a time: a wide rail and a
+/// narrow one side by side on the left edge, with the terminals to their right. Whichever is
+/// not shown is collapsed, and the narrow one starts out that way.
+fn tab_with_a_rail_and_a_mini_rail_left_of_a_terminal() -> Tab {
+    let size = Size {
+        cols: TAB_COLS,
+        rows: 50,
+    };
+    let layout = r#"
+        layout {
+            pane split_direction="vertical" {
+                pane size=36 borderless=true {
+                    plugin location="file:/rail.wasm"
+                }
+                pane size=5 borderless=true {
+                    plugin location="file:/mini-rail.wasm"
+                }
+                pane
+            }
+        }
+    "#;
+    let (base_layout, base_floating_layout) =
+        Layout::from_kdl(layout, Some("file_name.kdl".into()), None, None)
+            .unwrap()
+            .template
+            .unwrap();
+    let mut new_plugin_ids = HashMap::new();
+    new_plugin_ids.insert(
+        RunPluginOrAlias::from_url("file:/rail.wasm", &None, None, None).unwrap(),
+        vec![1],
+    );
+    new_plugin_ids.insert(
+        RunPluginOrAlias::from_url("file:/mini-rail.wasm", &None, None, None).unwrap(),
+        vec![2],
+    );
+    let mut tab = create_new_tab_with_swap_layouts(
+        size,
+        ModeInfo::default(),
+        (vec![], vec![]),
+        Some((
+            base_layout,
+            base_floating_layout,
+            vec![(1, None)],
+            vec![],
+            new_plugin_ids,
+        )),
+        true,
+        true,
+    );
+    tab.set_pane_selectable(RAIL, false);
+    tab.set_pane_selectable(MINI_RAIL, false);
+    tab.set_pane_collapsed(MINI_RAIL, true);
+    tab
+}
+
+/// Runs `scenario` on a tab of its own for each order the two rails can switch in, many
+/// times over. The solver puts panes that are at the same position in the order of a
+/// `HashMap`, so a rail that is placed by such a tie comes out right on some runs.
+fn with_the_rails_switching_in_either_order(
+    scenario: impl Fn(&mut Tab, &dyn Fn(&mut Tab, PaneId)),
+) {
+    for collapses_first in [true, false] {
+        // the rails are two plugin instances, so which of them the server hears from first
+        // is not up to the plugin
+        let show = |tab: &mut Tab, rail_to_show: PaneId| {
+            let rail_to_collapse = if rail_to_show == RAIL {
+                MINI_RAIL
+            } else {
+                RAIL
+            };
+            if collapses_first {
+                tab.set_pane_collapsed(rail_to_collapse, true);
+                tab.set_pane_collapsed(rail_to_show, false);
+            } else {
+                tab.set_pane_collapsed(rail_to_show, false);
+                tab.set_pane_collapsed(rail_to_collapse, true);
+            }
+        };
+        for _ in 0..20 {
+            let mut tab = tab_with_a_rail_and_a_mini_rail_left_of_a_terminal();
+            scenario(&mut tab, &show);
+        }
+    }
+}
+
+fn columns_of(tab: &Tab, pane_id: PaneId) -> (usize, usize) {
+    let geom = tab
+        .tiled_panes
+        .get_pane(pane_id)
+        .unwrap()
+        .position_and_size();
+    (geom.x, geom.cols.as_usize())
+}
+
+fn assert_shown_on_the_left_edge(tab: &Tab, rail: PaneId, terminals: &[PaneId]) {
+    let cols = if rail == RAIL {
+        RAIL_COLS
+    } else {
+        MINI_RAIL_COLS
+    };
+    assert_eq!(
+        columns_of(tab, rail),
+        (0, cols),
+        "the rail that is shown should be on the left edge of the tab"
+    );
+    let mut next_column = cols;
+    for terminal in terminals {
+        let (x, cols) = columns_of(tab, *terminal);
+        assert_eq!(
+            x, next_column,
+            "the terminals should follow the rail, left to right"
+        );
+        next_column += cols;
+    }
+    assert_eq!(
+        next_column, TAB_COLS,
+        "the rail and the terminals should fill the tab"
+    );
+}
+
+#[test]
+fn a_collapsed_pane_comes_back_in_its_place_after_its_neighbor_is_split() {
+    with_the_rails_switching_in_either_order(|tab, show| {
+        tab.vertical_split(PaneId::Terminal(2), None, 1, None, None)
+            .unwrap();
+
+        show(tab, MINI_RAIL);
+
+        assert_shown_on_the_left_edge(tab, MINI_RAIL, &[PaneId::Terminal(1), PaneId::Terminal(2)]);
+    });
+}
+
+#[test]
+fn a_collapsed_pane_comes_back_in_its_place_after_the_pane_that_slid_over_it_has_a_neighbor_split()
+{
+    with_the_rails_switching_in_either_order(|tab, show| {
+        show(tab, MINI_RAIL);
+        tab.vertical_split(PaneId::Terminal(2), None, 1, None, None)
+            .unwrap();
+
+        show(tab, RAIL);
+
+        assert_shown_on_the_left_edge(tab, RAIL, &[PaneId::Terminal(1), PaneId::Terminal(2)]);
+    });
+}
+
+#[test]
+fn collapsed_panes_come_back_in_their_place_after_a_pane_is_added() {
+    with_the_rails_switching_in_either_order(|tab, show| {
+        show(tab, MINI_RAIL);
+        tab.new_pane(
+            PaneId::Terminal(2),
+            None,
+            None,
+            false,
+            true,
+            NewPanePlacement::default(),
+            Some(1),
+            None,
+        )
+        .unwrap();
+
+        show(tab, RAIL);
+        assert_shown_on_the_left_edge(tab, RAIL, &[PaneId::Terminal(1), PaneId::Terminal(2)]);
+
+        show(tab, MINI_RAIL);
+        assert_shown_on_the_left_edge(tab, MINI_RAIL, &[PaneId::Terminal(1), PaneId::Terminal(2)]);
+    });
+}
+
+#[test]
+fn collapsed_panes_come_back_in_their_place_after_a_pane_is_closed() {
+    with_the_rails_switching_in_either_order(|tab, show| {
+        show(tab, MINI_RAIL);
+        tab.vertical_split(PaneId::Terminal(2), None, 1, None, None)
+            .unwrap();
+        show(tab, RAIL);
+        tab.close_pane(PaneId::Terminal(2), false, None);
+
+        show(tab, MINI_RAIL);
+        assert_shown_on_the_left_edge(tab, MINI_RAIL, &[PaneId::Terminal(1)]);
+
+        show(tab, RAIL);
+        assert_shown_on_the_left_edge(tab, RAIL, &[PaneId::Terminal(1)]);
+    });
+}
+
 fn mousebinds_from(text: &str) -> Arc<zellij_utils::input::mousebinds::Mousebinds> {
     let config = zellij_utils::input::config::Config::from_kdl(
         text,
