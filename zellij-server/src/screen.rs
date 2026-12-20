@@ -2326,6 +2326,43 @@ const SERVER_FORWARD_TIMEOUT_MS: u64 = 1000;
 
 const SERVER_CLIPBOARD_FORWARD_TIMEOUT_MS: u64 = 35_000;
 
+/// The complete `OSC 4 ; N ; <color>` replies (BEL or ST terminated) in
+/// `reply`, by register; the first one wins if the host repeats a register.
+fn palette_replies_by_register(reply: &[u8]) -> HashMap<u8, &[u8]> {
+    let mut replies = HashMap::new();
+    let mut rest = reply;
+    while let Some(start) = rest.windows(4).position(|window| window == b"\x1b]4;") {
+        let osc = &rest[start..];
+        // The OSC ends at BEL or at ST; any other ESC starts a new sequence.
+        let Some(end) = osc[1..]
+            .iter()
+            .position(|byte| *byte == 0x07 || *byte == 0x1b)
+            .map(|offset| offset + 1)
+        else {
+            break;
+        };
+        let len = match osc[end] {
+            0x07 => end + 1,
+            _ if osc.get(end + 1) == Some(&b'\\') => end + 2,
+            _ => {
+                rest = &osc[end..];
+                continue;
+            },
+        };
+        let params = &osc[4..end];
+        let index = params
+            .iter()
+            .position(|byte| *byte == b';')
+            .and_then(|semicolon| std::str::from_utf8(&params[..semicolon]).ok())
+            .and_then(|index| index.parse().ok());
+        if let Some(index) = index {
+            replies.entry(index).or_insert(&osc[..len]);
+        }
+        rest = &osc[len..];
+    }
+    replies
+}
+
 const RECENTLY_DISCONNECTED_CLIENTS_LIMIT: usize = 256;
 
 pub(crate) const ECHO_WINDOW: Duration = Duration::from_millis(50);
@@ -4186,12 +4223,19 @@ impl Screen {
             let PendingForwardEntry { pane_id, query } = entry;
             match pane_id {
                 PaneId::Terminal(_) => {
-                    let payload = if let Some(pane_reply) = query.pane_reply_bytes() {
-                        pane_reply
-                    } else if reply_bytes.is_empty() {
-                        self.synthesize_cached_reply(&query)
-                    } else {
-                        reply_bytes
+                    let payload = match &query {
+                        crate::host_query::HostQuery::PaletteRegisters { registers } => {
+                            self.complete_palette_reply(registers, reply_bytes)
+                        },
+                        _ => {
+                            if let Some(pane_reply) = query.pane_reply_bytes() {
+                                pane_reply
+                            } else if reply_bytes.is_empty() {
+                                self.synthesize_cached_reply(&query)
+                            } else {
+                                reply_bytes
+                            }
+                        },
                     };
                     // Route via Tab so the reply lands on the pane in
                     // the correct stream position and any PTY input
@@ -5867,6 +5911,9 @@ impl Screen {
                     Vec::new()
                 }
             },
+            HostQuery::PaletteRegisters { registers } => {
+                self.complete_palette_reply(registers, Vec::new())
+            },
             HostQuery::ClipboardContent { .. } => query.empty_reply_bytes(),
             // Should not reach here: ColorPaletteMode short-circuits in
             // `forward_host_query` before any cache-fallback path runs.
@@ -5875,6 +5922,34 @@ impl Screen {
                 HostTerminalThemeMode::Light => b"\x1b[?997;2n".to_vec(),
             },
         }
+    }
+
+    /// Rebuild the reply to a palette batch register by register, in the
+    /// order asked: the color the pane set, else the host's answer, else
+    /// the cached color. The client gives up on a forward after a fixed
+    /// deadline, and a host that answers one register per frame (VTE) only
+    /// gets through part of a full palette batch before it.
+    fn complete_palette_reply(
+        &self,
+        registers: &[crate::host_query::HostQuery],
+        reply: Vec<u8>,
+    ) -> Vec<u8> {
+        use crate::host_query::HostQuery;
+        let host_replies = palette_replies_by_register(&reply);
+        let mut completed = Vec::new();
+        for query in registers {
+            if let Some(pane_reply) = query.pane_reply_bytes() {
+                completed.extend(pane_reply);
+            } else if let Some(host_reply) = match query {
+                HostQuery::PaletteRegister { index, .. } => host_replies.get(index),
+                _ => None,
+            } {
+                completed.extend_from_slice(host_reply);
+            } else {
+                completed.extend(self.synthesize_cached_reply(query));
+            }
+        }
+        completed
     }
 
     pub fn render(&mut self, plugin_render_assets: Option<Vec<PluginRenderAsset>>) -> Result<()> {

@@ -1113,6 +1113,14 @@ impl Grid {
             self.pane_default_bg.map(rgb_to_hex_string),
         )
     }
+    /// The color the pane set for palette register `index` with OSC 4, if
+    /// any: an OSC 4 query for it is answered with this color.
+    pub fn pane_palette_color(&self, index: u8) -> Option<(u8, u8, u8)> {
+        self.changed_colors
+            .as_ref()
+            .and_then(|changed_colors| changed_colors[index as usize])
+            .and_then(rgb_of_ansi_code)
+    }
 }
 
 /// Extract the RGB triple from an `AnsiCode`, or `None` for any
@@ -5717,12 +5725,7 @@ impl Handler for Grid {
                     {
                         // the color as of this point in the sequence, which
                         // may set it again further on
-                        let pane_color = self
-                            .changed_colors
-                            .as_ref()
-                            .and_then(|changed_colors| changed_colors[index as usize])
-                            .and_then(rgb_of_ansi_code);
-                        queried.push((index, pane_color));
+                        queried.push((index, self.pane_palette_color(index)));
                     }
                 }
                 // Answer from the pane only if it set every color asked for
