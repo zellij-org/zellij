@@ -695,6 +695,13 @@ impl KeybindProcessor {
             },
             InputMode::Session => {
                 let ordered_predicates = vec![
+                    |action: &Action| matches!(action, Action::ToggleSession),
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::GoToPreviousSession | Action::GoToNextSession
+                        )
+                    },
                     |action: &Action| matches!(action, Action::ToggleSessionCard),
                     |action: &Action| matches!(action, Action::Detach),
                     |action: &Action| {
@@ -732,6 +739,44 @@ mod tests {
 
     fn texts(chunks: &[TooltipKeyChunk]) -> Vec<&str> {
         chunks.iter().map(|c| c.text.as_str()).collect()
+    }
+
+    #[test]
+    fn session_hints_follow_navigation_bindings() {
+        let toggle = vec![
+            Action::ToggleSession,
+            Action::SwitchToMode {
+                input_mode: InputMode::Locked,
+            },
+        ];
+        let hints = |bindings| {
+            let mode_info = ModeInfo {
+                keybinds: vec![(InputMode::Session, bindings)],
+                ..Default::default()
+            };
+            KeybindProcessor::get_tooltip_entries(&mode_info, InputMode::Session)
+        };
+        let entries = hints(vec![
+            (KeyWithModifier::new(BareKey::Tab), toggle.clone()),
+            (
+                KeyWithModifier::new(BareKey::Left),
+                vec![Action::GoToPreviousSession],
+            ),
+            (
+                KeyWithModifier::new(BareKey::Right),
+                vec![Action::GoToNextSession],
+            ),
+        ]);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].key_text(), "<TAB>");
+        assert_eq!(entries[0].description_actions(), Some(toggle.clone()));
+        assert_eq!(entries[0].description, "Last session");
+        assert_eq!(entries[1].key_text(), "<←→>");
+        assert_eq!(entries[1].description, "Session history");
+
+        let remapped = hints(vec![(KeyWithModifier::new(BareKey::Char('b')), toggle)]);
+        assert_eq!(remapped.len(), 1);
+        assert_eq!(remapped[0].key_text(), "<b>");
     }
 
     #[test]
