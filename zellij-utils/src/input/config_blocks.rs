@@ -13,7 +13,7 @@ use super::keybind_presets::MousebindChanges;
 use super::layout::{RunPlugin, RunPluginOrAlias};
 use super::mousebinds::MouseBinding;
 use super::plugins::PluginAliases;
-use super::theme::{TerminalColors, Theme, Themes};
+use super::theme::{TerminalColors, Theme, Themes, TERMINAL_COLOR_NAMES};
 use crate::data::{
     ConfigBlocks, ContextMenuAction, ContextMenuEntry, EnvVarEntry, InputMode, KeyWithModifier,
     KeybindingEntry, KeybindingSource, KeybindsVec, MenuItemEntry, MenuSectionEntries, MouseTarget,
@@ -50,6 +50,7 @@ pub const STYLE_COMPONENTS: [&str; 6] = [
     "emphasis_3",
 ];
 pub const MULTIPLAYER_COLOURS: &str = "multiplayer_user_colors";
+pub const TERMINAL_COLOURS: &str = "terminal_colors";
 pub const PLAYER_COLOURS: [&str; 10] = [
     "player_1",
     "player_2",
@@ -75,6 +76,36 @@ pub fn theme_slots() -> Vec<(&'static str, &'static str)> {
         slots.push((MULTIPLAYER_COLOURS, player));
     }
     slots
+}
+
+// A theme's terminal colours, as slots of their own `terminal_colors` block.
+pub fn terminal_colour_slots() -> Vec<(&'static str, &'static str)> {
+    TERMINAL_COLOR_NAMES
+        .iter()
+        .map(|name| (TERMINAL_COLOURS, *name))
+        .collect()
+}
+
+pub fn terminal_colour_texts(terminal_colors: Option<&TerminalColors>) -> Vec<String> {
+    (0..TERMINAL_COLOR_NAMES.len())
+        .map(|slot| {
+            terminal_colors
+                .and_then(|table| table.get(slot))
+                .map(|colour| colour_text(&colour))
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+// None when no colour is set. A palette index is left out: the block refuses them.
+pub fn terminal_colors_from_texts(texts: &[String]) -> Option<TerminalColors> {
+    let mut table = TerminalColors::default();
+    for (slot, text) in texts.iter().take(TERMINAL_COLOR_NAMES.len()).enumerate() {
+        if let Some(colour @ PaletteColor::Rgb(_)) = parse_colour(text) {
+            table.set(slot, colour);
+        }
+    }
+    (table.declared() > 0).then_some(table)
 }
 
 pub fn colour_text(colour: &PaletteColor) -> String {
@@ -372,7 +403,13 @@ pub fn menu_item_node(entry: &MenuItemEntry) -> Result<KdlNode, String> {
 }
 
 pub fn theme_node(theme: &ThemeEntry) -> KdlNode {
-    theme_to_kdl(&theme.name, &styling_from_colours(&theme.colours))
+    let mut node = theme_to_kdl(&theme.name, &styling_from_colours(&theme.colours));
+    if let Some(terminal_colors) = terminal_colors_from_texts(&theme.terminal_colors) {
+        node.ensure_children()
+            .nodes_mut()
+            .push(terminal_colors.to_kdl());
+    }
+    node
 }
 
 fn block_text(name: &str, nodes: Vec<KdlNode>) -> String {
@@ -616,6 +653,11 @@ pub fn theme_entries(
                 } else {
                     None
                 },
+                terminal_colors: if source == ThemeSource::BuiltIn {
+                    vec![]
+                } else {
+                    terminal_colour_texts(theme.terminal_colors.as_ref())
+                },
             }
         })
         .collect()
@@ -850,6 +892,37 @@ fn has_child_nodes(node: &KdlNode) -> bool {
         .unwrap_or(false)
 }
 
+// The themes a plugin's KDL gives, as it gives them.
+pub fn themes_in(kdl: &str) -> Themes {
+    let Ok(document) = kdl.parse::<KdlDocument>() else {
+        return Themes::default();
+    };
+    document
+        .nodes()
+        .iter()
+        .filter(|node| node.name().value() == "themes" && has_child_nodes(node))
+        .filter_map(|node| Themes::from_kdl(node, false).ok())
+        .fold(Themes::default(), |all, themes| all.merge(themes))
+}
+
+// A plugin built before `ThemeEntry` carried terminal colours gives its themes without them: a
+// theme given without a `terminal_colors` block keeps the one it had. An empty block removes it.
+pub fn keep_terminal_colours(given: &Themes, before: &Themes, after: &mut Themes) {
+    for (name, theme) in given.inner() {
+        let terminal_colors = match theme.terminal_colors {
+            None => before
+                .get_theme(name)
+                .and_then(|theme| theme.terminal_colors),
+            Some(table) if table.declared() == 0 => None,
+            Some(table) => Some(table),
+        };
+        if let Some(mut theme) = after.get_theme(name).copied() {
+            theme.terminal_colors = terminal_colors;
+            after.insert(name.clone(), theme);
+        }
+    }
+}
+
 pub fn replace_config_blocks(config: &mut Config, kdl: &str) -> Result<(), String> {
     let document: KdlDocument = kdl.parse().map_err(|e: kdl::KdlError| e.to_string())?;
     for node in document.nodes() {
@@ -874,7 +947,9 @@ pub fn replace_config_blocks(config: &mut Config, kdl: &str) -> Result<(), Strin
                 } else {
                     Themes::default()
                 };
+                let before = config.themes.clone();
                 copy_config_file_themes(&mut config.themes, &replacement);
+                keep_terminal_colours(&replacement, &before, &mut config.themes);
             },
             "context_menu" => {
                 config.context_menu = ContextMenuConfig::from_kdl(
