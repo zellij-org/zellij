@@ -937,3 +937,27 @@ fn flexible_pane_with_no_space_left_is_an_error_not_a_panic() {
     );
     assert_eq!(pane(&run, 2).geom.rows.as_usize(), 5);
 }
+
+#[test]
+fn degenerate_layouts_solve_deterministically() {
+    for name in [
+        "under_specified_percents",
+        "over_specified_percents",
+        "degenerate_across_two_bands",
+        "fixed_and_degenerate_percents",
+    ] {
+        let f = fixture(name);
+        let first_run = f.run();
+        assert_result_is_benign(&first_run, name);
+        let first = canonical(&first_run);
+        for i in 1..100 {
+            assert_eq!(
+                canonical(&f.run()),
+                first,
+                "`{}` was non-deterministic on iteration {}",
+                name,
+                i
+            );
+        }
+    }
+}
