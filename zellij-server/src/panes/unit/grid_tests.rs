@@ -9704,6 +9704,25 @@ fn ech_past_row_end_styles_only_the_erased_cells() {
 }
 
 #[test]
+fn tab_past_row_end_does_not_style_the_skipped_cells() {
+    use crate::panes::terminal_character::{AnsiCode, NamedColor, EMPTY_TERMINAL_CHARACTER};
+
+    let content = "ab\x1b[42m\tc".as_bytes();
+    let grid = create_grid_with_size_and_raw(2, 20, content);
+
+    let lines = grid.as_character_lines();
+
+    for cell in &lines[0][2..8] {
+        assert_eq!(*cell, EMPTY_TERMINAL_CHARACTER);
+    }
+    assert_eq!(lines[0][8].character, 'c');
+    assert_eq!(
+        lines[0][8].styles.background,
+        Some(AnsiCode::NamedColor(NamedColor::Green))
+    );
+}
+
+#[test]
 fn osc_9_notification_is_parsed() {
     use crate::panes::grid::PendingNotification;
     let mut grid = new_grid_for_forwarding_test();

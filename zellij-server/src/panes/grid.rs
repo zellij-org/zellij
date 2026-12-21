@@ -1506,7 +1506,7 @@ impl Grid {
     pub fn update_line_for_rendering(&mut self, line_index: usize) {
         self.output_buffer.update_line(line_index);
     }
-    pub fn advance_to_next_tabstop(&mut self, styles: RcCharacterStyles) {
+    pub fn advance_to_next_tabstop(&mut self) {
         let next_tabstop = self
             .horizontal_tabstops
             .iter()
@@ -1520,9 +1520,7 @@ impl Grid {
                 self.cursor.x = self.width.saturating_sub(1);
             },
         }
-        let mut empty_character = EMPTY_TERMINAL_CHARACTER;
-        empty_character.styles = styles;
-        self.pad_current_line_until(self.cursor.x, empty_character);
+        self.pad_current_line_until(self.cursor.x, EMPTY_TERMINAL_CHARACTER);
         self.output_buffer.update_line(self.cursor.y);
     }
     pub fn move_to_previous_tabstop(&mut self) {
@@ -5525,7 +5523,7 @@ impl Handler for Grid {
             },
             9 => {
                 // tab
-                self.advance_to_next_tabstop(self.cursor.pending_styles.clone());
+                self.advance_to_next_tabstop();
             },
             10 | 11 | 12 => {
                 // 0a, newline
@@ -6588,7 +6586,7 @@ impl Handler for Grid {
             self.move_cursor_to_beginning_of_line();
         } else if c == 'I' {
             for _ in 0..next_param_or(1) {
-                self.advance_to_next_tabstop(self.cursor.pending_styles.clone());
+                self.advance_to_next_tabstop();
             }
         } else if c == 'q' {
             let first_intermediate_is_space = matches!(intermediates.get(0), Some(b' '));
