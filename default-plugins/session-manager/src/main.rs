@@ -5555,6 +5555,7 @@ mod inbox_disconnect_tests {
     use zellij_tile::shim::prost::Message;
 
     const CHILD_ENV: &str = "ZELLIJ_INBOX_DISCONNECT_CHILD";
+    const COMMANDS_BEGIN: &str = "ZELLIJ_INBOX_COMMANDS_BEGIN";
     const CURRENT_TEST: &str =
         "inbox_current_session_alt_x_disconnects_without_focusing_or_switching";
     const OTHER_TEST: &str = "inbox_other_session_alt_x_still_switches_then_closes";
@@ -5612,13 +5613,20 @@ mod inbox_disconnect_tests {
             && std::env::args().any(|arg| arg == test_name)
     }
 
+    fn test_path(test_name: &str) -> String {
+        let module = module_path!();
+        let module = module
+            .split_once("::")
+            .map(|(_, module)| module)
+            .unwrap_or(module);
+        format!("{}::{}", module, test_name)
+    }
+
     fn command_names(stdout: &str) -> Vec<String> {
         stdout
             .lines()
             .filter_map(|line| {
-                let start = line.find('[')?;
-                let end = line[start..].find(']')? + start;
-                let inner = &line[start + 1..end];
+                let inner = line.trim().strip_prefix('[')?.strip_suffix(']')?;
                 let bytes = inner
                     .split(',')
                     .map(|part| part.trim().parse::<u8>().ok())
@@ -5632,10 +5640,12 @@ mod inbox_disconnect_tests {
     }
 
     fn run_in_child(test_name: &str) -> Vec<String> {
+        let test_name = test_path(test_name);
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg(test_name)
+            .arg("--exact")
+            .arg(&test_name)
             .args(["--nocapture", "--test-threads=1"])
-            .env(CHILD_ENV, test_name)
+            .env(CHILD_ENV, &test_name)
             .output()
             .expect("re-run this test binary");
         let stdout = String::from_utf8_lossy(&output.stdout);
@@ -5650,17 +5660,22 @@ mod inbox_disconnect_tests {
             "child did not run exactly one test:\n{}",
             stdout
         );
-        command_names(&stdout)
+        let commands = stdout
+            .split_once(COMMANDS_BEGIN)
+            .map(|(_, rest)| rest)
+            .unwrap_or_else(|| panic!("child did not print the command marker:\n{}", stdout));
+        command_names(commands)
     }
 
     #[test]
     fn inbox_current_session_alt_x_disconnects_without_focusing_or_switching() {
-        if in_child(CURRENT_TEST) {
+        if in_child(&test_path(CURRENT_TEST)) {
             let mut state = inbox_with_selected("here");
             assert_eq!(
                 state.selected_inbox_target(),
                 Some(("here".to_owned(), PaneId::Terminal(1), true))
             );
+            println!("{}", COMMANDS_BEGIN);
             assert!(state.handle_key(alt_x()));
             assert_eq!(state.panel.size, None);
             return;
@@ -5676,12 +5691,13 @@ mod inbox_disconnect_tests {
 
     #[test]
     fn inbox_other_session_alt_x_still_switches_then_closes() {
-        if in_child(OTHER_TEST) {
+        if in_child(&test_path(OTHER_TEST)) {
             let mut state = inbox_with_selected("api");
             assert_eq!(
                 state.selected_inbox_target(),
                 Some(("api".to_owned(), PaneId::Terminal(1), false))
             );
+            println!("{}", COMMANDS_BEGIN);
             assert!(state.handle_key(alt_x()));
             assert_eq!(state.panel.size, None);
             return;
@@ -5697,8 +5713,9 @@ mod inbox_disconnect_tests {
 
     #[test]
     fn sessions_current_session_disconnect_uses_the_same_path() {
-        if in_child(SESSIONS_TEST) {
+        if in_child(&test_path(SESSIONS_TEST)) {
             let mut state = manager_state();
+            println!("{}", COMMANDS_BEGIN);
             state.sessions_disconnect_others(&OpenTarget {
                 name: Some("here".to_owned()),
                 exists: true,
