@@ -676,6 +676,7 @@ message ThemeEntry {
   ThemeSource source = 2;
   repeated string colours = 3;
   optional string file_path = 4;
+  repeated string terminal_colors = 5;
 }
 
 message ConfigBlocks {

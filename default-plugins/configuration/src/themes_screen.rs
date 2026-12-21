@@ -769,6 +769,7 @@ impl ThemesScreen {
                     source: ThemeSource::ConfigFile,
                     colours,
                     file_path: None,
+                    terminal_colors: vec![],
                 });
             },
             NamePurpose::Rename(from) => {
@@ -1707,6 +1708,7 @@ mod tests {
             source,
             colours,
             file_path: None,
+            terminal_colors: vec![],
         }
     }
 
