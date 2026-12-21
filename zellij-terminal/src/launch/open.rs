@@ -167,5 +167,6 @@ pub(crate) fn window_request(args: &TerminalArgs) -> OpenWindowRequest {
         insecure: args.attach.insecure,
         env: Default::default(),
         configured_attach: None,
+        title: args.title.clone(),
     }
 }

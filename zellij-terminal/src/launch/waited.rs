@@ -38,6 +38,7 @@ pub(crate) fn run_waited(args: TerminalArgs, opts: CliArgs) -> Result<i32> {
             rows: launched.rows,
             cols: launched.cols,
             options: launched.options,
+            title: launched.title,
             env: session::spawn::launcher_env(),
             ..Default::default()
         };
