@@ -331,6 +331,9 @@ pub struct WasmBridge {
     shared_instances: HashMap<PluginId, SharedInstanceInfo>,
     shared_keys: HashMap<SharedKey, PluginId>,
     shared_slot_owner: HashMap<PluginId, PluginId>,
+    /// The configuration each shared slot last got in a
+    /// `PluginConfigurationChanged` event, until it's reloaded or unloaded.
+    shared_slot_configurations: HashMap<PluginId, PluginUserConfiguration>,
     shared_module_kinds: HashMap<String, bool>,
     settings_entries: SettingsEntries,
     plugin_errors: super::error_log::PluginErrorLogs,
@@ -412,6 +415,7 @@ impl WasmBridge {
             shared_instances: HashMap::new(),
             shared_keys: HashMap::new(),
             shared_slot_owner: HashMap::new(),
+            shared_slot_configurations: HashMap::new(),
             shared_module_kinds: HashMap::new(),
             settings_entries: SettingsEntries::default(),
             plugin_errors: Default::default(),
@@ -3599,6 +3603,7 @@ impl WasmBridge {
         let Some(instance_id) = self.shared_slot_owner.remove(&slot_id) else {
             return;
         };
+        self.shared_slot_configurations.remove(&slot_id);
         self.plugin_map.lock().unwrap().remove_metadata(slot_id);
         let connected_clients: Vec<ClientId> = self.connected_clients.lock().unwrap().clone();
         let tear_down = match self.shared_instances.get_mut(&instance_id) {
@@ -3683,6 +3688,7 @@ impl WasmBridge {
         let slot_ids: Vec<PluginId> = info.slots.iter().copied().collect();
         let mut loading_context = info.loading_context.clone();
         for slot_id in &slot_ids {
+            self.shared_slot_configurations.remove(slot_id);
             let _ = self
                 .senders
                 .send_to_screen(ScreenInstruction::ClearLiveViewsOfPlugin(*slot_id));
@@ -4021,6 +4027,10 @@ impl WasmBridge {
             let Some(run_plugin) = self.run_plugin_of_plugin_id(slot_id) else {
                 continue;
             };
+            let current_config = self
+                .shared_slot_configurations
+                .get(&slot_id)
+                .unwrap_or(&run_plugin.configuration);
             let candidates: Vec<RunPlugin> = new_plugins
                 .aliases
                 .values()
@@ -4029,7 +4039,7 @@ impl WasmBridge {
                 .collect();
             if candidates
                 .iter()
-                .any(|candidate| candidate.configuration == run_plugin.configuration)
+                .any(|candidate| &candidate.configuration == current_config)
             {
                 continue;
             }
@@ -4038,6 +4048,8 @@ impl WasmBridge {
                     Event::PluginConfigurationChanged(candidate.configuration.inner().clone());
                 self.update_plugins(vec![(Some(slot_id), None, event)], shutdown_send.clone())
                     .with_context(err_context)?;
+                self.shared_slot_configurations
+                    .insert(slot_id, candidate.configuration.clone());
             }
         }
 
@@ -4045,10 +4057,8 @@ impl WasmBridge {
         let running_plugins = self.plugin_map.lock().unwrap().running_plugins();
 
         for (plugin_id, client_id, running_plugin) in running_plugins {
-            let running_plugin = running_plugin.lock().unwrap();
-            let plugin_env = &running_plugin.store.data();
-            let current_config = &plugin_env.plugin.initial_userspace_configuration;
-            let plugin_location = &plugin_env.plugin.location;
+            let mut running_plugin = running_plugin.lock().unwrap();
+            let plugin_location = &running_plugin.store.data().plugin.location;
 
             // Look up this plugin in the new config by location
             // Note: PluginAliases is HashMap<String, RunPlugin>, so we need to iterate
@@ -4059,8 +4069,10 @@ impl WasmBridge {
                 .map(|run_plugin| &run_plugin.configuration);
 
             if let Some(new_config) = new_config_for_location {
-                // Compare configurations - only fire event if changed
-                if current_config != new_config {
+                // Compare with the configuration this instance last got,
+                // not the one it loaded with - only fire event if changed
+                if &running_plugin.configuration != new_config {
+                    running_plugin.configuration = new_config.clone();
                     drop(running_plugin); // Release lock before sending
 
                     let event = Event::PluginConfigurationChanged(new_config.inner().clone());

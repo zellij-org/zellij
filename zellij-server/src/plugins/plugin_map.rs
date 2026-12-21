@@ -587,11 +587,15 @@ pub struct RunningPlugin {
     next_event_ids: HashMap<AtomicEvent, usize>,
     last_applied_event_ids: HashMap<AtomicEvent, usize>,
     pub built_against_0_45: bool,
+    /// The configuration this instance has: the one it loaded with, until a
+    /// `PluginConfigurationChanged` event gives it another.
+    pub configuration: PluginUserConfiguration,
 }
 
 impl RunningPlugin {
     pub fn new(store: Store<PluginEnv>, instance: Instance, rows: usize, columns: usize) -> Self {
         let built_against_0_45 = built_against_0_45(&store, &instance);
+        let configuration = store.data().plugin.initial_userspace_configuration.clone();
         RunningPlugin {
             store,
             instance,
@@ -600,6 +604,7 @@ impl RunningPlugin {
             next_event_ids: HashMap::new(),
             last_applied_event_ids: HashMap::new(),
             built_against_0_45,
+            configuration,
         }
     }
     pub fn next_event_id(&mut self, atomic_event: AtomicEvent) -> usize {
