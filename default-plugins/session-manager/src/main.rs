@@ -3300,7 +3300,7 @@ impl State {
             } else {
                 switch_session(Some(name));
             }
-        } else if !self.panel.command_submitted {
+        } else if self.discards_current_on_switch() {
             switch_session_and_close_current(name, tab, pane);
         } else if is_running {
             switch_session_with_focus(name, tab, pane);
@@ -3914,6 +3914,15 @@ impl State {
             && self.inbox.card_content(inbox::now_ms()).items.is_empty()
     }
 
+    // Only the card a brand new session opens with may throw that session away
+    // when we pick another one before typing anything. The session manager opened
+    // later, and the card shown when reattaching, leave the session running.
+    fn discards_current_on_switch(&self) -> bool {
+        self.panel.opened_at_startup
+            && self.inbox.away_since_ms.is_none()
+            && !self.panel.command_submitted
+    }
+
     fn resize_card_popup(&self) {
         if self.panel.size == Some(PanelSize::Card) && self.panel.is_popup {
             let screen_rows = self
@@ -4508,6 +4517,51 @@ mod remote_session_list_tests {
         assert!(!state.no_other_sessions());
         state.inbox.global = Some(GlobalAttention::default());
         assert_eq!(state.running_session_count(), 1);
+    }
+}
+
+#[cfg(test)]
+mod close_on_switch_tests {
+    use super::*;
+
+    fn startup_card() -> State {
+        let mut state = State::default();
+        state.panel.opened_at_startup = true;
+        state.panel.size = Some(PanelSize::Card);
+        state
+    }
+
+    #[test]
+    fn session_manager_opened_by_a_keybinding_keeps_the_current_session() {
+        let mut state = State::default();
+        state.panel.size = Some(PanelSize::Manager);
+        assert!(!state.discards_current_on_switch());
+    }
+
+    #[test]
+    fn startup_card_of_an_untouched_new_session_discards_it() {
+        assert!(startup_card().discards_current_on_switch());
+    }
+
+    #[test]
+    fn startup_card_keeps_the_session_once_a_command_was_submitted() {
+        let mut state = startup_card();
+        state.panel.command_submitted = true;
+        assert!(!state.discards_current_on_switch());
+    }
+
+    #[test]
+    fn card_shown_when_reattaching_keeps_the_session() {
+        let mut state = startup_card();
+        state.inbox.away_since_ms = Some(1);
+        assert!(!state.discards_current_on_switch());
+    }
+
+    #[test]
+    fn startup_card_expanded_to_the_full_manager_still_discards() {
+        let mut state = startup_card();
+        state.panel.size = Some(PanelSize::Manager);
+        assert!(state.discards_current_on_switch());
     }
 }
 
