@@ -141,6 +141,7 @@ pub(crate) fn drive(
                 settings,
                 detacher,
                 startup,
+                title: args.title.clone(),
             };
             let switching = move |to: &ConnectToSession, geometry: Geometry| {
                 switch(to, &opts, &config_options, geometry, capabilities)

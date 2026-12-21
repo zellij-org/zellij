@@ -539,6 +539,7 @@ impl window::WindowMaker for Launcher {
             options,
             settings,
             border: None,
+            title: request.title.clone(),
         })
     }
 
@@ -577,6 +578,7 @@ impl window::WindowMaker for Launcher {
                 settings: prepared.settings,
                 detacher,
                 startup: prepared.startup,
+                title: prepared.title,
             },
             fonts: prepared.fonts,
             switching,
@@ -608,6 +610,7 @@ impl window::WindowMaker for Launcher {
             options,
             settings,
             border: Some(border),
+            title: None,
         })
     }
 

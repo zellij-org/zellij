@@ -40,6 +40,7 @@ pub struct OpenWindowRequest {
     pub insecure: bool,
     pub env: BTreeMap<String, String>,
     pub configured_attach: Option<bool>,
+    pub title: Option<String>,
 }
 
 impl OpenWindowRequest {
@@ -276,6 +277,7 @@ impl From<&OpenWindowRequest> for proto::AppOpenWindowRequest {
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
             configured_attach: request.configured_attach,
+            title: request.title.clone(),
         }
     }
 }
@@ -314,6 +316,7 @@ impl TryFrom<proto::AppOpenWindowRequest> for OpenWindowRequest {
             insecure: request.insecure,
             env: request.env.into_iter().collect(),
             configured_attach: request.configured_attach,
+            title: request.title,
         })
     }
 }
@@ -469,6 +472,7 @@ mod tests {
                 insecure: true,
                 env: BTreeMap::from([("PROJECT".to_owned(), "api".to_owned())]),
                 configured_attach: Some(false),
+                title: Some("Updates".to_owned()),
             }),
             AppRequest::OpenWindow(OpenWindowRequest {
                 configured_attach: Some(true),
