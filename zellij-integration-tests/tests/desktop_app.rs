@@ -2383,7 +2383,14 @@ mod window_titles {
 
     fn title_of(conn: &RustConnection, atoms: &Atoms, window: Window) -> Result<Option<String>> {
         let utf8 = conn
-            .get_property(false, window, atoms._NET_WM_NAME, atoms.UTF8_STRING, 0, 1024)?
+            .get_property(
+                false,
+                window,
+                atoms._NET_WM_NAME,
+                atoms.UTF8_STRING,
+                0,
+                1024,
+            )?
             .reply()?;
         if !utf8.value.is_empty() {
             return Ok(Some(String::from_utf8_lossy(&utf8.value).into_owned()));
@@ -2399,11 +2406,7 @@ const SETS_ITS_OWN_TITLE: &str = "printf '\\033]0;set-by-program\\007'; sleep 60
 
 impl Desktop {
     fn without_first_run_screens(&self) {
-        let state = self
-            .root
-            .path()
-            .join("data/zellij")
-            .join(STATE_FILE_NAME);
+        let state = self.root.path().join("data/zellij").join(STATE_FILE_NAME);
         update_at(&state, |state| {
             state.set(Flag::SetupNeverShow);
             state.set(Flag::WelcomeCardShown);
@@ -2434,7 +2437,6 @@ impl Desktop {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-
 }
 
 fn contains_title(titles: &[String], title: &str) -> bool {
