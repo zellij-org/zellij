@@ -3861,6 +3861,8 @@ pub struct AppOpenWindowRequest {
     pub env: ::std::collections::HashMap<::prost::alloc::string::String, ::prost::alloc::string::String>,
     #[prost(bool, optional, tag = "20")]
     pub configured_attach: ::core::option::Option<bool>,
+    #[prost(string, optional, tag = "21")]
+    pub title: ::core::option::Option<::prost::alloc::string::String>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppToggleTrayIconRequest {

@@ -241,6 +241,7 @@ pub(crate) struct App {
     clipboard: ClipboardHandle,
     title: String,
     program_title: bool,
+    fixed_title: bool,
     session_name: String,
     remote_session: bool,
     way_back: Option<zellij_utils::data::ConnectToSession>,
