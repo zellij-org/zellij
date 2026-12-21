@@ -51,7 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(terminal): Ctrl/Alt/Super+Shift+Space keybinds never firing (https://github.com/zellij-org/zellij/pull/6185)
 * fix: ECH style gap fix (https://github.com/zellij-org/zellij/pull/6148)
 * feat(terminal): add a -T flag to set the terminal title on startup (https://github.com/zellij-org/zellij/pull/6193)
-* fix(plugins): send `PluginConfigurationChanged` when a plugin config changes back to its initial value (https://github.com/zellij-org/zellij/pull/XXXX)
+* fix(plugins): send `PluginConfigurationChanged` when a plugin config changes back to its initial value (https://github.com/zellij-org/zellij/pull/6201)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)
