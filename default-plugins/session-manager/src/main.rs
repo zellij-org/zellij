@@ -5555,6 +5555,10 @@ mod inbox_disconnect_tests {
     use zellij_tile::shim::prost::Message;
 
     const CHILD_ENV: &str = "ZELLIJ_INBOX_DISCONNECT_CHILD";
+    const CURRENT_TEST: &str =
+        "inbox_current_session_alt_x_disconnects_without_focusing_or_switching";
+    const OTHER_TEST: &str = "inbox_other_session_alt_x_still_switches_then_closes";
+    const SESSIONS_TEST: &str = "sessions_current_session_disconnect_uses_the_same_path";
 
     fn attention_item(session: &str, id: u32) -> AttentionItem {
         AttentionItem {
@@ -5603,8 +5607,9 @@ mod inbox_disconnect_tests {
         KeyWithModifier::new(BareKey::Char('x')).with_alt_modifier()
     }
 
-    fn in_child() -> bool {
-        std::env::var_os(CHILD_ENV).is_some()
+    fn in_child(test_name: &str) -> bool {
+        std::env::var(CHILD_ENV).ok().as_deref() == Some(test_name)
+            && std::env::args().any(|arg| arg == test_name)
     }
 
     fn command_names(stdout: &str) -> Vec<String> {
@@ -5628,24 +5633,29 @@ mod inbox_disconnect_tests {
 
     fn run_in_child(test_name: &str) -> Vec<String> {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
-            .arg("--exact")
             .arg(test_name)
             .args(["--nocapture", "--test-threads=1"])
-            .env(CHILD_ENV, "1")
+            .env(CHILD_ENV, test_name)
             .output()
             .expect("re-run this test binary");
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
             output.status.success(),
             "child test failed:\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
+            stdout,
             String::from_utf8_lossy(&output.stderr)
         );
-        command_names(&String::from_utf8_lossy(&output.stdout))
+        assert!(
+            stdout.contains("test result: ok. 1 passed; 0 failed"),
+            "child did not run exactly one test:\n{}",
+            stdout
+        );
+        command_names(&stdout)
     }
 
     #[test]
     fn inbox_current_session_alt_x_disconnects_without_focusing_or_switching() {
-        if in_child() {
+        if in_child(CURRENT_TEST) {
             let mut state = inbox_with_selected("here");
             assert_eq!(
                 state.selected_inbox_target(),
@@ -5656,19 +5666,17 @@ mod inbox_disconnect_tests {
             return;
         }
         assert_eq!(
-            run_in_child(
-                "inbox_disconnect_tests::inbox_current_session_alt_x_disconnects_without_focusing_or_switching"
-            )
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
+            run_in_child(CURRENT_TEST)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
             vec!["DisconnectOtherClients", "MessageToPlugin", "CloseSelf"]
         );
     }
 
     #[test]
     fn inbox_other_session_alt_x_still_switches_then_closes() {
-        if in_child() {
+        if in_child(OTHER_TEST) {
             let mut state = inbox_with_selected("api");
             assert_eq!(
                 state.selected_inbox_target(),
@@ -5679,19 +5687,17 @@ mod inbox_disconnect_tests {
             return;
         }
         assert_eq!(
-            run_in_child(
-                "inbox_disconnect_tests::inbox_other_session_alt_x_still_switches_then_closes"
-            )
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
+            run_in_child(OTHER_TEST)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
             vec!["SwitchSession", "MessageToPlugin", "CloseSelf"]
         );
     }
 
     #[test]
     fn sessions_current_session_disconnect_uses_the_same_path() {
-        if in_child() {
+        if in_child(SESSIONS_TEST) {
             let mut state = manager_state();
             state.sessions_disconnect_others(&OpenTarget {
                 name: Some("here".to_owned()),
@@ -5704,12 +5710,10 @@ mod inbox_disconnect_tests {
             return;
         }
         assert_eq!(
-            run_in_child(
-                "inbox_disconnect_tests::sessions_current_session_disconnect_uses_the_same_path"
-            )
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>(),
+            run_in_child(SESSIONS_TEST)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
             vec!["DisconnectOtherClients", "MessageToPlugin", "CloseSelf"]
         );
     }
