@@ -52,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix: ECH style gap fix (https://github.com/zellij-org/zellij/pull/6148)
 * feat(terminal): add a -T flag to set the terminal title on startup (https://github.com/zellij-org/zellij/pull/6193)
 * fix(themes): changing a theme from a plugin or the configuration screen keeps its terminal colours (https://github.com/zellij-org/zellij/pull/6198)
+* fix(windows): a session left behind after a reboot is no longer listed as running, and attaching to an existing session no longer waits forever (https://github.com/zellij-org/zellij/pull/6206)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)

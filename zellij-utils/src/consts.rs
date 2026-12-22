@@ -171,6 +171,23 @@ pub fn ipc_connect(path: &std::path::Path) -> std::io::Result<interprocess::loca
     Ok(stream)
 }
 
+/// Whether a server listens on the named pipe `ipc_bind` creates for `path`. `WaitNamedPipeW`
+/// checks without connecting and fails with `ERROR_FILE_NOT_FOUND` only when no instance of the
+/// pipe exists; any other outcome (e.g. `ERROR_SEM_TIMEOUT` when every instance is busy) means a
+/// server owns it. A live server always has an instance, because interprocess creates the next
+/// one before it hands out a connected one.
+#[cfg(windows)]
+pub fn ipc_pipe_exists(path: &std::path::Path) -> bool {
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_FILE_NOT_FOUND};
+    use windows_sys::Win32::System::Pipes::WaitNamedPipeW;
+    // interprocess names a namespaced pipe `\\.\pipe\<name>`; `ipc_bind` passes the lossy path.
+    let name: Vec<u16> = format!(r"\\.\pipe\{}", path.to_string_lossy())
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe { WaitNamedPipeW(name.as_ptr(), 1) != 0 || GetLastError() != ERROR_FILE_NOT_FOUND }
+}
+
 #[cfg(unix)]
 pub fn ipc_bind(path: &std::path::Path) -> std::io::Result<interprocess::local_socket::Listener> {
     use interprocess::local_socket::{prelude::*, GenericFilePath, ListenerOptions};
