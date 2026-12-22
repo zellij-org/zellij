@@ -1297,7 +1297,13 @@ pub fn start_client(
         }
     }
 
-    if let Err(e) = os_input.connect_to_server(&*ipc_pipe) {
+    // A server we just spawned may still be starting; an existing one should answer at once.
+    let connected = if starts_server {
+        os_input.connect_to_server(&*ipc_pipe)
+    } else {
+        os_input.connect_to_running_server(&*ipc_pipe)
+    };
+    if let Err(e) = connected {
         exit_after_startup_error(Some(terminal_teardown), connect_error_message(e));
     }
     os_input.send_to_server(first_msg);
