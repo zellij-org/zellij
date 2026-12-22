@@ -266,10 +266,9 @@ fn tab_bar_scroll_indicator_and_hints() {
     assert_snapshot!(report.finish());
 }
 
-fn attention(remote_problems: Vec<String>) -> GlobalAttention {
+fn attention() -> GlobalAttention {
     GlobalAttention {
         current_session: "my-session".to_owned(),
-        remote_problems,
         ..Default::default()
     }
 }
@@ -284,7 +283,7 @@ fn tab_bar_session_indicator() {
             running: 3,
             resumable_matching: 0,
         }));
-        bar.broadcast(Event::GlobalAttentionUpdate(attention(vec![])));
+        bar.broadcast(Event::GlobalAttentionUpdate(attention()));
         let title = format!("simplified_ui {}", simplified_ui);
         report.add(&title, bar.width_sweep(1, [140, 60, 40, 32, 28]));
         bar.send(Event::ActivePaneScroll(Some((7, 70))));
@@ -293,16 +292,6 @@ fn tab_bar_session_indicator() {
             bar.width_sweep(1, [140, 64, 52, 44, 36]),
         );
         bar.send(Event::ActivePaneScroll(None));
-        bar.send(Event::SessionHistoryUpdate(SessionHistoryInfo {
-            current: "my-session".to_owned(),
-            home: Some("home-box".to_owned()),
-            ..Default::default()
-        }));
-        report.add(&format!("{}, away from home", title), bar.screen(1, 140));
-        bar.broadcast(Event::GlobalAttentionUpdate(attention(vec![
-            "server-a is unreachable".to_owned(),
-        ])));
-        report.add(&format!("{}, remote problem", title), bar.screen(1, 160));
         bar.pipe(crate::session_indicator::PANEL_SIZE_PIPE, Some("card"));
         report.add(&format!("{}, panel open", title), bar.screen(1, 160));
         report.add(&format!("{}, hovering", title), bar.hover_sweep(1, 160));

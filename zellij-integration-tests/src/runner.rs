@@ -795,6 +795,18 @@ impl TestSession {
         self.main_client.wait_until(what, predicate)
     }
 
+    pub fn wait_until_quiet_for_up_to(
+        &self,
+        what: &str,
+        quiet: Duration,
+        predicate: impl Fn(&GridSnapshot) -> bool,
+    ) -> GridSnapshot {
+        self.main_client
+            .fake_client_handle
+            .client_screen
+            .wait_until_quiet_for_up_to(what, quiet, predicate)
+    }
+
     pub fn wait_until_raw_output(&self, what: &str, predicate: impl Fn(&[u8]) -> bool) -> Vec<u8> {
         self.main_client.wait_until_raw_output(what, predicate)
     }
