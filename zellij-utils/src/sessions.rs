@@ -289,7 +289,7 @@ pub fn get_sessions_sorted_by_mtime() -> anyhow::Result<Vec<String>> {
 /// Probe a session socket to check if a server is alive.
 ///
 /// On Unix, connects and sends a `ConnStatus` message to verify the server responds.
-/// On Windows, reads the server PID from the marker file and checks process liveness.
+/// On Windows, checks the server PID from the marker file and that the session's pipe exists.
 #[cfg(unix)]
 fn assert_socket(name: &str) -> bool {
     use crate::consts::ipc_connect;
@@ -319,14 +319,20 @@ fn assert_socket(name: &str) -> bool {
     }
 }
 
-/// On Windows, reads the server PID from the marker file and checks whether
-/// the process is still alive via `OpenProcess`. Cleans up stale marker files.
 #[cfg(windows)]
 fn assert_socket(name: &str) -> bool {
+    session_marker_is_live(&ZELLIJ_SOCK_DIR.join(name))
+}
+
+/// A session is live when the PID in its marker file belongs to a running process and its named
+/// pipe exists. The pipe check matters because a server that died without cleaning up (e.g. on
+/// reboot) leaves its marker behind, and Windows may since have given its PID to an unrelated
+/// process. Stale marker files are removed.
+#[cfg(windows)]
+fn session_marker_is_live(path: &Path) -> bool {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
-    let path = &*ZELLIJ_SOCK_DIR.join(name);
     let pid_str = match fs::read_to_string(path) {
         Ok(s) => s,
         Err(_) => {
@@ -343,7 +349,7 @@ fn assert_socket(name: &str) -> bool {
             return false;
         },
     };
-    let alive = unsafe {
+    let process_alive = unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
             false
@@ -352,6 +358,7 @@ fn assert_socket(name: &str) -> bool {
             true
         }
     };
+    let alive = process_alive && crate::consts::ipc_pipe_exists(path);
     if !alive {
         drop(fs::remove_file(path));
     }
@@ -1108,6 +1115,52 @@ mod session_id_tests {
             resolve(Some(""), "work", &HashMap::new(), &["work"]),
             PaneSession::Unknown
         );
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_session_marker_tests {
+    use super::*;
+
+    fn marker_in_fresh_dir(test: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("zellij-marker-test-{}-{}", test, process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.join(generate_session_id())
+    }
+
+    #[test]
+    fn a_marker_whose_pid_runs_without_a_pipe_is_stale_and_removed() {
+        // A server that died on reboot left this marker; its PID now belongs to another process.
+        let marker = marker_in_fresh_dir("no-pipe");
+        fs::write(&marker, process::id().to_string()).unwrap();
+        assert!(!session_marker_is_live(&marker));
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_marker_of_a_listening_server_is_live_and_kept() {
+        let marker = marker_in_fresh_dir("listening");
+        let _listener = crate::consts::ipc_bind(&marker).unwrap();
+        assert!(session_marker_is_live(&marker));
+        assert!(marker.exists());
+    }
+
+    #[test]
+    fn a_marker_whose_process_exited_is_stale() {
+        let marker = marker_in_fresh_dir("exited");
+        let mut child = process::Command::new("cmd")
+            .args(["/c", "exit"])
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        // Child holds a process handle that keeps the PID valid until dropped.
+        drop(child);
+        fs::write(&marker, pid.to_string()).unwrap();
+        assert!(!session_marker_is_live(&marker));
+        assert!(!marker.exists());
     }
 }
 

@@ -941,7 +941,7 @@ pub fn start_events_client(
             .unwrap_or_else(|| sock_dir.join(session_name))
     };
     crate::check_ipc_pipe_length(&zellij_ipc_pipe);
-    if let Err(e) = os_input.connect_to_server(&*zellij_ipc_pipe) {
+    if let Err(e) = os_input.connect_to_running_server(&*zellij_ipc_pipe) {
         eprintln!("{}", crate::connect_error_message(e));
         process::exit(1);
     }
