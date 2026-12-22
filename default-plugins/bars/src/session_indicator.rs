@@ -235,9 +235,12 @@ impl SessionIndicator {
                 self.global = Some(global.clone());
                 changed && self.enabled
             },
-            Event::SessionCountsUpdate(_) => {
-                let changed = !self.enabled;
-                self.enabled = true;
+            Event::SessionCountsUpdate(counts) => {
+                let changed = self.enabled != counts.enabled;
+                self.enabled = counts.enabled;
+                if !self.enabled {
+                    self.hovered = false;
+                }
                 changed
             },
             _ => false,
@@ -610,6 +613,37 @@ mod tests {
         assert!(turned_on.variants().is_empty());
         assert!(turned_on.update(&Event::GlobalAttentionUpdate(GlobalAttention::default())));
         assert_eq!(texts(turned_on.variants()), vec!["0 running", "0"]);
+    }
+
+    #[test]
+    fn disabling_at_runtime_hides_indicator_and_reenabling_restores_it() {
+        let mut indicator = SessionIndicator::default();
+        assert!(indicator.update(&Event::SessionCountsUpdate(SessionCounts {
+            running: 2,
+            resumable_matching: 0,
+            enabled: true,
+        })));
+        assert!(indicator.update(&Event::GlobalAttentionUpdate(GlobalAttention::default())));
+        indicator.hovered = true;
+        assert!(indicator.is_visible());
+        assert!(!indicator.variants().is_empty());
+        assert_eq!(indicator.click_action(), Some(ClickAction::Toggle));
+
+        assert!(indicator.update(&Event::SessionCountsUpdate(SessionCounts::disabled())));
+        assert!(!indicator.is_visible());
+        assert!(!indicator.hovered);
+        assert!(indicator.variants().is_empty());
+        assert_eq!(indicator.click_action(), None);
+        assert!(!indicator.update(&Event::SessionCountsUpdate(SessionCounts::disabled())));
+
+        assert!(indicator.update(&Event::SessionCountsUpdate(SessionCounts {
+            running: 2,
+            resumable_matching: 0,
+            enabled: true,
+        })));
+        assert!(indicator.is_visible());
+        assert_eq!(texts(indicator.variants()), vec!["0 running", "0"]);
+        assert_eq!(indicator.click_action(), Some(ClickAction::Toggle));
     }
 
     #[test]

@@ -243,6 +243,7 @@ fn compact_bar_tooltip_indicator_and_session_indicator() {
     bar.broadcast(Event::SessionCountsUpdate(SessionCounts {
         running: 2,
         resumable_matching: 0,
+        enabled: true,
     }));
     bar.broadcast(Event::GlobalAttentionUpdate(GlobalAttention {
         current_session: "my-session".to_owned(),
@@ -260,6 +261,7 @@ fn compact_bar_tooltip_indicator_and_session_indicator() {
     bar.broadcast(Event::SessionCountsUpdate(SessionCounts {
         running: 2,
         resumable_matching: 0,
+        enabled: true,
     }));
     bar.broadcast(Event::GlobalAttentionUpdate(GlobalAttention::default()));
     bar.pipe(crate::session_indicator::PANEL_SIZE_PIPE, Some("manager"));

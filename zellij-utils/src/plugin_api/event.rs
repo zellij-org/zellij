@@ -5115,6 +5115,7 @@ mod session_suggestion_conversions {
             pb::SessionCountsUpdatePayload {
                 running: c.running,
                 resumable_matching: c.resumable_matching,
+                enabled: Some(c.enabled),
             }
         }
     }
@@ -5124,6 +5125,7 @@ mod session_suggestion_conversions {
             SessionCounts {
                 running: c.running,
                 resumable_matching: c.resumable_matching,
+                enabled: c.enabled.unwrap_or(true),
             }
         }
     }
@@ -5338,7 +5340,22 @@ mod session_suggestion_conversions {
             round_trip(Event::SessionCountsUpdate(SessionCounts {
                 running: 2,
                 resumable_matching: 1,
+                enabled: true,
             }));
+            round_trip(Event::SessionCountsUpdate(SessionCounts::disabled()));
+            let legacy_payload = pb::SessionCountsUpdatePayload {
+                running: 2,
+                resumable_matching: 1,
+                enabled: None,
+            };
+            assert_eq!(
+                SessionCounts::from(legacy_payload),
+                SessionCounts {
+                    running: 2,
+                    resumable_matching: 1,
+                    enabled: true,
+                }
+            );
             round_trip(Event::FolderSessionsUpdate(FolderSessions {
                 folder: "/a/".to_owned(),
                 running: vec!["r".to_owned()],

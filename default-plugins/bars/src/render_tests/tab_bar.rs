@@ -283,6 +283,7 @@ fn tab_bar_session_indicator() {
         bar.broadcast(Event::SessionCountsUpdate(SessionCounts {
             running: 3,
             resumable_matching: 0,
+            enabled: true,
         }));
         bar.broadcast(Event::GlobalAttentionUpdate(attention(vec![])));
         let title = format!("simplified_ui {}", simplified_ui);

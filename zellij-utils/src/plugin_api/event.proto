@@ -1027,6 +1027,7 @@ message SessionSuggestionsPayload {
 message SessionCountsUpdatePayload {
   uint32 running = 1;
   uint32 resumable_matching = 2;
+  optional bool enabled = 3;
 }
 
 message FolderSessionsUpdatePayload {

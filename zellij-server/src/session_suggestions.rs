@@ -337,6 +337,7 @@ impl SessionSuggestionsService {
                 session_indicator,
             } => {
                 let changed = self.config != config;
+                let was_enabled = self.session_indicator;
                 self.config = config;
                 self.startup_card = startup_card;
                 self.session_indicator = session_indicator;
@@ -346,6 +347,12 @@ impl SessionSuggestionsService {
                 }
                 if !self.session_indicator {
                     self.watcher = None;
+                    self.next_index_poll = None;
+                    let had_counts = self.last_counts.take().is_some();
+                    self.last_folder_sessions = None;
+                    if (was_enabled || had_counts) && !self.subscribers.is_empty() {
+                        self.send_disabled_to_subscribers();
+                    }
                 } else {
                     self.start_reporting_counts();
                 }
@@ -413,14 +420,11 @@ impl SessionSuggestionsService {
                 plugin_id,
                 client_id,
             } => {
-                if self.configured && !self.session_indicator {
-                    return;
-                }
-                self.ensure_index();
                 self.subscribers.insert((plugin_id, client_id));
                 if !self.reports_counts() {
                     return;
                 }
+                self.ensure_index();
                 self.ensure_watcher();
                 let (counts, folder_sessions) = self.compute_counts();
                 self.send_counts_to(plugin_id, client_id, counts, folder_sessions.clone());
@@ -754,6 +758,7 @@ impl SessionSuggestionsService {
             SessionCounts {
                 running,
                 resumable_matching,
+                enabled: true,
             },
             folder_sessions,
         )
@@ -778,6 +783,23 @@ impl SessionSuggestionsService {
                 Event::FolderSessionsUpdate(folder_sessions.unwrap_or_default()),
             ),
         ]));
+    }
+
+    fn send_disabled_to_subscribers(&self) {
+        let updates = self
+            .subscribers
+            .iter()
+            .map(|(plugin_id, client_id)| {
+                (
+                    Some(*plugin_id),
+                    Some(*client_id),
+                    Event::SessionCountsUpdate(SessionCounts::disabled()),
+                )
+            })
+            .collect();
+        let _ = self
+            .senders
+            .send_to_plugin(PluginInstruction::Update(updates));
     }
 
     fn report_counts_to_subscribers(&mut self) {
@@ -1539,6 +1561,137 @@ mod tests {
         });
         assert!(card_openings(&screen_receiver).is_empty());
         assert!(!service.enabled());
+    }
+
+    fn service_capturing_plugins(
+        dir: &Path,
+    ) -> (
+        SessionSuggestionsService,
+        zellij_utils::channels::Receiver<(PluginInstruction, zellij_utils::errors::ErrorContext)>,
+    ) {
+        let (to_plugin, plugin_receiver) = zellij_utils::channels::unbounded();
+        let senders = ThreadSenders {
+            to_plugin: Some(zellij_utils::channels::SenderWithContext::new(to_plugin)),
+            should_silently_fail: true,
+            ..Default::default()
+        };
+        let (own_sender, _own_receiver) = channel();
+        let mut service = SessionSuggestionsService::new(senders, own_sender);
+        service.sock_dir = dir.join("sock");
+        std::fs::create_dir_all(&service.sock_dir).unwrap();
+        let cache_dir = dir.join("cache");
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        service.index = Some(
+            SessionIndex::open(&dir.join("index.db"), service.sock_dir.clone(), cache_dir).unwrap(),
+        );
+        (service, plugin_receiver)
+    }
+
+    fn drain_session_counts(
+        plugin_receiver: &zellij_utils::channels::Receiver<(
+            PluginInstruction,
+            zellij_utils::errors::ErrorContext,
+        )>,
+    ) -> Vec<(Option<u32>, Option<ClientId>, SessionCounts)> {
+        let mut out = vec![];
+        for (instruction, _) in plugin_receiver.try_iter() {
+            if let PluginInstruction::Update(updates) = instruction {
+                for (plugin_id, client_id, event) in updates {
+                    if let Event::SessionCountsUpdate(counts) = event {
+                        out.push((plugin_id, client_id, counts));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn disabling_session_indicator_notifies_subscribers_and_reenabling_resumes_counts() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut service, plugin_receiver) = service_capturing_plugins(dir.path());
+        service.handle(SessionSuggestionsJob::Configure {
+            config: SessionSuggestionsConfig::default(),
+            startup_card: StartupCard::Never,
+            session_indicator: true,
+        });
+        service.handle(SessionSuggestionsJob::SessionStarted {
+            name: "me".to_owned(),
+            cwd: None,
+            card_for_client: None,
+            startup_card: None,
+        });
+        service.handle(SessionSuggestionsJob::Subscribe {
+            plugin_id: 7,
+            client_id: 1,
+        });
+        let initial = drain_session_counts(&plugin_receiver);
+        assert_eq!(initial.len(), 1);
+        assert!(initial[0].2.enabled);
+
+        service.handle(SessionSuggestionsJob::Configure {
+            config: SessionSuggestionsConfig::default(),
+            startup_card: StartupCard::Never,
+            session_indicator: false,
+        });
+        let disabled = drain_session_counts(&plugin_receiver);
+        assert_eq!(
+            disabled,
+            vec![(Some(7), Some(1), SessionCounts::disabled())]
+        );
+
+        // Unrelated re-configure while already disabled does not re-send.
+        service.handle(SessionSuggestionsJob::Configure {
+            config: SessionSuggestionsConfig::default(),
+            startup_card: StartupCard::Never,
+            session_indicator: false,
+        });
+        assert!(drain_session_counts(&plugin_receiver).is_empty());
+
+        // Re-enabling resumes reporting with enabled: true.
+        service.handle(SessionSuggestionsJob::Configure {
+            config: SessionSuggestionsConfig::default(),
+            startup_card: StartupCard::Never,
+            session_indicator: true,
+        });
+        let reenabled = drain_session_counts(&plugin_receiver);
+        assert_eq!(reenabled.len(), 1);
+        assert_eq!(reenabled[0].0, Some(7));
+        assert_eq!(reenabled[0].1, Some(1));
+        assert!(reenabled[0].2.enabled);
+    }
+
+    #[test]
+    fn subscriber_registered_while_disabled_receives_counts_when_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut service, plugin_receiver) = service_capturing_plugins(dir.path());
+        service.handle(SessionSuggestionsJob::Configure {
+            config: SessionSuggestionsConfig::default(),
+            startup_card: StartupCard::Never,
+            session_indicator: false,
+        });
+        service.handle(SessionSuggestionsJob::SessionStarted {
+            name: "me".to_owned(),
+            cwd: None,
+            card_for_client: None,
+            startup_card: None,
+        });
+        service.handle(SessionSuggestionsJob::Subscribe {
+            plugin_id: 9,
+            client_id: 2,
+        });
+        assert!(drain_session_counts(&plugin_receiver).is_empty());
+
+        service.handle(SessionSuggestionsJob::Configure {
+            config: SessionSuggestionsConfig::default(),
+            startup_card: StartupCard::Never,
+            session_indicator: true,
+        });
+        let enabled = drain_session_counts(&plugin_receiver);
+        assert_eq!(enabled.len(), 1);
+        assert_eq!(enabled[0].0, Some(9));
+        assert_eq!(enabled[0].1, Some(2));
+        assert!(enabled[0].2.enabled);
     }
 
     #[test]
