@@ -14875,3 +14875,322 @@ pub fn a_reloaded_plugin_loses_its_settings_entry_until_it_registers_again() {
         );
     });
 }
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_waiting_on_a_plugin_that_fails_to_load_is_released() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let client_id = 1;
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let missing_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::Remote(missing_url.to_owned()),
+        ..Default::default()
+    });
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false,
+        Some("missing".to_owned()),
+        missing_plugin,
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "to_a_plugin_still_loading".to_owned(),
+        payload: None,
+        plugin: Some(missing_url.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let released = || {
+        received_server_instruction.lock().unwrap().iter().any(|i| {
+            matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == "input_pipe_id")
+        })
+    };
+    while !released() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let released = released();
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "the `zellij pipe` client stays blocked on a plugin whose load failed, \
+         until its pane closes"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_sent_after_a_plugin_failed_to_load_is_released() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        2
+    );
+    let client_id = 1;
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let pipe_to_missing_plugin = |pipe_id: &str| PluginInstruction::CliPipe {
+        pipe_id: pipe_id.to_owned(),
+        name: "to_a_plugin_that_failed".to_owned(),
+        payload: None,
+        plugin: Some(missing_url.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    };
+    let released = |pipe_id: &str| {
+        received_server_instruction.lock().unwrap().iter().any(|i| {
+            matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == pipe_id)
+        })
+    };
+    let wait_for_release = |pipe_id: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !released(pipe_id) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        released(pipe_id)
+    };
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false,
+        Some("missing".to_owned()),
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::Remote(missing_url.to_owned()),
+            ..Default::default()
+        }),
+        Some(1),
+        None,
+        client_id,
+        Size { cols: 80, rows: 20 },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    let _ = plugin_thread_sender.send(pipe_to_missing_plugin("first_pipe_id"));
+    let first_released = wait_for_release("first_pipe_id");
+    let _ = plugin_thread_sender.send(pipe_to_missing_plugin("second_pipe_id"));
+    let second_released = wait_for_release("second_pipe_id");
+    teardown();
+    let _ = server_thread.join();
+    assert!(first_released, "the pipe sent during the load");
+    assert!(
+        second_released,
+        "a `zellij pipe` sent after the load failed stays blocked until the \
+         failed plugin's pane closes"
+    );
+}
+fn cli_pipe_to(
+    pipe_id: &str,
+    plugin: &str,
+    cli_client_id: zellij_utils::data::ClientId,
+) -> PluginInstruction {
+    PluginInstruction::CliPipe {
+        pipe_id: pipe_id.to_owned(),
+        name: "message_name".to_owned(),
+        payload: None,
+        plugin: Some(plugin.to_owned()),
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    }
+}
+fn pipes_released(
+    received_server_instruction: &Arc<Mutex<Vec<ServerInstruction>>>,
+    pipe_ids: &[&str],
+) -> bool {
+    let released = || {
+        let received = received_server_instruction.lock().unwrap();
+        pipe_ids.iter().all(|pipe_id| {
+            received.iter().any(|i| {
+                matches!(i, ServerInstruction::UnblockCliPipeInput(pipe_name, _) if pipe_name == pipe_id)
+            })
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !released() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    released()
+}
+
+#[test]
+#[ignore]
+pub fn cli_pipes_to_a_failing_download_are_released_with_no_client_attached() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        2
+    );
+    let missing_url = "http://127.0.0.1:9/no-such-plugin.wasm";
+    let _ = plugin_thread_sender.send(cli_pipe_to("first_pipe_id", missing_url, 7));
+    let _ = plugin_thread_sender.send(cli_pipe_to("second_pipe_id", missing_url, 8));
+    let released = pipes_released(
+        &received_server_instruction,
+        &["first_pipe_id", "second_pipe_id"],
+    );
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to a plugin whose download fails stays blocked: {:?}",
+        received_server_instruction.lock().unwrap()
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_popup_pipe_to_a_built_in_that_does_not_exist_is_released_with_its_error() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let plugin = "zellij:misspelled-builtin";
+    let cli_client_id = 2;
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    let mut pipe = cli_pipe_to("popup_pipe_id", plugin, cli_client_id);
+    if let PluginInstruction::CliPipe { popup, .. } = &mut pipe {
+        *popup = Some(zellij_utils::data::PipePopupPlacement::Center);
+    }
+    let _ = plugin_thread_sender.send(pipe);
+    let _ = plugin_thread_sender.send(PluginInstruction::LoadPopup {
+        run_plugin_or_alias: RunPluginOrAlias::from_url(plugin, &None, None, None).unwrap(),
+        tab_id: 0,
+        tab_index: 0,
+        client_id: 1,
+        placement: crate::tab::PopupPlacement::CenteredIn(zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 0,
+            rows: 20,
+            cols: 80,
+        }),
+        behavior: crate::tab::PopupBehavior {
+            focused: true,
+            capture_all_keys: false,
+            outside_click: zellij_utils::data::OutsideClick::Block,
+            menu: false,
+        },
+        anchor_pane: None,
+        size: Size { rows: 10, cols: 40 },
+        initial_events: vec![],
+        pipe: Some((
+            super::PopupRequest::Cli("popup_pipe_id".to_owned()),
+            BTreeMap::new(),
+        )),
+    });
+    let released = pipes_released(&received_server_instruction, &["popup_pipe_id"]);
+    teardown();
+    let _ = server_thread.join();
+    let received = received_server_instruction.lock().unwrap();
+    assert!(
+        released,
+        "a popup `zellij pipe` to a built-in that doesn't exist stays blocked"
+    );
+    assert!(
+        received.iter().any(|instruction| matches!(
+            instruction,
+            ServerInstruction::LogError(errors, client_id, _)
+                if *client_id == cli_client_id
+                    && errors.iter().any(|error| error.contains("misspelled-builtin"))
+        )),
+        "the CLI isn't told why: {received:?}"
+    );
+}
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_to_a_built_in_that_does_not_exist_is_released() {
+    let temp_folder = tempdir().unwrap();
+    let (plugin_thread_sender, server_receiver, _screen_receiver, teardown) =
+        create_plugin_thread_with_server_receiver(Some(PathBuf::from(temp_folder.path())), None);
+    let received_server_instruction = Arc::new(Mutex::new(vec![]));
+    let server_thread = log_actions_in_thread!(
+        received_server_instruction,
+        ServerInstruction::UnblockCliPipeInput,
+        server_receiver,
+        1
+    );
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(1));
+    let _ = plugin_thread_sender.send(cli_pipe_to("input_pipe_id", "zellij:misspelled-builtin", 2));
+    let released = pipes_released(&received_server_instruction, &["input_pipe_id"]);
+    teardown();
+    let _ = server_thread.join();
+    assert!(
+        released,
+        "a `zellij pipe` to a built-in that doesn't exist stays blocked"
+    );
+}

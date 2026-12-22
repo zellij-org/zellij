@@ -650,6 +650,7 @@ pub enum PluginContext {
     ConfigChangesDropped,
     ConfigFileChangedSinceRead,
     ListClientsToPlugin,
+    LoadFailed,
     ChangePluginHostDir,
     WebServerStarted,
     FailedToStartWebServer,

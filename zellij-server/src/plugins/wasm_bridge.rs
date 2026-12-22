@@ -540,6 +540,12 @@ impl WasmBridge {
                                         e,
                                         Some(client_id),
                                     );
+                                    let _ = senders.send_to_plugin(
+                                        PluginInstruction::ApplyCachedEvents {
+                                            plugin_ids: vec![plugin_id],
+                                            done_receiving_permissions: false,
+                                        },
+                                    );
                                     return;
                                 },
                             }
@@ -654,6 +660,84 @@ impl WasmBridge {
         }
         Ok((plugin_id, client_id))
     }
+    pub fn forget_pending_events(&mut self, plugin_id: PluginId) {
+        self.cached_events_for_pending_plugins.remove(&plugin_id);
+        self.cached_resizes_for_pending_plugins.remove(&plugin_id);
+    }
+    pub fn load_failed(&mut self, plugin_id: PluginId) {
+        self.release_pipes_of_failed_load(plugin_id);
+    }
+    fn release_pipes_of_failed_load(&mut self, plugin_id: PluginId) {
+        let running_for = self.clients_with_instance_of(plugin_id);
+        self.release_unanswerable_cli_pipes(plugin_id, &running_for);
+    }
+    fn clients_with_instance_of(&self, plugin_id: PluginId) -> HashSet<ClientId> {
+        self.plugin_map
+            .lock()
+            .unwrap()
+            .all_plugin_ids()
+            .into_iter()
+            .filter(|(running_plugin_id, _)| *running_plugin_id == plugin_id)
+            .map(|(_, client_id)| client_id)
+            .collect()
+    }
+    pub fn load_never_began(&self, plugin_id: PluginId) -> bool {
+        !self.shared_slot_owner.contains_key(&plugin_id)
+            && self.run_plugin_of_loading_plugin_id(plugin_id).is_none()
+            && self.clients_with_instance_of(plugin_id).is_empty()
+    }
+    fn release_unanswerable_cli_pipes(
+        &mut self,
+        plugin_id: PluginId,
+        answering: &HashSet<ClientId>,
+    ) {
+        let answered = |target: &Option<ClientId>| match target {
+            Some(client_id) => answering.contains(client_id),
+            None => !answering.is_empty(),
+        };
+        let mut unanswerable: Vec<(String, Option<ClientId>)> = vec![];
+        if let Some(cached) = self.cached_events_for_pending_plugins.get_mut(&plugin_id) {
+            cached.retain(|waiting| match waiting {
+                EventOrPipeMessage::PipeMessage(pipe_message, target) => {
+                    match &pipe_message.source {
+                        PipeSource::Cli(pipe_id) if !answered(target) => {
+                            unanswerable.push((pipe_id.clone(), *target));
+                            false
+                        },
+                        _ => true,
+                    }
+                },
+                EventOrPipeMessage::Event(..) => true,
+            });
+        }
+        let mut releases = if answering.is_empty() {
+            self.pending_pipes.unload_plugin(&plugin_id)
+        } else {
+            self.pending_pipes
+                .unload_plugin_clients_other_than(&plugin_id, answering)
+        };
+        for (pipe_id, target) in unanswerable {
+            if self.pending_pipes.is_finished(&pipe_id)
+                || releases.iter().any(|release| release.pipe_id == pipe_id)
+            {
+                continue;
+            }
+            if self.pending_pipes.is_pending(&pipe_id) {
+                if let Some(client_id) = target {
+                    releases.extend(
+                        self.pending_pipes
+                            .unload_plugin_client(&plugin_id, &client_id),
+                    );
+                }
+            } else {
+                releases.push(PipeRelease {
+                    pipe_id,
+                    exit_code: None,
+                });
+            }
+        }
+        self.send_pipe_releases(releases);
+    }
     pub fn unload_plugin(&mut self, pid: PluginId) -> Result<()> {
         info!("Bye from plugin {}", &pid);
         let _ = self
@@ -671,6 +755,8 @@ impl WasmBridge {
             self.loading_plugins
                 .retain(|(loading_plugin_id, _)| *loading_plugin_id != pid);
             self.plugins_to_unload_once_loaded.insert(pid);
+            self.release_unanswerable_cli_pipes(pid, &HashSet::new());
+            self.forget_pending_events(pid);
         }
 
         // Remove from plugin_map on main thread
@@ -993,6 +1079,11 @@ impl WasmBridge {
                         },
                         Err(e) => {
                             log::error!("Failed to load plugin for new client: {}", e);
+                            let _ = senders.send_to_plugin(PluginInstruction::LoadFailed(plugin_id));
+                            let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
+                                plugin_ids: vec![plugin_id],
+                                done_receiving_permissions: false,
+                            });
                         },
                     }
                 },
@@ -1551,6 +1642,17 @@ impl WasmBridge {
     ) -> Result<()> {
         let mut applied_plugin_paths = HashSet::new();
         for plugin_id in plugin_ids {
+            if self.plugins_to_unload_once_loaded.remove(&plugin_id) {
+                self.plugin_ids_waiting_for_permission_request
+                    .remove(&plugin_id);
+                self.release_unanswerable_cli_pipes(plugin_id, &HashSet::new());
+                self.forget_pending_events(plugin_id);
+                self.loading_plugins
+                    .retain(|(p_id, _run_plugin)| p_id != &plugin_id);
+                self.clear_plugin_map_cache();
+                self.unload_plugin(plugin_id).non_fatal();
+                continue;
+            }
             if !done_receiving_permissions
                 && self
                     .plugin_ids_waiting_for_permission_request
@@ -1560,6 +1662,13 @@ impl WasmBridge {
             }
             self.plugin_ids_waiting_for_permission_request
                 .remove(&plugin_id);
+            if self
+                .cached_events_for_pending_plugins
+                .contains_key(&plugin_id)
+            {
+                let answering = self.clients_with_instance_of(plugin_id);
+                self.release_unanswerable_cli_pipes(plugin_id, &answering);
+            }
             self.apply_cached_events_and_resizes_for_plugin(plugin_id, shutdown_sender.clone())?;
             if let Some(run_plugin) = self.run_plugin_of_loading_plugin_id(plugin_id) {
                 applied_plugin_paths.insert(run_plugin.clone());
@@ -1567,9 +1676,6 @@ impl WasmBridge {
             self.loading_plugins
                 .retain(|(p_id, _run_plugin)| p_id != &plugin_id);
             self.clear_plugin_map_cache();
-            if self.plugins_to_unload_once_loaded.remove(&plugin_id) {
-                self.unload_plugin(plugin_id).non_fatal();
-            }
         }
         for run_plugin in applied_plugin_paths.drain() {
             if self.pending_plugin_reloads.remove(&run_plugin) {
@@ -2399,6 +2505,7 @@ impl WasmBridge {
                     ) {
                         return vec![(loading_plugin_id, None)];
                     }
+                    let location = run_plugin.location.to_string();
                     match self.load_plugin(
                         &Some(run_plugin),
                         None,
@@ -2409,6 +2516,7 @@ impl WasmBridge {
                     ) {
                         Ok((plugin_id, client_id)) => {
                             let is_shared = self.shared_slot_owner.contains_key(&plugin_id);
+                            let failed_outright = self.load_never_began(plugin_id);
                             let start_suppressed = false;
                             drop(self.senders.send_to_screen(ScreenInstruction::AddPlugin(
                                 Some(should_float),
@@ -2426,7 +2534,19 @@ impl WasmBridge {
                                 Some(client_id),
                                 None,
                             )));
-                            if is_shared {
+                            if failed_outright {
+                                if let Some(cli_client_id) =
+                                    cli_client_id.filter(|cli| *cli != client_id)
+                                {
+                                    let _ =
+                                        self.senders.send_to_server(ServerInstruction::LogError(
+                                            vec![format!("Failed to resolve plugin {location}")],
+                                            cli_client_id,
+                                            None,
+                                        ));
+                                }
+                                vec![]
+                            } else if is_shared {
                                 vec![(plugin_id, pressing_client)]
                             } else {
                                 vec![(plugin_id, Some(client_id))]
@@ -3499,6 +3619,7 @@ pub fn handle_plugin_loading_failure(
     client_id: Option<ClientId>,
 ) {
     log::error!("{:?}", error);
+    let _ = senders.send_to_plugin(PluginInstruction::LoadFailed(plugin_id));
     let _ = senders.send_to_background_jobs(BackgroundJob::StopPluginLoadingAnimation(plugin_id));
     loading_indication.indicate_loading_error(format!("{:?}", error));
     let _ = senders.send_to_screen(ScreenInstruction::UpdatePluginLoadingStage(
@@ -3852,3 +3973,7 @@ mod hover_merge_tests;
 #[cfg(test)]
 #[path = "unit/startup_tests.rs"]
 mod startup_tests;
+
+#[cfg(test)]
+#[path = "unit/load_state_tests.rs"]
+mod load_state_tests;

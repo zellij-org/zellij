@@ -237,6 +237,7 @@ pub enum PluginInstruction {
     ConfigFileChangedSinceRead(ClientId),
     WatchFilesystem,
     ListClientsToPlugin(SessionLayoutMetadata, PluginId, ClientId),
+    LoadFailed(PluginId),
     ChangePluginHostDir(PathBuf, PluginId, ClientId),
     WebServerStarted(String), // String -> the base url of the web server
     FailedToStartWebServer(String),
@@ -351,6 +352,7 @@ impl From<&PluginInstruction> for PluginContext {
                 PluginContext::ConfigFileChangedSinceRead
             },
             PluginInstruction::ListClientsToPlugin(..) => PluginContext::ListClientsToPlugin,
+            PluginInstruction::LoadFailed(..) => PluginContext::LoadFailed,
             PluginInstruction::ChangePluginHostDir(..) => PluginContext::ChangePluginHostDir,
             PluginInstruction::WebServerStarted(..) => PluginContext::WebServerStarted,
             PluginInstruction::FailedToStartWebServer(..) => PluginContext::FailedToStartWebServer,
@@ -526,6 +528,7 @@ pub(crate) fn plugin_thread_main(
                     .ok()
                 });
                 let skip_cache = false;
+                let location = run_plugin_or_alias.location_string();
                 match wasm_bridge.load_plugin(
                     &run_plugin,
                     Some(tab_index),
@@ -535,6 +538,7 @@ pub(crate) fn plugin_thread_main(
                     Some(client_id),
                 ) {
                     Ok((plugin_id, client_id)) => {
+                        let never_began = wasm_bridge.load_never_began(plugin_id);
                         drop(bus.senders.send_to_screen(ScreenInstruction::AddPopup {
                             plugin_id,
                             client_id,
@@ -555,7 +559,17 @@ pub(crate) fn plugin_thread_main(
                                 shutdown_send.clone(),
                             )?;
                         }
-                        if let Some((popup_request, caller_args)) = pipe {
+                        if let (true, Some((popup_request, _))) = (never_began, &pipe) {
+                            let error = format!("Failed to resolve plugin {location}");
+                            match popup_request {
+                                PopupRequest::Cli(pipe_id) => {
+                                    wasm_bridge.fail_pipe_popup(pipe_id, error);
+                                },
+                                PopupRequest::Prompt(caller) => {
+                                    wasm_bridge.fail_prompt_popup(*caller, error);
+                                },
+                            }
+                        } else if let Some((popup_request, caller_args)) = pipe {
                             let pipe_messages = match popup_request {
                                 PopupRequest::Cli(pipe_id) => wasm_bridge.attach_pipe_popup(
                                     &pipe_id,
@@ -1092,6 +1106,9 @@ pub(crate) fn plugin_thread_main(
                         wasm_bridge.update_plugins(updates, shutdown_send.clone())?;
                     },
                 }
+            },
+            PluginInstruction::LoadFailed(plugin_id) => {
+                wasm_bridge.load_failed(plugin_id);
             },
             PluginInstruction::ListClientsToPlugin(
                 mut session_layout_metadata,
