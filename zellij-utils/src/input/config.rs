@@ -475,6 +475,29 @@ impl WatcherErrorLog {
     }
 }
 
+// The log is all a user gets when a change can't be loaded: say why, with the file and line when
+// the error names them (a theme file's, rather than the config file the reload starts from).
+#[cfg(not(target_family = "wasm"))]
+fn reload_error_text(error: &ConfigError) -> String {
+    match error {
+        ConfigError::KdlError(KdlError {
+            error_message,
+            src: Some(src),
+            offset,
+            ..
+        }) => {
+            let line = offset
+                .and_then(|offset| src.inner().get(..offset))
+                .map(|before| before.matches('\n').count() + 1);
+            match line {
+                Some(line) => format!("{}, line {}: {}", src.name(), line, error_message),
+                None => format!("{}: {}", src.name(), error_message),
+            }
+        },
+        error => super::keybind_presets::config_error_text(error),
+    }
+}
+
 #[cfg(not(target_family = "wasm"))]
 pub async fn watch_config_file_changes<F, Fut>(
     config_file_path: PathBuf,
@@ -509,33 +532,31 @@ pub async fn watch_config_file_changes<F, Fut>(
     fn load_config_and_watched_paths(
         config_file_path: &Path,
         config_dir: Option<&Path>,
-    ) -> Option<(Config, Vec<PathBuf>, Option<PathBuf>)> {
+    ) -> Result<(Config, Vec<PathBuf>, Option<PathBuf>), ConfigError> {
         let cli_args_for_config = cli_args_for_config(config_file_path, config_dir);
-        Setup::from_cli_args(&cli_args_for_config)
-            .map(|(config, _, config_options, _, _)| {
-                let mut watched_paths = vec![];
-                let theme_dir = config_options.theme_dir.or_else(|| {
-                    let config_dir = config_dir
-                        .map(Path::to_path_buf)
-                        .or_else(home::find_default_config_dir);
-                    home::get_theme_dir(config_dir)
-                });
-                let missing_theme_dir = theme_dir.clone().filter(|dir| !dir.exists());
-                watched_paths.extend(theme_dir.filter(|dir| dir.exists()));
-                let keybinds_dir = config.keybinds_dir().filter(|dir| dir.exists());
-                if let Some(preset_file) = config.active_keybind_preset_file() {
-                    let is_in_keybinds_dir = keybinds_dir
-                        .as_ref()
-                        .map(|dir| preset_file.starts_with(dir))
-                        .unwrap_or(false);
-                    if !is_in_keybinds_dir && preset_file.exists() {
-                        watched_paths.push(preset_file);
-                    }
+        Setup::from_cli_args(&cli_args_for_config).map(|(config, _, config_options, _, _)| {
+            let mut watched_paths = vec![];
+            let theme_dir = config_options.theme_dir.or_else(|| {
+                let config_dir = config_dir
+                    .map(Path::to_path_buf)
+                    .or_else(home::find_default_config_dir);
+                home::get_theme_dir(config_dir)
+            });
+            let missing_theme_dir = theme_dir.clone().filter(|dir| !dir.exists());
+            watched_paths.extend(theme_dir.filter(|dir| dir.exists()));
+            let keybinds_dir = config.keybinds_dir().filter(|dir| dir.exists());
+            if let Some(preset_file) = config.active_keybind_preset_file() {
+                let is_in_keybinds_dir = keybinds_dir
+                    .as_ref()
+                    .map(|dir| preset_file.starts_with(dir))
+                    .unwrap_or(false);
+                if !is_in_keybinds_dir && preset_file.exists() {
+                    watched_paths.push(preset_file);
                 }
-                watched_paths.extend(keybinds_dir);
-                (config, watched_paths, missing_theme_dir)
-            })
-            .ok()
+            }
+            watched_paths.extend(keybinds_dir);
+            (config, watched_paths, missing_theme_dir)
+        })
     }
 
     fn event_is_for_config_file(event: &Event, config_file_path: &Path) -> bool {
@@ -569,9 +590,13 @@ pub async fn watch_config_file_changes<F, Fut>(
 
         let (new_config, new_watched_paths, _) =
             match load_config_and_watched_paths(config_file_path, config_dir) {
-                Some(loaded) => loaded,
-                None => {
-                    log::error!("Failed to reload config from {:?}", config_file_path);
+                Ok(loaded) => loaded,
+                Err(error) => {
+                    log::error!(
+                        "Failed to reload config from {:?}: {}",
+                        config_file_path,
+                        reload_error_text(&error)
+                    );
                     return None;
                 },
             };
@@ -673,6 +698,9 @@ pub async fn watch_config_file_changes<F, Fut>(
                 } else if event_is_in_watched_paths(&event, &watched_paths)
                     && (event.kind.is_remove() || event.kind.is_create() || event.kind.is_modify())
                 {
+                    // A configuration that doesn't load (a theme file with a mistake) leaves the
+                    // watcher as it is, as for the config file: the paths to watch only change
+                    // with one that loads. A restart would list none and miss the fix.
                     let should_restart_watcher = reload_config_after_change(
                         config_file_path.as_path(),
                         config_dir,
@@ -680,7 +708,7 @@ pub async fn watch_config_file_changes<F, Fut>(
                         &on_config_change,
                     )
                     .await
-                    .unwrap_or(true);
+                    .unwrap_or(false);
                     if should_restart_watcher {
                         break;
                     }
@@ -1795,7 +1823,6 @@ mod config_test {
         std::os::unix::fs::symlink(dir.join("missing-target"), dir.join(link_name)).unwrap();
     }
 
-    #[cfg(unix)]
     async fn wait_for<T>(
         rx: &mut tokio::sync::mpsc::UnboundedReceiver<T>,
         matches: impl Fn(&T) -> bool,
@@ -1943,5 +1970,86 @@ mod config_test {
             reported,
             "a config change should be reported while a dangling symlink is in the theme dir"
         );
+    }
+
+    fn theme_file_text(red: u8) -> String {
+        format!(
+            "themes {{
+                watched {{
+                    fg 1 2 3
+                    bg 4 5 6
+                    black 0 0 0
+                    red {} 0 0
+                    green 0 255 0
+                    yellow 255 255 0
+                    blue 0 0 255
+                    magenta 255 0 255
+                    cyan 0 255 255
+                    white 255 255 255
+                    orange 255 165 0
+                }}
+            }}",
+            red
+        )
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn config_watcher_reports_a_theme_file_fixed_after_it_failed_to_load() {
+        let tmp = tempdir().unwrap();
+        let theme_dir = tmp.path().join("themes");
+        std::fs::create_dir_all(&theme_dir).unwrap();
+        let theme_file = theme_dir.join("watched.kdl");
+        std::fs::write(&theme_file, theme_file_text(100)).unwrap();
+        let config_dir: &'static Path = Box::leak(tmp.path().to_path_buf().into_boxed_path());
+        let config_file_path = tmp.path().join("config.kdl");
+        std::fs::write(&config_file_path, "").unwrap();
+
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let watcher = tokio::spawn(watch_config_file_changes(
+            config_file_path.clone(),
+            Some(config_dir),
+            move |config: Config| {
+                let tx = tx.clone();
+                async move {
+                    let _ = tx.send(config.themes.get_theme("watched").copied());
+                }
+            },
+        ));
+
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        std::fs::write(&theme_file, "themes {\n    watched {\n").unwrap();
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        std::fs::write(&theme_file, theme_file_text(200)).unwrap();
+
+        let fixed = Themes::from_string(&theme_file_text(200), true)
+            .unwrap()
+            .get_theme("watched")
+            .copied();
+        let reported = wait_for(&mut rx, |theme: &Option<Theme>| *theme == fixed).await;
+        watcher.abort();
+        assert!(
+            reported,
+            "a theme file fixed after it failed to load should be reloaded"
+        );
+    }
+
+    #[test]
+    fn a_reload_error_names_the_theme_file_and_line() {
+        let tmp = tempdir().unwrap();
+        let theme_file = tmp.path().join("broken.kdl");
+        for (text, line) in [
+            // A syntax error, from the KDL parser: the block left open.
+            ("themes {\n    broken {\n", 2),
+            // A theme zellij can't read.
+            ("themes {\n    broken {\n        fg 1 2 3\n    }\n}\n", 2),
+        ] {
+            std::fs::write(&theme_file, text).unwrap();
+            let error = Themes::from_dir(tmp.path().to_path_buf())
+                .err()
+                .expect("a theme file that doesn't parse should fail to load");
+            let expected = format!("{}, line {}: ", theme_file.display(), line);
+            let reason = reload_error_text(&error);
+            assert!(reason.starts_with(&expected), "{:?} for {:?}", reason, text);
+        }
     }
 }
