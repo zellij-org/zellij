@@ -1203,13 +1203,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "devtools"
-version = "0.1.0"
-dependencies = [
- "zellij-tile",
-]
-
-[[package]]
 name = "dialoguer"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6452,7 +6445,7 @@ dependencies = [
 
 [[package]]
 name = "zellij"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -6479,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-client"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6527,7 +6520,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-integration-tests"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6556,7 +6549,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-server"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -6598,7 +6591,6 @@ dependencies = [
  "url",
  "uuid",
  "wasmi",
- "wasmi_core",
  "wasmi_wasi",
  "windows-sys 0.59.0",
  "zellij-utils",
@@ -6606,7 +6598,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-terminal"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -6658,7 +6650,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-tile"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "prost",
  "serde",
@@ -6671,7 +6663,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-utils"
-version = "0.47.0"
+version = "0.46.1"
 dependencies = [
  "anyhow",
  "backtrace",
@@ -6688,7 +6680,6 @@ dependencies = [
  "directories",
  "dunce",
  "expect-test",
- "futures-util",
  "humantime",
  "include_dir",
  "insta",
@@ -6709,10 +6700,6 @@ dependencies = [
  "prost-build",
  "regex",
  "rusqlite",
- "rustls",
- "rustls-native-certs",
- "rustls-pemfile",
- "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2",
@@ -6724,9 +6711,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "tokio",
- "tokio-rustls",
  "tokio-stream",
- "tokio-tungstenite",
  "tokio-util",
  "unicode-segmentation",
  "unicode-width 0.2.2",
