@@ -4,6 +4,8 @@ package client_server_contract;
 import "common_types.proto";
 
 message ClientToServerMsg {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 39;
   oneof message {
     DetachSessionMsg detach_session = 1;
     TerminalPixelDimensionsMsg terminal_pixel_dimensions = 2;

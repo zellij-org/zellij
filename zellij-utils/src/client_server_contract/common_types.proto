@@ -163,6 +163,8 @@ enum AnsiCode {
 
 message Action {
   reserved 140, 164;
+  // Used on main for DevTools (#6052), which is not in 0.46.x. Do not reuse.
+  reserved 196;
   oneof action_type {
     QuitAction quit = 1;
     WriteAction write = 2;
@@ -962,6 +964,8 @@ message PaneMetadata {
 }
 
 message ConnectToSession {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 8;
   optional string name = 1;
   optional uint32 tab_position = 2;
   optional PaneIdWithPlugin pane_id = 3;
@@ -1302,6 +1306,8 @@ message RunEditFileAction {
 // Config Options message - comprehensive configuration structure
 
 message Options {
+  // Used on main for DevTools (#6052), which is not in 0.46.x. Do not reuse.
+  reserved 90;
   optional bool simplified_ui = 1;
   optional string theme = 2;
   optional InputMode default_mode = 3;

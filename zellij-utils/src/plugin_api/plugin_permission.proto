@@ -3,6 +3,8 @@ syntax = "proto3";
 package api.plugin_permission;
 
 enum PermissionType {
+  // Used on main for remote machines (#6035) and DevTools (#6052), which are not in 0.46.x. Do not reuse.
+  reserved 17, 18;
   ReadApplicationState = 0;
   ChangeApplicationState = 1;
   OpenFiles = 2;

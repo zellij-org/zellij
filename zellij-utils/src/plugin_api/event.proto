@@ -10,6 +10,8 @@ package api.event;
 
 enum EventType {
     reserved 43, 70;
+    // Used on main for remote machines (#6035) and DevTools (#6052), which are not in 0.46.x. Do not reuse.
+    reserved 73 to 75;
     /// The input mode or relevant metadata changed
     ModeUpdate = 0;
     /// The tab state in the app was changed
@@ -103,6 +105,8 @@ message EventNameList {
 
 message Event {
   reserved 37, 62;
+  // Used on main for remote machines (#6035) and DevTools (#6052), which are not in 0.46.x. Do not reuse.
+  reserved 65 to 67;
   EventType name = 1;
   oneof payload {
     ModeUpdatePayload mode_update_payload = 2;
@@ -195,11 +199,15 @@ message SessionAttention {
 }
 
 message GlobalSessionAttention {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 3, 4;
   string name = 1;
   SessionAttention attention = 2;
 }
 
 message GlobalAttentionUpdatePayload {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 5;
   string current_session = 1;
   repeated GlobalSessionAttention sessions = 2;
   repeated StatusColor badge_colors = 3;
@@ -212,6 +220,8 @@ message StatusColor {
 }
 
 message SessionHistoryUpdatePayload {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 8;
   string current = 1;
   optional string previous = 2;
   repeated string back = 3;
@@ -714,6 +724,8 @@ message PaneManifest {
 }
 
 message SessionManifest {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 14;
   string name = 1;
   repeated TabInfo tabs = 2;
   repeated PaneManifest panes = 3;
@@ -1088,6 +1100,8 @@ enum MirrorStateKind {
 }
 
 enum MirrorClosedReason {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 10;
   MirrorPaneClosed = 0;
   MirrorPaneNotFound = 1;
   MirrorSessionEnding = 2;

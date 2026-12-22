@@ -2,6 +2,8 @@ syntax = "proto3";
 package web_server_contract;
 
 message InstructionForWebServer {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 5 to 7;
   oneof instruction {
     ShutdownWebServerMsg shutdown_web_server = 1;
     QueryVersionMsg query_version = 2;
@@ -18,12 +20,16 @@ message ShutdownWebServerMsg {
 message QueryVersionMsg {}
 
 message WebServerResponse {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 2, 3;
   oneof response {
     VersionResponseMsg version = 1;
   }
 }
 
 message VersionResponseMsg {
+  // Used on main for remote machines (#6035), which is not in 0.46.x. Do not reuse.
+  reserved 4, 5;
   string version = 1;
   string ip = 2;
   uint32 port = 3;

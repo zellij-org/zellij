@@ -17,6 +17,8 @@ package api.plugin_command;
 
 enum CommandName {
   reserved 216, 219, 222, 275 to 278;
+  // Used on main for remote machines (#6035) and DevTools (#6052), which are not in 0.46.x. Do not reuse.
+  reserved 286, 287;
   Subscribe = 0;
   Unsubscribe = 1;
   SetSelectable = 2;
@@ -277,6 +279,8 @@ enum CommandName {
 
 message PluginCommand {
   reserved 165, 167, 218 to 221;
+  // Used on main for remote machines (#6035) and DevTools (#6052), which are not in 0.46.x. Do not reuse.
+  reserved 227, 228;
   CommandName name = 1;
   oneof payload {
     SubscribePayload subscribe_payload = 2;
