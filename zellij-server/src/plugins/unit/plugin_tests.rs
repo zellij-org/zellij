@@ -15358,3 +15358,95 @@ pub fn a_keybind_message_to_an_unknown_alias_opens_a_pane_saying_why() {
         .collect();
     assert!(errors.is_empty(), "the pane says it: {errors:?}");
 }
+
+#[test]
+#[ignore]
+pub fn a_cli_pipe_sent_during_a_failed_reload_reaches_the_previous_instance() {
+    let temp_folder = tempdir().unwrap();
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let plugin_copy = plugin_host_folder.join("fixture-copy.wasm");
+    std::fs::copy(&*PLUGIN_FIXTURE, &plugin_copy).unwrap();
+    let (plugin_thread_sender, screen_receiver, teardown) =
+        create_plugin_thread(Some(plugin_host_folder), None);
+    let client_id = 1;
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadCliPipes,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |_event: &ScreenInstruction| false
+    );
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        Some(false),
+        false,
+        false,
+        Some("fixture".to_owned()),
+        RunPluginOrAlias::RunPlugin(RunPlugin {
+            _allow_exec_host_cmd: false,
+            location: RunPluginLocation::File(plugin_copy.clone()),
+            ..Default::default()
+        }),
+        Some(1),
+        None,
+        client_id,
+        Size {
+            cols: 121,
+            rows: 20,
+        },
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+    std::thread::sleep(std::time::Duration::from_millis(1000));
+    std::fs::write(&plugin_copy, b"not a wasm module").unwrap();
+    let _ = plugin_thread_sender.send(PluginInstruction::ReloadPluginWithId(0));
+    let _ = plugin_thread_sender.send(PluginInstruction::CliPipe {
+        pipe_id: "input_pipe_id".to_owned(),
+        name: "message_name".to_owned(),
+        payload: Some("message_payload".to_owned()),
+        plugin: None,
+        args: None,
+        configuration: None,
+        floating: None,
+        pane_id_to_replace: None,
+        pane_title: None,
+        cwd: None,
+        skip_cache: false,
+        cli_client_id: client_id,
+        caller_pane_id: None,
+        popup: None,
+        popup_focused: true,
+        popup_capture_all_keys: false,
+        popup_outside_click: zellij_utils::data::OutsideClick::Block,
+    });
+    let answered = || {
+        received_screen_instructions
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|instruction| {
+                matches!(instruction, ScreenInstruction::PluginBytes(..))
+                    && format!("{instruction:?}").contains("input_pipe_id")
+            })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !answered() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let answered = answered();
+    teardown();
+    screen_thread.join().unwrap();
+    assert!(
+        answered,
+        "the previous instance never got the pipe sent while its reload failed, \
+         so its `zellij pipe` client waits until the pane closes"
+    );
+}
