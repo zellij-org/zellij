@@ -2020,6 +2020,25 @@ fn ctrl_shift_minus_reaches_the_pane_instead_of_zooming_out() {
 }
 
 #[test]
+fn a_configured_shifted_minus_still_zooms_out() {
+    let mut harness = Harness::new(0, true, "");
+    harness.push(TerminalConfig {
+        zoom_out_keys: Some(vec![zellij_utils::data::KeyWithModifier::new(
+            zellij_utils::data::BareKey::Char('_'),
+        )
+        .with_ctrl_modifier()
+        .with_shift_modifier()]),
+        ..TerminalConfig::default()
+    });
+    harness.app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    harness.press(&character("_"));
+    assert!(
+        harness.app.zoom < 1.0,
+        "an explicitly configured Ctrl+Shift+- must still zoom out"
+    );
+}
+
+#[test]
 fn a_zoom_chord_reaches_the_pane_when_it_is_unbound() {
     let mut harness = Harness::new(1, true, "");
     harness.push(TerminalConfig {
