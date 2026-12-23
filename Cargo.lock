@@ -6445,7 +6445,7 @@ dependencies = [
 
 [[package]]
 name = "zellij"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -6472,7 +6472,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-client"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6520,7 +6520,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-integration-tests"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6549,7 +6549,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-server"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -6598,7 +6598,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-terminal"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
@@ -6650,7 +6650,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-tile"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "prost",
  "serde",
@@ -6663,7 +6663,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-utils"
-version = "0.46.1"
+version = "0.46.2"
 dependencies = [
  "anyhow",
  "backtrace",
