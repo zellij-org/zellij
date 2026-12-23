@@ -2917,9 +2917,6 @@ impl State {
             return false;
         };
         if is_current {
-            if !self.inbox.go_to_selected() {
-                return false;
-            }
             if !app_panel::is_enabled() {
                 disconnect_other_clients();
             }
@@ -5548,5 +5545,219 @@ mod sessions_live_view_tests {
             .rows
             .iter()
             .any(|row| row.session == "here"));
+    }
+}
+
+#[cfg(test)]
+mod inbox_disconnect_tests {
+    use super::*;
+    use zellij_tile::shim::plugin_api::plugin_command::{CommandName, ProtobufPluginCommand};
+    use zellij_tile::shim::prost::Message;
+
+    const CHILD_ENV: &str = "ZELLIJ_INBOX_DISCONNECT_CHILD";
+    const COMMANDS_BEGIN: &str = "ZELLIJ_INBOX_COMMANDS_BEGIN";
+    const CURRENT_TEST: &str =
+        "inbox_current_session_alt_x_disconnects_without_focusing_or_switching";
+    const OTHER_TEST: &str = "inbox_other_session_alt_x_still_switches_then_closes";
+    const SESSIONS_TEST: &str = "sessions_current_session_disconnect_uses_the_same_path";
+
+    fn attention_item(session: &str, id: u32) -> AttentionItem {
+        AttentionItem {
+            pane_id: PaneId::Terminal(id),
+            tab_id: 0,
+            tab_name: "tab".to_owned(),
+            pane_title: format!("pane{}", id),
+            attention: PaneAttention {
+                status: AttentionStatus::NeedsYou,
+                text: format!("question from {}", session),
+                since_ms: 100,
+                ..Default::default()
+            },
+        }
+    }
+
+    fn attention(session: &str, id: u32) -> SessionAttention {
+        let mut attention = SessionAttention::default();
+        let item = attention_item(session, id);
+        attention.counts.add(&item.attention);
+        attention.items.push(item);
+        attention
+    }
+
+    #[allow(clippy::field_reassign_with_default)]
+    fn manager_state() -> State {
+        let mut state = State::default();
+        state.is_visible = true;
+        state.panel.size = Some(PanelSize::Manager);
+        state
+    }
+
+    fn inbox_with_selected(session: &str) -> State {
+        let mut state = manager_state();
+        state.inbox.update_global(GlobalAttention::build(
+            "here",
+            vec![(session.to_owned(), attention(session, 1))],
+        ));
+        state.inbox.tab = BrowserTab::Inbox;
+        state.inbox.tab_chosen = true;
+        assert!(state.inbox.select_newest_counted());
+        state
+    }
+
+    fn alt_x() -> KeyWithModifier {
+        KeyWithModifier::new(BareKey::Char('x')).with_alt_modifier()
+    }
+
+    fn in_child(test_name: &str) -> bool {
+        std::env::var(CHILD_ENV).ok().as_deref() == Some(test_name)
+            && std::env::args().any(|arg| arg == test_name)
+    }
+
+    fn test_path(test_name: &str) -> String {
+        let module = module_path!();
+        let module = module
+            .split_once("::")
+            .map(|(_, module)| module)
+            .unwrap_or(module);
+        format!("{}::{}", module, test_name)
+    }
+
+    fn command_names(stdout: &str) -> Vec<String> {
+        stdout
+            .lines()
+            .filter_map(|line| {
+                let inner = line.trim().strip_prefix('[')?.strip_suffix(']')?;
+                let bytes = inner
+                    .split(',')
+                    .map(|part| part.trim().parse::<u8>().ok())
+                    .collect::<Option<Vec<_>>>()?;
+                let command = ProtobufPluginCommand::decode(bytes.as_slice()).ok()?;
+                CommandName::try_from(command.name)
+                    .ok()
+                    .map(|name| format!("{:?}", name))
+            })
+            .collect()
+    }
+
+    fn run_in_child(test_name: &str) -> Vec<String> {
+        let test_name = test_path(test_name);
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg(&test_name)
+            .args(["--nocapture", "--test-threads=1"])
+            .env(CHILD_ENV, &test_name)
+            .output()
+            .expect("re-run this test binary");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success(),
+            "child test failed:\nstdout:\n{}\nstderr:\n{}",
+            stdout,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(
+            stdout.contains("test result: ok. 1 passed; 0 failed"),
+            "child did not run exactly one test:\n{}",
+            stdout
+        );
+        let commands = stdout
+            .split_once(COMMANDS_BEGIN)
+            .map(|(_, rest)| rest)
+            .unwrap_or_else(|| panic!("child did not print the command marker:\n{}", stdout));
+        command_names(commands)
+    }
+
+    #[test]
+    fn inbox_current_session_alt_x_disconnects_without_focusing_or_switching() {
+        if in_child(&test_path(CURRENT_TEST)) {
+            let mut state = inbox_with_selected("here");
+            assert_eq!(
+                state.selected_inbox_target(),
+                Some(("here".to_owned(), PaneId::Terminal(1), true))
+            );
+            println!("{}", COMMANDS_BEGIN);
+            assert!(state.handle_key(alt_x()));
+            assert_eq!(state.panel.size, None);
+            return;
+        }
+        assert_eq!(
+            run_in_child(CURRENT_TEST)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["DisconnectOtherClients", "MessageToPlugin", "CloseSelf"]
+        );
+    }
+
+    #[test]
+    fn inbox_other_session_alt_x_still_switches_then_closes() {
+        if in_child(&test_path(OTHER_TEST)) {
+            let mut state = inbox_with_selected("api");
+            assert_eq!(
+                state.selected_inbox_target(),
+                Some(("api".to_owned(), PaneId::Terminal(1), false))
+            );
+            println!("{}", COMMANDS_BEGIN);
+            assert!(state.handle_key(alt_x()));
+            assert_eq!(state.panel.size, None);
+            return;
+        }
+        assert_eq!(
+            run_in_child(OTHER_TEST)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["SwitchSession", "MessageToPlugin", "CloseSelf"]
+        );
+    }
+
+    #[test]
+    fn sessions_current_session_disconnect_uses_the_same_path() {
+        if in_child(&test_path(SESSIONS_TEST)) {
+            let mut state = manager_state();
+            println!("{}", COMMANDS_BEGIN);
+            state.sessions_disconnect_others(&OpenTarget {
+                name: Some("here".to_owned()),
+                exists: true,
+                running: true,
+                current: true,
+                pane: None,
+            });
+            assert_eq!(state.panel.size, None);
+            return;
+        }
+        assert_eq!(
+            run_in_child(SESSIONS_TEST)
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            vec!["DisconnectOtherClients", "MessageToPlugin", "CloseSelf"]
+        );
+    }
+
+    #[test]
+    fn inbox_remote_session_alt_x_stays_ignored() {
+        let mut state = manager_state();
+        let remote = zellij_tile::prelude::remote::RemoteHost::new("https://box", "box");
+        state
+            .inbox
+            .update_global(GlobalAttention::build_with_remote(
+                "here",
+                vec![("here".to_owned(), SessionAttention::default())],
+                vec![(remote, "api".to_owned(), attention("api", 1))],
+            ));
+        state.inbox.tab = BrowserTab::Inbox;
+        state.inbox.tab_chosen = true;
+        assert!(state.inbox.select_newest_counted());
+        assert!(state
+            .inbox
+            .selected_target()
+            .is_some_and(|item| item.is_remote()));
+        assert_eq!(state.selected_inbox_target(), None);
+        assert_eq!(
+            state.handle_open_way(OpenWay::DisconnectOthers),
+            Some(false)
+        );
+        assert_eq!(state.panel.size, Some(PanelSize::Manager));
     }
 }
