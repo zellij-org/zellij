@@ -5,14 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+* feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
+* feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
+
+## [0.46.2] - 2026-12-23
 * fix: render after toggling pane pin mode (https://github.com/zellij-org/zellij/pull/5978)
 * fix: break tabs by position rather than index (https://github.com/zellij-org/zellij/pull/5990)
 * fix: reload config when starting new sessions from the desktop (https://github.com/zellij-org/zellij/pull/6006)
 * fix: new pane cwd in resurrected sessions (https://github.com/zellij-org/zellij/pull/6007)
 * fix: let programs in the macOS app ask for microphone access (https://github.com/zellij-org/zellij/pull/6001)
-* feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
 * fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
-* feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
 * fix: `zellij pipe` hanging when its plugin fails to load (https://github.com/zellij-org/zellij/pull/6052)
 * refactor: make all built-in plugins use the built-in ui components (https://github.com/zellij-org/zellij/pull/6063)
 * fix(terminal): long copies not reaching the clipboard (https://github.com/zellij-org/zellij/pull/6062)
