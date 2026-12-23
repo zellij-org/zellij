@@ -308,6 +308,22 @@ pub fn resolve_attach(
     })
 }
 
+/// The client for `session_name` plus `attach_to_session true` in the config. It resolves the
+/// same way as `zellij attach -c <session_name>`, so a dead session is resurrected rather than
+/// replaced by a new, empty one.
+pub fn resolve_configured_session(
+    session_name: &str,
+    config_options: Options,
+    new_session_cwd: Option<PathBuf>,
+) -> Result<ClientInfo, ResolutionFailure> {
+    let args = AttachArgs {
+        session_name: Some(session_name.to_owned()),
+        create: true,
+        ..AttachArgs::default()
+    };
+    resolve_attach(&args, config_options, false, new_session_cwd).map(|resolved| resolved.client)
+}
+
 pub fn resolve_watch(
     session_name: Option<String>,
     config_options: Options,
