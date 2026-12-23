@@ -1818,6 +1818,20 @@ mod config_test {
         );
     }
 
+    #[test]
+    fn home_dir_is_expanded_in_dir_options() {
+        let config_contents = r#"
+            layout_dir "~/layouts"
+            theme_dir "~/themes"
+            keybinds_dir "~/keybinds"
+        "#;
+        let config = Config::from_kdl(config_contents, None).unwrap();
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(config.options.layout_dir, Some(home.join("layouts")));
+        assert_eq!(config.options.theme_dir, Some(home.join("themes")));
+        assert_eq!(config.options.keybinds_dir, Some(home.join("keybinds")));
+    }
+
     #[cfg(unix)]
     fn add_dangling_symlink(dir: &Path, link_name: &str) {
         std::os::unix::fs::symlink(dir.join("missing-target"), dir.join(link_name)).unwrap();

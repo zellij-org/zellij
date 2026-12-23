@@ -3391,12 +3391,20 @@ impl Options {
         let default_layout =
             kdl_property_first_arg_as_string_or_error!(kdl_options, "default_layout")
                 .map(|(string, _entry)| PathBuf::from(string));
+        let expand_dir = |(string, entry): (&str, &KdlEntry)| {
+            shellexpand::full(string)
+                .map(|s| PathBuf::from(s.as_ref()))
+                .map_err(|e| kdl_parsing_error!(e.to_string(), entry))
+        };
         let layout_dir = kdl_property_first_arg_as_string_or_error!(kdl_options, "layout_dir")
-            .map(|(string, _entry)| PathBuf::from(string));
+            .map(expand_dir)
+            .transpose()?;
         let theme_dir = kdl_property_first_arg_as_string_or_error!(kdl_options, "theme_dir")
-            .map(|(string, _entry)| PathBuf::from(string));
+            .map(expand_dir)
+            .transpose()?;
         let keybinds_dir = kdl_property_first_arg_as_string_or_error!(kdl_options, "keybinds_dir")
-            .map(|(string, _entry)| PathBuf::from(string));
+            .map(expand_dir)
+            .transpose()?;
         let mouse_mode =
             kdl_property_first_arg_as_bool_or_error!(kdl_options, "mouse_mode").map(|(v, _)| v);
         let scroll_buffer_size =
