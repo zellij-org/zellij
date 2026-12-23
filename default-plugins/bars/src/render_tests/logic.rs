@@ -59,6 +59,7 @@ fn tab_bar_click_targets_and_regions() {
     bar.broadcast(Event::SessionCountsUpdate(SessionCounts {
         running: 1,
         resumable_matching: 0,
+        enabled: true,
     }));
     bar.broadcast(Event::GlobalAttentionUpdate(GlobalAttention::default()));
     bar.send(Event::ActivePaneScroll(Some((2, 9))));
@@ -85,6 +86,7 @@ fn compact_bar_click_targets_and_regions() {
     bar.broadcast(Event::SessionCountsUpdate(SessionCounts {
         running: 1,
         resumable_matching: 0,
+        enabled: true,
     }));
     bar.broadcast(Event::GlobalAttentionUpdate(GlobalAttention::default()));
     report.add(

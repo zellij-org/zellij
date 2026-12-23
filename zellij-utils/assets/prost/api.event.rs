@@ -1342,6 +1342,8 @@ pub struct SessionCountsUpdatePayload {
     pub running: u32,
     #[prost(uint32, tag = "2")]
     pub resumable_matching: u32,
+    #[prost(bool, optional, tag = "3")]
+    pub enabled: ::core::option::Option<bool>,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct FolderSessionsUpdatePayload {

@@ -1477,13 +1477,37 @@ pub struct SessionSuggestions {
     pub desktop_window_sessions: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionCounts {
     pub running: u32,
     pub resumable_matching: u32,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+impl Default for SessionCounts {
+    fn default() -> Self {
+        Self {
+            running: 0,
+            resumable_matching: 0,
+            enabled: true,
+        }
+    }
 }
 
 impl SessionCounts {
+    pub fn disabled() -> Self {
+        Self {
+            running: 0,
+            resumable_matching: 0,
+            enabled: false,
+        }
+    }
+
     pub fn total(&self) -> u32 {
         self.running + self.resumable_matching
     }
