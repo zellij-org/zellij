@@ -264,25 +264,25 @@ c: fg=table_cell_unselected.base bold
  3 │                                                            │
    │............................................................│
  4 │                                                            │
-   │............................................................│
- 5 │                                                            │
-   │...................aaaaaaaaaaaaaaaaaaaaa....................│
- 6 │                   <i> - Inbox                              │
-   │...................bbbcccccccccccccccccc....................│
- 7 │                   <d> - Detach                             │
-   │...................bbbcccccccccccccccccc....................│
- 8 │                   <r> - Rename session                     │
-   │...................bbbcccccccccccccccccc....................│
- 9 │                   <w> - Session manager                    │
-   │...................bbbcccccccccccccccccc....................│
-10 │                   <p> - Plugin manager                     │
-   │...................bbbcccccccccccccccccc....................│
-11 │                   <c> - Settings                           │
-   │...................bbbcccccccccccccccccc....................│
-12 │                   <a> - About Zellij                       │
-   │...................bbbcccccccccccccccccc....................│
-13 │                                                            │
-   │............................................................│
+   │..................aaaaaaaaaaaaaaaaaaaaaaa...................│
+ 5 │                  <TAB> - Last session                      │
+   │..................bbbbbcccccccccccccccccc...................│
+ 6 │                  <←→>  - Session history                   │
+   │..................bbbbccccccccccccccccccc...................│
+ 7 │                  <i>   - Inbox                             │
+   │..................bbbcccccccccccccccccccc...................│
+ 8 │                  <d>   - Detach                            │
+   │..................bbbcccccccccccccccccccc...................│
+ 9 │                  <r>   - Rename session                    │
+   │..................bbbcccccccccccccccccccc...................│
+10 │                  <w>   - Session manager                   │
+   │..................bbbcccccccccccccccccccc...................│
+11 │                  <p>   - Plugin manager                    │
+   │..................bbbcccccccccccccccccccc...................│
+12 │                  <c>   - Settings                          │
+   │..................bbbcccccccccccccccccccc...................│
+13 │                  <a>   - About Zellij                      │
+   │..................bbbcccccccccccccccccccc...................│
 14 │                                                            │
    │............................................................│
 15 │                                                            │
@@ -614,25 +614,25 @@ c: fg=table_cell_unselected.base bold
  3 │                                                            │
    │............................................................│
  4 │                                                            │
-   │............................................................│
- 5 │                                                            │
-   │...................aaaaaaaaaaaaaaaaaaaaa....................│
- 6 │                   <i> - Inbox                              │
-   │...................bbbcccccccccccccccccc....................│
- 7 │                   <d> - Detach                             │
-   │...................bbbcccccccccccccccccc....................│
- 8 │                   <r> - Rename session                     │
-   │...................bbbcccccccccccccccccc....................│
- 9 │                   <w> - Session manager                    │
-   │...................bbbcccccccccccccccccc....................│
-10 │                   <p> - Plugin manager                     │
-   │...................bbbcccccccccccccccccc....................│
-11 │                   <c> - Settings                           │
-   │...................bbbcccccccccccccccccc....................│
-12 │                   <a> - About Zellij                       │
-   │...................bbbcccccccccccccccccc....................│
-13 │                                                            │
-   │............................................................│
+   │..................aaaaaaaaaaaaaaaaaaaaaaa...................│
+ 5 │                  <TAB> - Last session                      │
+   │..................bbbbbcccccccccccccccccc...................│
+ 6 │                  <←→>  - Session history                   │
+   │..................bbbbccccccccccccccccccc...................│
+ 7 │                  <i>   - Inbox                             │
+   │..................bbbcccccccccccccccccccc...................│
+ 8 │                  <d>   - Detach                            │
+   │..................bbbcccccccccccccccccccc...................│
+ 9 │                  <r>   - Rename session                    │
+   │..................bbbcccccccccccccccccccc...................│
+10 │                  <w>   - Session manager                   │
+   │..................bbbcccccccccccccccccccc...................│
+11 │                  <p>   - Plugin manager                    │
+   │..................bbbcccccccccccccccccccc...................│
+12 │                  <c>   - Settings                          │
+   │..................bbbcccccccccccccccccccc...................│
+13 │                  <a>   - About Zellij                      │
+   │..................bbbcccccccccccccccccccc...................│
 14 │                                                            │
    │............................................................│
 15 │                                                            │
@@ -956,25 +956,25 @@ c: fg=table_cell_unselected.base bold
  3 │                                                            │
    │............................................................│
  4 │                                                            │
-   │............................................................│
- 5 │                                                            │
-   │...................aaaaaaaaaaaaaaaaaaaaa....................│
- 6 │                   <i> - Inbox                              │
-   │...................bbbcccccccccccccccccc....................│
- 7 │                   <d> - Detach                             │
-   │...................bbbcccccccccccccccccc....................│
- 8 │                   <r> - Rename session                     │
-   │...................bbbcccccccccccccccccc....................│
- 9 │                   <w> - Session manager                    │
-   │...................bbbcccccccccccccccccc....................│
-10 │                   <p> - Plugin manager                     │
-   │...................bbbcccccccccccccccccc....................│
-11 │                   <c> - Settings                           │
-   │...................bbbcccccccccccccccccc....................│
-12 │                   <a> - About Zellij                       │
-   │...................bbbcccccccccccccccccc....................│
-13 │                                                            │
-   │............................................................│
+   │..................aaaaaaaaaaaaaaaaaaaaaaa...................│
+ 5 │                  <TAB> - Last session                      │
+   │..................bbbbbcccccccccccccccccc...................│
+ 6 │                  <←→>  - Session history                   │
+   │..................bbbbccccccccccccccccccc...................│
+ 7 │                  <i>   - Inbox                             │
+   │..................bbbcccccccccccccccccccc...................│
+ 8 │                  <d>   - Detach                            │
+   │..................bbbcccccccccccccccccccc...................│
+ 9 │                  <r>   - Rename session                    │
+   │..................bbbcccccccccccccccccccc...................│
+10 │                  <w>   - Session manager                   │
+   │..................bbbcccccccccccccccccccc...................│
+11 │                  <p>   - Plugin manager                    │
+   │..................bbbcccccccccccccccccccc...................│
+12 │                  <c>   - Settings                          │
+   │..................bbbcccccccccccccccccccc...................│
+13 │                  <a>   - About Zellij                      │
+   │..................bbbcccccccccccccccccccc...................│
 14 │                                                            │
    │............................................................│
 15 │                                                            │

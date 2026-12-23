@@ -191,24 +191,28 @@ b: fg=text_unselected.e2 bold
 c: fg=table_cell_unselected.e0 bold
 
 == Rgb, Default, Session
- 0 │╭─ SESSION ─────────────╮│
-   │aaabbbbbbbaaaaaaaaaaaaaaa│
- 1 ││ <i> - Inbox           ││
-   │a.cccdddddddddddddddddd.a│
- 2 ││ <d> - Detach          ││
-   │a.cccdddddddddddddddddd.a│
- 3 ││ <r> - Rename session  ││
-   │a.cccdddddddddddddddddd.a│
- 4 ││ <w> - Session manager ││
-   │a.cccdddddddddddddddddd.a│
- 5 ││ <p> - Plugin manager  ││
-   │a.cccdddddddddddddddddd.a│
- 6 ││ <c> - Settings        ││
-   │a.cccdddddddddddddddddd.a│
- 7 ││ <a> - About Zellij    ││
-   │a.cccdddddddddddddddddd.a│
- 8 │╰───────────────────────╯│
-   │aaaaaaaaaaaaaaaaaaaaaaaaa│
+ 0 │╭─ SESSION ───────────────╮│
+   │aaabbbbbbbaaaaaaaaaaaaaaaaa│
+ 1 ││ <TAB> - Last session    ││
+   │a.cccccdddddddddddddddddd.a│
+ 2 ││ <←→>  - Session history ││
+   │a.ccccddddddddddddddddddd.a│
+ 3 ││ <i>   - Inbox           ││
+   │a.cccdddddddddddddddddddd.a│
+ 4 ││ <d>   - Detach          ││
+   │a.cccdddddddddddddddddddd.a│
+ 5 ││ <r>   - Rename session  ││
+   │a.cccdddddddddddddddddddd.a│
+ 6 ││ <w>   - Session manager ││
+   │a.cccdddddddddddddddddddd.a│
+ 7 ││ <p>   - Plugin manager  ││
+   │a.cccdddddddddddddddddddd.a│
+ 8 ││ <c>   - Settings        ││
+   │a.cccdddddddddddddddddddd.a│
+ 9 ││ <a>   - About Zellij    ││
+   │a.cccdddddddddddddddddddd.a│
+10 │╰─────────────────────────╯│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
@@ -453,24 +457,28 @@ b: fg=text_unselected.e2 bold
 c: fg=table_cell_unselected.e0 bold
 
 == EightBit, UnlockFirst, Session
- 0 │╭─ SESSION ─────────────╮│
-   │aaabbbbbbbaaaaaaaaaaaaaaa│
- 1 ││ <i> - Inbox           ││
-   │a.cccdddddddddddddddddd.a│
- 2 ││ <d> - Detach          ││
-   │a.cccdddddddddddddddddd.a│
- 3 ││ <r> - Rename session  ││
-   │a.cccdddddddddddddddddd.a│
- 4 ││ <w> - Session manager ││
-   │a.cccdddddddddddddddddd.a│
- 5 ││ <p> - Plugin manager  ││
-   │a.cccdddddddddddddddddd.a│
- 6 ││ <c> - Settings        ││
-   │a.cccdddddddddddddddddd.a│
- 7 ││ <a> - About Zellij    ││
-   │a.cccdddddddddddddddddd.a│
- 8 │╰───────────────────────╯│
-   │aaaaaaaaaaaaaaaaaaaaaaaaa│
+ 0 │╭─ SESSION ───────────────╮│
+   │aaabbbbbbbaaaaaaaaaaaaaaaaa│
+ 1 ││ <TAB> - Last session    ││
+   │a.cccccdddddddddddddddddd.a│
+ 2 ││ <←→>  - Session history ││
+   │a.ccccddddddddddddddddddd.a│
+ 3 ││ <i>   - Inbox           ││
+   │a.cccdddddddddddddddddddd.a│
+ 4 ││ <d>   - Detach          ││
+   │a.cccdddddddddddddddddddd.a│
+ 5 ││ <r>   - Rename session  ││
+   │a.cccdddddddddddddddddddd.a│
+ 6 ││ <w>   - Session manager ││
+   │a.cccdddddddddddddddddddd.a│
+ 7 ││ <p>   - Plugin manager  ││
+   │a.cccdddddddddddddddddddd.a│
+ 8 ││ <c>   - Settings        ││
+   │a.cccdddddddddddddddddddd.a│
+ 9 ││ <a>   - About Zellij    ││
+   │a.cccdddddddddddddddddddd.a│
+10 │╰─────────────────────────╯│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
