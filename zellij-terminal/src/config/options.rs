@@ -269,12 +269,7 @@ fn zoom_in_keys_for(platform: Platform) -> Vec<KeyWithModifier> {
 }
 
 fn zoom_out_keys_for(platform: Platform) -> Vec<KeyWithModifier> {
-    let mut keys = vec![
-        KeyWithModifier::new(BareKey::Char('-')).with_ctrl_modifier(),
-        KeyWithModifier::new(BareKey::Char('_'))
-            .with_ctrl_modifier()
-            .with_shift_modifier(),
-    ];
+    let mut keys = vec![KeyWithModifier::new(BareKey::Char('-')).with_ctrl_modifier()];
     keys.extend(command(platform, &[BareKey::Char('-')]));
     keys
 }
@@ -474,7 +469,7 @@ mod tests {
         }
         assert_eq!(paste_keys_for(Platform::Linux).len(), 2);
         assert_eq!(zoom_in_keys_for(Platform::Linux).len(), 3);
-        assert_eq!(zoom_out_keys_for(Platform::Linux).len(), 2);
+        assert_eq!(zoom_out_keys_for(Platform::Linux).len(), 1);
         assert_eq!(zoom_reset_keys_for(Platform::Linux).len(), 1);
     }
 
@@ -488,7 +483,7 @@ mod tests {
             zoom_in_keys_for(mac)[3..],
             [cmd('='), cmd('+'), cmd('+').with_shift_modifier()]
         );
-        assert_eq!(zoom_out_keys_for(mac)[2..], [cmd('-')]);
+        assert_eq!(zoom_out_keys_for(mac)[1..], [cmd('-')]);
         assert_eq!(zoom_reset_keys_for(mac)[1..], [cmd('0')]);
     }
 
