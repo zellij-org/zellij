@@ -671,6 +671,47 @@ fn a_watcher_frame_leaves_a_larger_watcher_blank_outside_the_screen_it_follows()
 }
 
 #[test]
+fn a_watcher_is_sent_a_cursor_color_only_when_it_changes() {
+    let followed_id = 1;
+    let watcher_id = 2;
+    let mut output = create_watcher_output(watcher_id, Size { rows: 10, cols: 20 });
+    let link_handler = Rc::new(RefCell::new(LinkHandler::new()));
+    output.add_clients(&create_test_clients(1), link_handler, None);
+    let green = "\u{1b}]12;#00e000\u{1b}\\";
+    let reset = "\u{1b}]112\u{1b}\\";
+
+    let mut sidebands = Vec::new();
+    for color in [green, green, reset] {
+        output.add_post_vte_instruction_to_client(followed_id, color);
+        let frame = output
+            .serialize_watcher_frame(followed_id, watcher_id)
+            .unwrap();
+        sidebands.push(
+            zellij_utils::structured_render::decode(&frame)
+                .unwrap()
+                .sideband()
+                .to_vec(),
+        );
+    }
+
+    assert_eq!(
+        sidebands[0],
+        green.as_bytes(),
+        "the first cursor color must be sent"
+    );
+    assert!(
+        sidebands[1].is_empty(),
+        "an unchanged cursor color must not be sent again, got {:?}",
+        String::from_utf8_lossy(&sidebands[1])
+    );
+    assert_eq!(
+        sidebands[2],
+        reset.as_bytes(),
+        "a changed cursor color must be sent"
+    );
+}
+
+#[test]
 fn a_watcher_frame_hides_a_cursor_that_falls_outside_the_watcher() {
     let followed_id = 1;
     let watcher_id = 2;

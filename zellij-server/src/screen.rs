@@ -5855,6 +5855,9 @@ impl Screen {
                     Vec::new()
                 }
             },
+            // Zellij does not cache the host's cursor color; if the live
+            // query times out, there is no reliable local value to return.
+            HostQuery::CursorColor { .. } => Vec::new(),
             HostQuery::PaletteRegister {
                 index, terminator, ..
             } => {

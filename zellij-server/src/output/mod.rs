@@ -1447,6 +1447,8 @@ pub struct StructuredClientState {
     pub last_dims: Option<(u16, u16)>,
     pub force_full_repaint: bool,
     pub last_cursor: CursorState,
+    /// Cursor color OSC last sent to this client; `None` until the first one is sent.
+    pub last_cursor_color: Option<String>,
     pub in_flight: Option<u64>,
     pub in_flight_since: Option<Instant>,
     /// How long the client took to acknowledge its last frame.
@@ -1647,6 +1649,7 @@ impl Default for StructuredClientState {
             last_dims: None,
             force_full_repaint: false,
             last_cursor: CursorState::default(),
+            last_cursor_color: None,
             in_flight: None,
             in_flight_since: None,
             last_ack_rtt: None,
@@ -1858,6 +1861,28 @@ fn append_sideband_instruction(sideband: &mut Vec<u8>, instruction: &str) {
         return;
     }
     sideband.extend_from_slice(instruction.as_bytes());
+}
+
+fn is_cursor_color_instruction(instruction: &str) -> bool {
+    instruction == "\u{1b}]112\u{1b}\\" || instruction.starts_with("\u{1b}]12;")
+}
+
+fn append_post_vte_instruction_for_client(
+    clients: &Rc<RefCell<HashMap<ClientId, StructuredClientState>>>,
+    client_id: ClientId,
+    sideband: &mut Vec<u8>,
+    instruction: &str,
+) {
+    if is_cursor_color_instruction(instruction) {
+        let mut clients = clients.borrow_mut();
+        if let Some(state) = clients.get_mut(&client_id) {
+            if state.last_cursor_color.as_deref() == Some(instruction) {
+                return;
+            }
+            state.last_cursor_color = Some(instruction.to_string());
+        }
+    }
+    append_sideband_instruction(sideband, instruction);
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2344,7 +2369,12 @@ impl Output {
                     self.post_vte_instructions.remove(&client_id)
                 {
                     for vte_instruction in post_vte_instructions_for_client {
-                        append_sideband_instruction(builder.sideband_mut(), &vte_instruction);
+                        append_post_vte_instruction_for_client(
+                            &self.structured_render_clients,
+                            client_id,
+                            builder.sideband_mut(),
+                            &vte_instruction,
+                        );
                     }
                 }
                 push_scroll_hints(
@@ -2509,7 +2539,12 @@ impl Output {
             .remove(&followed_client_id)
             .unwrap_or_default()
         {
-            append_sideband_instruction(builder.sideband_mut(), &vte_instruction);
+            append_post_vte_instruction_for_client(
+                &self.structured_render_clients,
+                watcher_id,
+                builder.sideband_mut(),
+                &vte_instruction,
+            );
         }
 
         push_scroll_hints(
