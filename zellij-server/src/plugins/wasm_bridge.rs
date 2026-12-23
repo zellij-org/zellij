@@ -1135,7 +1135,8 @@ impl WasmBridge {
                         },
                         Err(e) => {
                             log::error!("Failed to load plugin for new client: {}", e);
-                            let _ = senders.send_to_plugin(PluginInstruction::LoadFailed(plugin_id));
+                            let _ =
+                                senders.send_to_plugin(PluginInstruction::LoadFailed(plugin_id));
                             let _ = senders.send_to_plugin(PluginInstruction::ApplyCachedEvents {
                                 plugin_ids: vec![plugin_id],
                                 done_receiving_permissions: false,
