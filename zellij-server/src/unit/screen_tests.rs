@@ -21761,3 +21761,61 @@ pub fn the_queues_section_covers_the_screen_and_the_threads_it_sends_to() {
     assert_eq!(names.first(), Some(&"screen"));
     assert!(names.contains(&"plugin"), "{names:?}");
 }
+
+fn ansi_for(server_receiver: &ServerReceiver, client_id: ClientId) -> String {
+    let mut ansi = String::new();
+    while let Ok((instruction, _)) = server_receiver.try_recv() {
+        if let ServerInstruction::Render(Some(payloads)) = instruction {
+            if let Some(payload) = payloads.get(&client_id) {
+                ansi.push_str(payload.ansi());
+            }
+        }
+    }
+    ansi
+}
+
+#[test]
+fn switching_back_to_tab_re_emits_outer_terminal_title() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let (mut screen, _tty_stdin_bytes, server_receiver) =
+        create_new_screen_with_capture(size, true, true, true, false);
+    screen.set_client_size(client_id, size);
+
+    new_tab(&mut screen, 1, 1);
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .handle_pty_bytes(1, b"\x1b]0;one\x07".to_vec())
+        .unwrap();
+    screen.render_to_clients().unwrap();
+    let initial = ansi_for(&server_receiver, client_id);
+    assert!(
+        initial.contains("\x1b]0;") && initial.contains("one\x07"),
+        "expected tab 1 title in initial render, got: {initial:?}"
+    );
+
+    new_tab(&mut screen, 2, 2);
+    screen
+        .get_active_tab_mut(client_id)
+        .unwrap()
+        .handle_pty_bytes(2, b"\x1b]0;two\x07".to_vec())
+        .unwrap();
+    screen.render_to_clients().unwrap();
+    let second = ansi_for(&server_receiver, client_id);
+    assert!(
+        second.contains("\x1b]0;") && second.contains("two\x07"),
+        "expected tab 2 title after switching to tab 2, got: {second:?}"
+    );
+
+    screen.switch_active_tab(0, None, false, client_id).unwrap();
+    screen.render_to_clients().unwrap();
+    let back_to_first = ansi_for(&server_receiver, client_id);
+    assert!(
+        back_to_first.contains("\x1b]0;") && back_to_first.contains("one\x07"),
+        "expected tab 1 title to be re-emitted after switching back, got: {back_to_first:?}"
+    );
+}
