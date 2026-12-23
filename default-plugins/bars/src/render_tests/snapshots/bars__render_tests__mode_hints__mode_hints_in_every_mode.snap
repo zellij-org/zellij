@@ -241,16 +241,27 @@ b: fg=text_unselected.e2 bold
 c: fg=table_cell_unselected.e0 bold
 
 == Rgb, Default, Tmux
- 0 │╭─ TMUX ───╮│
-   │aaabbbbaaaaa│
- 1 ││   Tmux   ││
-   │a...cccc...a│
- 2 │╰──────────╯│
-   │aaaaaaaaaaaa│
+ 0 │╭─ TMUX ────────────────────────────────────────────────────────────╮│
+   │aaabbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 1 ││ <hjkl>/<←↓↑→>/<Alt ↓>/<Alt ↑>/<Alt j>/<Alt k> - Move focus        ││
+   │a.cccccccccccccccccccccccccccccccccccccccccccccdddddddddddddddddddd.a│
+ 2 ││ <">/<%>                                       - Split right/down  ││
+   │a.cccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 3 ││ <z>                                           - Toggle fullscreen ││
+   │a.cccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 4 ││ <c>                                           - New tab           ││
+   │a.cccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 5 ││ <,>                                           - Rename tab        ││
+   │a.cccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 6 ││ <n>/<p>                                       - Move tab focus    ││
+   │a.cccccccdddddddddddddddddddddddddddddddddddddddddddddddddddddddddd.a│
+ 7 │╰───────────────────────────────────────────────────────────────────╯│
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
 
 a: fg=text_unselected.base bold
 b: fg=text_unselected.e2 bold
-c: fg=table_cell_unselected.e0 bold
+c: fg=table_cell_unselected.e3 bold
+d: fg=table_cell_unselected.base bold
 
 == Rgb, Default, RenameSession
  0 │╭─ RENAMESESSION ─────╮│
