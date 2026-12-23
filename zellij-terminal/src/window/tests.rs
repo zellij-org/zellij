@@ -2005,6 +2005,21 @@ fn the_reset_chord_returns_to_the_resolved_size() {
 }
 
 #[test]
+fn ctrl_shift_minus_reaches_the_pane_instead_of_zooming_out() {
+    let mut harness = Harness::new(1, true, "");
+    harness.app.modifiers = ModifiersState::CONTROL | ModifiersState::SHIFT;
+    harness.press(&character("_"));
+    assert_eq!(
+        harness.app.zoom, 1.0,
+        "Ctrl+Shift+- must not be swallowed as zoom out"
+    );
+    assert!(
+        matches!(harness.sent()[0], ClientToServerMsg::Key { .. }),
+        "the undo chord must reach the pane"
+    );
+}
+
+#[test]
 fn a_zoom_chord_reaches_the_pane_when_it_is_unbound() {
     let mut harness = Harness::new(1, true, "");
     harness.push(TerminalConfig {

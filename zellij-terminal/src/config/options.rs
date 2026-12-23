@@ -950,6 +950,20 @@ mod tests {
     }
 
     #[test]
+    fn the_shifted_minus_is_not_a_default_zoom_out_chord() {
+        let options = Options::default();
+        let ctrl_minus = KeyWithModifier::new(BareKey::Char('-')).with_ctrl_modifier();
+        let ctrl_shift_minus = KeyWithModifier::new(BareKey::Char('_'))
+            .with_ctrl_modifier()
+            .with_shift_modifier();
+        assert!(options.zoom_out_keys.contains(&ctrl_minus));
+        assert!(
+            !options.zoom_out_keys.contains(&ctrl_shift_minus),
+            "Ctrl+Shift+- is Undo in many terminal apps and must not be claimed by default"
+        );
+    }
+
+    #[test]
     fn listing_no_zoom_chords_unbinds_them() {
         let options = resolve(
             &settings(TerminalConfig {
