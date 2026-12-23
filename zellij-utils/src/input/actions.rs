@@ -628,6 +628,7 @@ pub enum Action {
         in_place: Option<bool>,
         cwd: Option<PathBuf>,
         pane_title: Option<String>,
+        client_local: bool,
     },
     ListClients,
     /// The session's diagnostics report, as text or JSON, for the CLI.
