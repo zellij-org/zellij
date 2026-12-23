@@ -712,12 +712,95 @@ impl KeybindProcessor {
                 ];
                 Self::find_predetermined_actions(mode_info, mode, ordered_predicates)
             },
+            InputMode::Tmux => {
+                let ordered_predicates = vec![
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::MoveFocus {
+                                direction: Direction::Left
+                            }
+                        )
+                    },
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::MoveFocus {
+                                direction: Direction::Down
+                            }
+                        )
+                    },
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::MoveFocus {
+                                direction: Direction::Up
+                            }
+                        )
+                    },
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::MoveFocus {
+                                direction: Direction::Right
+                            }
+                        )
+                    },
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::NewPane {
+                                direction: Some(Direction::Down),
+                                pane_name: None,
+                                start_suppressed: false
+                            }
+                        )
+                    },
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::NewPane {
+                                direction: Some(Direction::Right),
+                                pane_name: None,
+                                start_suppressed: false
+                            }
+                        )
+                    },
+                    |action: &Action| matches!(action, Action::ToggleFocusFullscreen),
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::NewTab {
+                                tiled_layout: None,
+                                floating_layouts: _,
+                                swap_tiled_layouts: None,
+                                swap_floating_layouts: None,
+                                tab_name: None,
+                                should_change_focus_to_new_tab: true,
+                                cwd: None,
+                                initial_panes: _,
+                                first_pane_unblock_condition: _,
+                            }
+                        )
+                    },
+                    |action: &Action| {
+                        matches!(
+                            action,
+                            Action::SwitchToMode {
+                                input_mode: InputMode::RenameTab
+                            }
+                        )
+                    },
+                    |action: &Action| matches!(action, Action::GoToPreviousTab),
+                    |action: &Action| matches!(action, Action::GoToNextTab),
+                ];
+                Self::find_predetermined_actions(mode_info, mode, ordered_predicates)
+            },
             InputMode::EnterSearch
             | InputMode::RenameTab
             | InputMode::RenamePane
             | InputMode::RenameSession
-            | InputMode::Prompt
-            | InputMode::Tmux => Vec::new(),
+            | InputMode::Prompt => Vec::new(),
         }
     }
 }
