@@ -197,13 +197,17 @@ pub mod default_theme_colors {
 }
 
 pub fn _hex_to_rgb(hex: &str) -> (u8, u8, u8) {
-    Rgb::from_hex_str(hex)
+    let [r, g, b] = Rgb::from_hex(hex)
         .expect("The passed argument must be a valid hex color")
-        .into()
+        .to_u8();
+
+    (r, g, b)
 }
 
 pub fn eightbit_to_rgb(c: u8) -> (u8, u8, u8) {
-    Ansi256::new(c).as_rgb().into()
+    let [r, g, b] = Rgb::from(Ansi256(c)).to_u8();
+
+    (r, g, b)
 }
 
 /// Parse colors in XParseColor format: `#r(rrr)g(ggg)b(bbb)` or `rgb:r(rrr)/g(ggg)/b(bbb)`.

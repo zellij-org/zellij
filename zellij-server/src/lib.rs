@@ -934,6 +934,11 @@ impl SessionConfiguration {
         }
         match Config::from_kdl(&stringified_config, Some(base_config)) {
             Ok(mut new_config) => {
+                config_blocks::keep_terminal_colours(
+                    &config_blocks::themes_in(&stringified_config),
+                    &current_client_configuration.themes,
+                    &mut new_config.themes,
+                );
                 self.share_keybinds(&mut new_config);
                 let mut touched_settings =
                     config_settings::settings_set_in_file(&stringified_config);
@@ -2191,6 +2196,36 @@ mod session_state_tests {
             .plugin_aliases
             .iter()
             .any(|alias| alias.starts_with("configuration")));
+    }
+
+    #[test]
+    fn a_theme_reconfigured_without_terminal_colours_keeps_its_own() {
+        let mut session_configuration = session_configuration_with_one_client(
+            "themes {\n mine {\n text_unselected { base 1 2 3; background 0; emphasis_0 0; emphasis_1 0; emphasis_2 0; emphasis_3 0; }\n terminal_colors { red 201 73 34; }\n }\n}",
+        );
+        let terminal_colours = |session_configuration: &SessionConfiguration| {
+            session_configuration
+                .get_client_configuration(&1)
+                .themes
+                .get_theme("mine")
+                .unwrap()
+                .terminal_colors
+        };
+        let before = terminal_colours(&session_configuration);
+        assert!(before.is_some());
+
+        session_configuration.reconfigure_runtime_config(
+            &1,
+            "themes {\n mine {\n text_unselected { base 4 5 6; background 0; emphasis_0 0; emphasis_1 0; emphasis_2 0; emphasis_3 0; }\n }\n}".to_owned(),
+        );
+        assert_eq!(terminal_colours(&session_configuration), before);
+
+        session_configuration.reconfigure_runtime_config(
+            &1,
+            "themes {\n mine {\n text_unselected { base 4 5 6; background 0; emphasis_0 0; emphasis_1 0; emphasis_2 0; emphasis_3 0; }\n terminal_colors {\n }\n }\n}"
+                .to_owned(),
+        );
+        assert_eq!(terminal_colours(&session_configuration), None);
     }
 
     #[test]

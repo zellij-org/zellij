@@ -8235,6 +8235,11 @@ impl Themes {
             ConfigError::KdlError(kdl_error) => ConfigError::KdlError(
                 kdl_error.add_src(path_to_theme_file.display().to_string(), kdl_config),
             ),
+            ConfigError::KdlDeserializationError(kdl_error) => kdl_layout_error(
+                kdl_error,
+                path_to_theme_file.display().to_string(),
+                &kdl_config,
+            ),
             e => e,
         })
     }

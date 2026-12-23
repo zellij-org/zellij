@@ -1392,6 +1392,21 @@ fn a_title_a_bell_and_a_notification_are_all_drained_by_a_frame() {
 }
 
 #[test]
+fn a_title_given_on_the_command_line_outlasts_program_titles_and_renames() {
+    let mut harness = Harness::new(1, true, "");
+    harness.app.title = "Updates".to_owned();
+    harness.app.fixed_title = true;
+    harness.app.session_name = "work".to_owned();
+    let size = harness.app.state.size();
+    let frame = frame_with_sideband(size.rows, size.cols, 0, b"\x1b]0;zellij - pane\x07");
+    harness.app.on_frame(&frame);
+    assert!(!harness.app.program_title);
+    harness.app.on_wake(WindowWake::Renamed("play".to_owned()));
+    assert_eq!(harness.app.session_name(), Some("play"));
+    assert_eq!(harness.app.title, "Updates");
+}
+
+#[test]
 fn a_completed_notification_is_drained_without_reaching_the_desktop() {
     let mut harness = Harness::new(1, true, "");
     harness.app.ring = count_a_ring;

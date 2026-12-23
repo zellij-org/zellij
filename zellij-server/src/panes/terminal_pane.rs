@@ -1844,7 +1844,10 @@ impl TerminalPane {
         raw_input_bytes: Vec<u8>,
         raw_input_bytes_are_kitty: bool,
     ) -> Option<AdjustedInput> {
-        if raw_input_bytes_are_kitty || key.is_none() {
+        // A key can come without its bytes: in a plugin, `actions_from_cli` leaves `send-keys`'
+        // bytes empty (its build of zellij-utils doesn't encode keys). The key is encoded here.
+        let key_without_bytes = key.is_some() && raw_input_bytes.is_empty();
+        if (raw_input_bytes_are_kitty && !key_without_bytes) || key.is_none() {
             Some(AdjustedInput::WriteBytesToTerminal(raw_input_bytes))
         } else {
             // here what happens is that the host terminal is operating in non "kitty keys" mode, but

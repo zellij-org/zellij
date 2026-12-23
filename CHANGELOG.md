@@ -5,14 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+* feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
+* feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
+* fix: `DismissInfoPopups` also closes a bars or swap layout notice that is still opening (https://github.com/zellij-org/zellij/pull/6167)
+
+## [0.46.2] - 2026-12-23
 * fix: render after toggling pane pin mode (https://github.com/zellij-org/zellij/pull/5978)
 * fix: break tabs by position rather than index (https://github.com/zellij-org/zellij/pull/5990)
 * fix: reload config when starting new sessions from the desktop (https://github.com/zellij-org/zellij/pull/6006)
 * fix: new pane cwd in resurrected sessions (https://github.com/zellij-org/zellij/pull/6007)
 * fix: let programs in the macOS app ask for microphone access (https://github.com/zellij-org/zellij/pull/6001)
-* feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
 * fix: cursor wide-char interaction in the zellij-terminal (https://github.com/zellij-org/zellij/pull/6034)
-* feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
 * fix: `zellij pipe` hanging when its plugin fails to load (https://github.com/zellij-org/zellij/pull/6052)
 * refactor: make all built-in plugins use the built-in ui components (https://github.com/zellij-org/zellij/pull/6063)
 * fix(terminal): long copies not reaching the clipboard (https://github.com/zellij-org/zellij/pull/6062)
@@ -44,7 +47,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 * fix(plugins): a message to an unknown plugin alias shows an error naming it (https://github.com/zellij-org/zellij/pull/6175)
 * fix: fall back to modification time when listing sessions on systems where creation time is not available (https://github.com/zellij-org/zellij/pull/6177)
 * fix(windows): sessions and web servers started over SSH outlive the connection (https://github.com/zellij-org/zellij/pull/6176)
-* fix: `DismissInfoPopups` also closes a bars or swap layout notice that is still opening (https://github.com/zellij-org/zellij/pull/6167)
+* fix: keep earlier plugin permission grants + write the lpugin permissionc ache atomically (https://github.com/zellij-org/zellij/pull/5843)
+* fix(actions): `send-keys` and `--layout` work from a plugin, `launch-plugin` takes an alias or a file path (https://github.com/zellij-org/zellij/pull/6178)
+* fix(themes): a new `frame_unselected` takes the theme's own colours instead of the default theme's (https://github.com/zellij-org/zellij/pull/6179)
+* docs(cli): correct and complete the help of `zellij action` (https://github.com/zellij-org/zellij/pull/6184)
+* fix(terminal): Ctrl/Alt/Super+Shift+Space keybinds never firing (https://github.com/zellij-org/zellij/pull/6185)
+* fix: ECH style gap fix (https://github.com/zellij-org/zellij/pull/6148)
+* feat(terminal): add a -T flag to set the terminal title on startup (https://github.com/zellij-org/zellij/pull/6193)
+* fix(themes): changing a theme from a plugin or the configuration screen keeps its terminal colours (https://github.com/zellij-org/zellij/pull/6198)
+* fix(config): a theme file that fails to load no longer stops later theme changes from reloading (https://github.com/zellij-org/zellij/pull/6208)
 
 ## [0.46.1] - 2026-11-24
 * fix: "Show inbox" opens the inbox even when it's empty (https://github.com/zellij-org/zellij/pull/5869)

@@ -9684,6 +9684,45 @@ fn ech_over_wide_character_preserves_background_on_padding_cell() {
 }
 
 #[test]
+fn ech_past_row_end_styles_only_the_erased_cells() {
+    use crate::panes::terminal_character::{AnsiCode, NamedColor, EMPTY_TERMINAL_CHARACTER};
+
+    let content = "ab\x1b[42m\x1b[3C\x1b[3X".as_bytes();
+    let grid = create_grid_with_size_and_raw(2, 10, content);
+
+    let lines = grid.as_character_lines();
+
+    for cell in &lines[0][2..5] {
+        assert_eq!(*cell, EMPTY_TERMINAL_CHARACTER);
+    }
+    for cell in &lines[0][5..8] {
+        assert_eq!(
+            cell.styles.background,
+            Some(AnsiCode::NamedColor(NamedColor::Green))
+        );
+    }
+}
+
+#[test]
+fn tab_past_row_end_does_not_style_the_skipped_cells() {
+    use crate::panes::terminal_character::{AnsiCode, NamedColor, EMPTY_TERMINAL_CHARACTER};
+
+    let content = "ab\x1b[42m\tc".as_bytes();
+    let grid = create_grid_with_size_and_raw(2, 20, content);
+
+    let lines = grid.as_character_lines();
+
+    for cell in &lines[0][2..8] {
+        assert_eq!(*cell, EMPTY_TERMINAL_CHARACTER);
+    }
+    assert_eq!(lines[0][8].character, 'c');
+    assert_eq!(
+        lines[0][8].styles.background,
+        Some(AnsiCode::NamedColor(NamedColor::Green))
+    );
+}
+
+#[test]
 fn osc_9_notification_is_parsed() {
     use crate::panes::grid::PendingNotification;
     let mut grid = new_grid_for_forwarding_test();
@@ -11980,4 +12019,58 @@ pub fn diagnostics_count_lines_discarded_at_the_scrollback_limit() {
     let diagnostics = grid.diagnostics();
     assert_eq!(diagnostics.scrollback_lines, 10_000);
     assert_eq!(diagnostics.lines_discarded, 6);
+}
+
+#[test]
+fn overlapping_sixel_images_are_drawn_oldest_first() {
+    // The newest image must be written last, so that it ends up on top where images overlap.
+    // The order used to depend on a HashMap, which is different for every grid, so check many.
+    let sixel_image = |height_in_rows: usize| {
+        // 24 pixels wide, 21 pixels (one cell) per row
+        let bands = (height_in_rows * 21).div_ceil(6);
+        format!(
+            "\u{1b}Pq\"1;1;24;{}#0;2;100;0;0{}\u{1b}\\",
+            height_in_rows * 21,
+            "#0!24~-".repeat(bands)
+        )
+    };
+    for _ in 0..50 {
+        let mut vte_parser = vt_parser::Parser::new();
+        let mut grid = Grid::new(
+            10,
+            20,
+            Rc::new(RefCell::new(Palette::default())),
+            Rc::new(RefCell::new(HashMap::new())),
+            Rc::new(RefCell::new(LinkHandler::new())),
+            Rc::new(RefCell::new(Some(SizeInPixels {
+                width: 8,
+                height: 21,
+            }))),
+            Rc::new(RefCell::new(SixelImageStore::default())),
+            Rc::new(RefCell::new(KittyImageStore::default())),
+            Style::default(),
+            false,
+            true,
+            true,
+            true,
+            false,
+        );
+        // three images, each one row lower than the last, so that they overlap
+        for row in 3..6 {
+            vte_parser.feed(&mut grid, format!("\u{1b}[{row};1H").as_bytes());
+            vte_parser.feed(&mut grid, sixel_image(3).as_bytes());
+        }
+        let changed_rows = HashMap::from([(0, 10)]);
+        let chunks = grid
+            .sixel_grid
+            .changed_sixel_chunks_in_viewport(changed_rows, 0, 20, 0, 0);
+        let image_ids: Vec<usize> = chunks.iter().map(|chunk| chunk.sixel_image_id).collect();
+        assert!(
+            image_ids.len() >= 3,
+            "expected all images, got {image_ids:?}"
+        );
+        let mut sorted = image_ids.clone();
+        sorted.sort();
+        assert_eq!(image_ids, sorted, "images must be drawn oldest first");
+    }
 }

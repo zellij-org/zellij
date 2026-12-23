@@ -2,7 +2,8 @@ use super::super::config::Config;
 use super::super::config_blocks::*;
 use super::super::config_file_edit::{apply_list_edits, list_edits, ListEdit};
 use crate::data::{
-    InputMode, KeyWithModifier, KeybindingSource, PaletteColor, ThemeSource, DEFAULT_STYLES,
+    InputMode, KeyWithModifier, KeybindingSource, PaletteColor, StyleDeclaration, ThemeSource,
+    DEFAULT_STYLES,
 };
 use std::str::FromStr;
 
@@ -209,6 +210,37 @@ fn styling_survives_the_colour_list() {
 }
 
 #[test]
+fn a_new_frame_unselected_starts_from_the_themes_own_frame_selected() {
+    let mut styling = DEFAULT_STYLES;
+    styling.frame_unselected = None;
+    styling.frame_selected = StyleDeclaration {
+        base: PaletteColor::Rgb((10, 20, 30)),
+        background: PaletteColor::Rgb((11, 21, 31)),
+        emphasis_0: PaletteColor::Rgb((12, 22, 32)),
+        emphasis_1: PaletteColor::Rgb((13, 23, 33)),
+        emphasis_2: PaletteColor::Rgb((14, 24, 34)),
+        emphasis_3: PaletteColor::Rgb((15, 25, 35)),
+    };
+    let mut colours = styling_colours(&styling);
+    let slot = |component| {
+        theme_slots()
+            .iter()
+            .position(|slot| *slot == ("frame_unselected", component))
+            .unwrap()
+    };
+    colours[slot("base")] = "#2a2a2a".to_owned();
+    colours[slot("emphasis_1")] = "41".to_owned();
+    assert_eq!(
+        styling_from_colours(&colours).frame_unselected,
+        Some(StyleDeclaration {
+            base: PaletteColor::Rgb((42, 42, 42)),
+            emphasis_1: PaletteColor::EightBit(41),
+            ..styling.frame_selected
+        })
+    );
+}
+
+#[test]
 fn a_theme_without_a_hover_section_keeps_its_hover_fill_when_emphasis_1_changes() {
     let mut styling = DEFAULT_STYLES;
     styling.ribbon_hover = None;
@@ -240,6 +272,119 @@ fn a_theme_without_a_hover_section_uses_emphasis_1_as_the_hover_fill() {
     assert_eq!(hover.background, PaletteColor::EightBit(4));
     assert_eq!(hover.base, PaletteColor::EightBit(1));
     assert_eq!(hover.emphasis_3, PaletteColor::EightBit(6));
+}
+
+const THEMES_WITH_TERMINAL_COLOURS: &str = "themes {
+    first {
+        text_unselected { base 1 2 3; background 4 5 6; emphasis_0 7 8 9; emphasis_1 10 11 12; emphasis_2 13 14 15; emphasis_3 16 17 18; }
+        terminal_colors { red 201 73 34; bright_white 245 247 255; }
+    }
+    second {
+        text_unselected { base 21 22 23; background 24 25 26; emphasis_0 27 28 29; emphasis_1 30 31 32; emphasis_2 33 34 35; emphasis_3 36 37 38; }
+        terminal_colors { black 32 39 70; }
+    }
+}";
+
+#[test]
+fn a_plugins_change_to_a_config_file_theme_keeps_the_themes_terminal_colours() {
+    let config = load(THEMES_WITH_TERMINAL_COLOURS);
+    let terminal_colours =
+        |config: &Config, name: &str| config.themes.get_theme(name).unwrap().terminal_colors;
+    let mut themes = config_blocks(&config, false, None).themes;
+    let first = themes
+        .iter_mut()
+        .find(|theme| theme.name == "first")
+        .unwrap();
+    first.colours[0] = "#0a0b0c".to_owned();
+    let first = first.clone();
+
+    let mut replaced = config.clone();
+    replace_config_blocks(&mut replaced, &themes_kdl(&themes)).unwrap();
+    for name in ["first", "second"] {
+        assert_eq!(
+            terminal_colours(&replaced, name),
+            terminal_colours(&config, name),
+            "{}",
+            name
+        );
+    }
+    assert_eq!(
+        replaced
+            .themes
+            .get_theme("first")
+            .unwrap()
+            .palette
+            .text_unselected
+            .base,
+        PaletteColor::Rgb((10, 11, 12))
+    );
+
+    let reconfigured = Config::from_kdl(&themes_kdl(&[first]), Some(config.clone())).unwrap();
+    assert_eq!(
+        terminal_colours(&reconfigured, "first"),
+        terminal_colours(&config, "first")
+    );
+}
+
+#[test]
+fn a_theme_given_without_terminal_colours_keeps_its_own_and_an_empty_block_removes_them() {
+    let config = load(THEMES_WITH_TERMINAL_COLOURS);
+    let terminal_colours =
+        |config: &Config, name: &str| config.themes.get_theme(name).unwrap().terminal_colors;
+    let mut themes = config_blocks(&config, false, None).themes;
+    for theme in themes.iter_mut() {
+        theme.terminal_colors = vec![];
+    }
+    let mut replaced = config.clone();
+    replace_config_blocks(&mut replaced, &themes_kdl(&themes)).unwrap();
+    for name in ["first", "second"] {
+        assert_eq!(
+            terminal_colours(&replaced, name),
+            terminal_colours(&config, name),
+            "{}",
+            name
+        );
+    }
+
+    let mut emptied = config.clone();
+    replace_config_blocks(
+        &mut emptied,
+        "themes {\n    first {\n        terminal_colors {\n        }\n    }\n}",
+    )
+    .unwrap();
+    assert_eq!(terminal_colours(&emptied, "first"), None);
+}
+
+#[test]
+fn a_themes_terminal_colours_are_given_as_text_and_written_back_when_set() {
+    let config = load(THEMES_WITH_TERMINAL_COLOURS);
+    let blocks = config_blocks(&config, false, None);
+    let first = blocks.theme("first").unwrap();
+    let mut expected = vec![String::new(); 16];
+    expected[1] = "#c94922".to_owned();
+    expected[15] = "#f5f7ff".to_owned();
+    assert_eq!(first.terminal_colors, expected);
+
+    let node = theme_node(first);
+    let block = node.children().unwrap().get("terminal_colors").unwrap();
+    assert_eq!(
+        crate::input::theme::TerminalColors::from_kdl(block).unwrap(),
+        config
+            .themes
+            .get_theme("first")
+            .unwrap()
+            .terminal_colors
+            .unwrap()
+    );
+
+    let mut unwritable = first.clone();
+    unwritable.terminal_colors = vec![String::new(); 16];
+    unwritable.terminal_colors[2] = "12".to_owned();
+    assert!(theme_node(&unwritable)
+        .children()
+        .unwrap()
+        .get("terminal_colors")
+        .is_none());
 }
 
 #[test]
