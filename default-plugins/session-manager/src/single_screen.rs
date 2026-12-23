@@ -1,5 +1,6 @@
 use fuzzy_matcher::skim::SkimMatcherV2;
 use fuzzy_matcher::FuzzyMatcher;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -147,14 +148,16 @@ impl SingleScreenState {
                 Self::collect_all_sessions(active_sessions, resurrectable_sessions);
             match self.ordered_names.as_ref() {
                 Some(ordered_names) => {
-                    let position = |name: &str| {
-                        ordered_names
-                            .iter()
-                            .position(|n| n == name)
+                    let mut positions = HashMap::with_capacity(ordered_names.len());
+                    for (index, name) in ordered_names.iter().enumerate() {
+                        positions.entry(name.as_str()).or_insert(index);
+                    }
+                    self.unified_results.sort_by_key(|result| {
+                        positions
+                            .get(result.session_name())
+                            .copied()
                             .unwrap_or(usize::MAX)
-                    };
-                    self.unified_results
-                        .sort_by_key(|result| position(result.session_name()));
+                    });
                 },
                 None => self
                     .unified_results
@@ -493,6 +496,23 @@ mod tests {
     // ---------------------------------------------------------------
     // Section 1: Session Display and Sorting
     // ---------------------------------------------------------------
+
+    #[test]
+    fn custom_order_uses_first_occurrence_and_keeps_unlisted_sessions_stable() {
+        let mut state = SingleScreenState::default();
+        state.ordered_names = Some(vec!["b".into(), "a".into(), "b".into()]);
+        let active = ["z", "a", "y", "b"]
+            .iter()
+            .map(|name| make_active_session(name, 1, 1, 1, false, 100))
+            .collect::<Vec<_>>();
+        state.update_search_term(&active, &[]);
+        let names = state
+            .unified_results
+            .iter()
+            .map(|result| result.session_name())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["b", "a", "z", "y"]);
+    }
 
     #[test]
     fn test_1_1_active_sessions_sorted_by_recency() {
