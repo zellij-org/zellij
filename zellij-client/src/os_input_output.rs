@@ -146,7 +146,7 @@ pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
     fn get_terminal_size(&self) -> Size;
     /// Set the terminal to
     /// [raw mode](https://en.wikipedia.org/wiki/Terminal_mode).
-    fn set_raw_mode(&mut self);
+    fn set_raw_mode(&mut self) -> io::Result<()>;
     /// Set the terminal to
     /// [cooked mode](https://en.wikipedia.org/wiki/Terminal_mode).
     fn unset_raw_mode(&self) -> Result<(), std::io::Error>;
@@ -224,8 +224,8 @@ impl ClientOsApi for ClientOsInputOutput {
     fn get_terminal_size(&self) -> Size {
         get_terminal_size()
     }
-    fn set_raw_mode(&mut self) {
-        crossterm::terminal::enable_raw_mode().expect("could not enable raw mode");
+    fn set_raw_mode(&mut self) -> io::Result<()> {
+        crossterm::terminal::enable_raw_mode()
     }
     fn unset_raw_mode(&self) -> Result<(), std::io::Error> {
         crossterm::terminal::disable_raw_mode()
