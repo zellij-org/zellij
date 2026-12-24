@@ -379,13 +379,9 @@ impl SessionIndex {
             std::fs::create_dir_all(parent)?;
         }
         let existed = path.exists();
-        let conn = Connection::open(path)?;
+        let conn = open_rebuilding_a_corrupt_index(path)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
-        let integrity: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
-        if integrity != "ok" {
-            return Err(SessionIndexError::Database(rusqlite::Error::InvalidQuery));
-        }
         let had_table: bool = conn
             .query_row(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'",
@@ -982,6 +978,53 @@ impl SessionIndex {
     }
 }
 
+// A corrupt index file (a bad header, pages overwritten by another process) fails every
+// operation forever. Move it aside once so the next open creates a fresh index, and the
+// session manager works again instead of showing no sessions.
+fn open_rebuilding_a_corrupt_index(path: &Path) -> Result<Connection> {
+    let conn = Connection::open(path)?;
+    let integrity: rusqlite::Result<String> =
+        conn.query_row("PRAGMA quick_check", [], |row| row.get(0));
+    let corrupt_reason = match &integrity {
+        Ok(integrity) if integrity == "ok" => None,
+        Ok(integrity) => Some(integrity.clone()),
+        Err(e) => Some(e.to_string()),
+    };
+    let Some(corrupt_reason) = corrupt_reason else {
+        return Ok(conn);
+    };
+    log::error!(
+        "Session index {:?} is corrupt ({}) and will be rebuilt",
+        path,
+        corrupt_reason
+    );
+    // Windows can only rename the file once its handle is closed.
+    drop(conn);
+    move_corrupt_index_aside(path)?;
+    Ok(Connection::open(path)?)
+}
+
+// The WAL and shared-memory files belong to the corrupt database; leaving them behind would
+// make SQLite read the old pages back into the new index.
+fn move_corrupt_index_aside(path: &Path) -> Result<()> {
+    let mut backup = path.as_os_str().to_owned();
+    backup.push(".corrupt");
+    let backup = PathBuf::from(backup);
+    let _ = std::fs::remove_file(&backup);
+    match std::fs::rename(path, &backup) {
+        Ok(()) => {},
+        // another process rebuilt it first
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    for suffix in ["-wal", "-shm"] {
+        let mut side_file = path.as_os_str().to_owned();
+        side_file.push(suffix);
+        let _ = std::fs::remove_file(PathBuf::from(side_file));
+    }
+    Ok(())
+}
+
 // Sessions are named on disk (socket, cache folder) by an id. Indexes created before ids existed
 // lack the column; their rows, like sessions started by older versions, have no id and use their
 // name as their id, hence the `COALESCE(id, name)` lookups.
@@ -1198,6 +1241,43 @@ mod tests {
         assert!(bench.starts_with("session_index-") && bench.ends_with(".sqlite"));
         assert_eq!(bench, index_file_name(bench_dir, true));
         assert_ne!(bench, index_file_name(other_bench_dir, true));
+    }
+
+    #[test]
+    fn a_corrupt_index_is_moved_aside_and_rebuilt() {
+        let root = tempfile::tempdir().unwrap();
+        let sock_dir = root.path().join("sock");
+        let cache_dir = root.path().join("cache");
+        std::fs::create_dir_all(&sock_dir).unwrap();
+        std::fs::create_dir_all(&cache_dir).unwrap();
+        let path = root.path().join("index.sqlite");
+        std::fs::write(&path, b"not a sqlite header, overwritten by something else").unwrap();
+        std::fs::write(root.path().join("index.sqlite-wal"), b"stale wal").unwrap();
+
+        let index = SessionIndex::open(&path, sock_dir.clone(), cache_dir.clone()).unwrap();
+        // the stale WAL of the corrupt database must not be reused (SQLite recreates one)
+        assert_ne!(
+            std::fs::read(root.path().join("index.sqlite-wal")).unwrap_or_default(),
+            b"stale wal"
+        );
+        index.rename_by_id("abc123", "work", 1).unwrap();
+
+        assert_eq!(
+            index.session_name("abc123").unwrap(),
+            Some("work".to_owned())
+        );
+        assert_eq!(
+            std::fs::read(root.path().join("index.sqlite.corrupt")).unwrap(),
+            b"not a sqlite header, overwritten by something else"
+        );
+
+        // the rebuilt index is a normal one that later opens keep using
+        drop(index);
+        let reopened = SessionIndex::open(&path, sock_dir, cache_dir).unwrap();
+        assert_eq!(
+            reopened.session_name("abc123").unwrap(),
+            Some("work".to_owned())
+        );
     }
 
     struct TestIndex {
