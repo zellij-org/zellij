@@ -13,7 +13,10 @@ const OPAQUE: u8 = 0xff;
 const SUPERSAMPLES: u32 = 4;
 
 pub fn is_sprite(character: char) -> bool {
-    matches!(character, '\u{2500}'..='\u{259f}' | '\u{e0b0}'..='\u{e0b3}')
+    matches!(
+        character,
+        '\u{2500}'..='\u{259f}' | '\u{2800}'..='\u{28ff}' | '\u{e0b0}'..='\u{e0b3}'
+    )
 }
 
 pub fn draw(character: char, metrics: CellMetrics, budget: u32) -> Option<GlyphBitmap> {
@@ -32,6 +35,7 @@ pub fn draw(character: char, metrics: CellMetrics, budget: u32) -> Option<GlyphB
         '\u{256d}'..='\u{2570}' => arc(&mut canvas, &pen, character),
         '\u{2571}'..='\u{2573}' => diagonals(&mut canvas, &pen, character),
         '\u{2500}'..='\u{257f}' => lines(&mut canvas, &pen, arms_of(character)?),
+        '\u{2800}'..='\u{28ff}' => braille(&mut canvas, character),
         '\u{e0b0}'..='\u{e0b3}' => powerline(&mut canvas, &pen, character),
         _ => return None,
     }
@@ -178,6 +182,56 @@ fn block(canvas: &mut Canvas, character: char) {
         '\u{259e}' => quadrants(canvas, false, true, true, false),
         '\u{259f}' => quadrants(canvas, false, true, true, true),
         _ => {},
+    }
+}
+
+/// Braille as big square dots on an even 2x4 grid, as most modern terminals draw them, so
+/// btop-style graphs read as lines instead of the font's small, widely spaced dots.
+fn braille(canvas: &mut Canvas, character: char) {
+    let (w, h) = (canvas.width, canvas.height);
+    let mut dot = (w / 4).min(h / 8).max(1);
+    let mut x_gap = w / 4;
+    let mut y_gap = h / 8;
+    let mut x_margin = x_gap / 2;
+    let mut y_margin = y_gap / 2;
+    let x_left = |dot: i32, gap: i32, margin: i32| w - 2 * margin - gap - 2 * dot;
+    let y_left = |dot: i32, gap: i32, margin: i32| h - 2 * margin - 3 * gap - 4 * dot;
+    // Spare pixels: grow the dots first, then the gaps, then the margins.
+    let grow = (x_left(dot, x_gap, x_margin) / 2).min(y_left(dot, y_gap, y_margin) / 4);
+    if grow > 0 {
+        dot += grow;
+    }
+    let spare = x_left(dot, x_gap, x_margin);
+    if spare >= 1 {
+        x_gap += spare % 2;
+        x_margin += spare / 2;
+    }
+    let spare = y_left(dot, y_gap, y_margin);
+    if spare >= 3 {
+        y_gap += spare / 3;
+    }
+    let spare = y_left(dot, y_gap, y_margin);
+    if spare >= 2 {
+        y_margin += spare / 2;
+    }
+    let bits = character as u32 - 0x2800;
+    // Bit order: dots 1-3 down the left column, 4-6 down the right, then 7 (left) and 8 (right).
+    const DOTS: [(i32, i32); 8] = [
+        (0, 0),
+        (0, 1),
+        (0, 2),
+        (1, 0),
+        (1, 1),
+        (1, 2),
+        (0, 3),
+        (1, 3),
+    ];
+    for (bit, (column, row)) in DOTS.iter().enumerate() {
+        if bits & (1 << bit) != 0 {
+            let x = x_margin + column * (dot + x_gap);
+            let y = y_margin + row * (dot + y_gap);
+            canvas.fill(x, y, x + dot, y + dot, OPAQUE);
+        }
     }
 }
 
@@ -648,6 +702,67 @@ mod tests {
                 character
             );
         }
+    }
+
+    #[test]
+    fn braille_dots_are_square_evenly_spaced_and_inside_the_cell() {
+        for (width, height) in [(7, 17), (8, 20), (13, 31), (6, 15), (18, 38)] {
+            let metrics = metrics(width, height);
+            assert!(is_sprite('\u{2800}') && is_sprite('\u{28ff}'));
+            let blank = sprite('\u{2800}', metrics);
+            assert_eq!((blank.width, blank.height), (width, height));
+            assert!(blank.coverage.iter().all(|alpha| *alpha == 0));
+            let full = sprite('\u{28ff}', metrics);
+            let lit = full
+                .coverage
+                .iter()
+                .filter(|alpha| **alpha == OPAQUE)
+                .count();
+            let dot = (lit / 8) as f64;
+            assert_eq!(lit % 8, 0, "{}x{}: dots differ in size", width, height);
+            assert_eq!(
+                dot.sqrt().fract(),
+                0.0,
+                "{}x{}: dots are not square",
+                width,
+                height
+            );
+            // Each single dot draws exactly one of the eight.
+            let mut union = vec![0u8; full.coverage.len()];
+            for bit in 0..8 {
+                let one = sprite(char::from_u32(0x2800 + (1 << bit)).unwrap(), metrics);
+                let count = one
+                    .coverage
+                    .iter()
+                    .filter(|alpha| **alpha == OPAQUE)
+                    .count();
+                assert_eq!(count as f64, dot, "{}x{} bit {}", width, height, bit);
+                for (u, a) in union.iter_mut().zip(&one.coverage) {
+                    assert!(
+                        !(*u > 0 && *a > 0),
+                        "{}x{} bit {} overlaps",
+                        width,
+                        height,
+                        bit
+                    );
+                    *u = (*u).max(*a);
+                }
+            }
+            assert_eq!(union, full.coverage);
+        }
+        // Dot 1 is top left, dot 8 is bottom right.
+        let metrics = metrics(8, 20);
+        let top_left = sprite('\u{2801}', metrics);
+        let bottom_right = sprite('\u{2880}', metrics);
+        let first = |b: &GlyphBitmap| b.coverage.iter().position(|a| *a > 0).unwrap() as u32;
+        let (x1, y1) = (first(&top_left) % 8, first(&top_left) / 8);
+        let (x8, y8) = (first(&bottom_right) % 8, first(&bottom_right) / 8);
+        assert!(
+            x1 < 4 && y1 < 5 && x8 >= 4 && y8 >= 15,
+            "{:?} {:?}",
+            (x1, y1),
+            (x8, y8)
+        );
     }
 
     #[test]
