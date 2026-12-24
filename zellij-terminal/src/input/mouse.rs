@@ -90,6 +90,20 @@ pub fn pane_takes_the_click(cell: Option<(u16, u16)>, geometry: &GeometryRecord)
         .unwrap_or(false)
 }
 
+/// Shift lets a middle click paste even into a pane watching the mouse, as in
+/// xterm, unless a popup is in the way.
+pub fn pane_takes_the_middle_click(
+    cell: Option<(u16, u16)>,
+    geometry: &GeometryRecord,
+    shift: bool,
+) -> bool {
+    let popup = geometry.focused_popup().is_some()
+        || cell
+            .and_then(|(x, y)| geometry.pane_at(x, y))
+            .is_some_and(|pane| pane.popup());
+    pane_takes_the_click(cell, geometry) && (popup || !shift)
+}
+
 pub fn pointer_shape_over(
     cell: Option<(u16, u16)>,
     geometry: &GeometryRecord,
@@ -781,6 +795,10 @@ mod tests {
             "a border under a menu cannot be dragged"
         );
         assert!(pane_takes_the_click(Some((5, 15)), &geometry));
+        assert!(
+            pane_takes_the_middle_click(Some((5, 15)), &geometry, true),
+            "shift cannot paste past a popup"
+        );
         assert_eq!(
             pointer_shape_over(Some((5, 15)), &geometry, false, false),
             CursorIcon::Default

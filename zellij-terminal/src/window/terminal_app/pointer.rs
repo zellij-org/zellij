@@ -229,9 +229,10 @@ impl App {
             return false;
         }
         if state.is_pressed() {
-            let takes_the_click = mouse::pane_takes_the_click(
+            let takes_the_click = mouse::pane_takes_the_middle_click(
                 Some(self.mouse.pointer.cell(self.geometry.get())),
                 self.state.geometry(),
+                self.modifiers == winit::keyboard::ModifiersState::SHIFT,
             );
             let enabled = self.options.middle_click_paste;
             let primary = (enabled && !takes_the_click)
