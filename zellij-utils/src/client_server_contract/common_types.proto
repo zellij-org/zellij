@@ -83,6 +83,7 @@ enum KeyModifier {
   KEY_MODIFIER_ALT = 2;
   KEY_MODIFIER_SHIFT = 3;
   KEY_MODIFIER_SUPER = 4;
+  KEY_MODIFIER_DOUBLE_TAP = 5;
 }
 
 message Style {
@@ -1392,6 +1393,7 @@ message Options {
   optional bool show_setup_screen = 89;
   optional bool redact_diagnostics = 90;
   optional bool nested_session_host_check = 91;
+  optional uint64 double_tap_delay = 92;
 }
 
 enum OnForceClose {

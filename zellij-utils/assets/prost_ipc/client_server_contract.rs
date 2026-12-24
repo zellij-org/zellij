@@ -2161,6 +2161,8 @@ pub struct Options {
     pub redact_diagnostics: ::core::option::Option<bool>,
     #[prost(bool, optional, tag = "91")]
     pub nested_session_host_check: ::core::option::Option<bool>,
+    #[prost(uint64, optional, tag = "92")]
+    pub double_tap_delay: ::core::option::Option<u64>,
 }
 /// Pane-targeting action messages
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2788,6 +2790,7 @@ pub enum KeyModifier {
     Alt = 2,
     Shift = 3,
     Super = 4,
+    DoubleTap = 5,
 }
 impl KeyModifier {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -2801,6 +2804,7 @@ impl KeyModifier {
             Self::Alt => "KEY_MODIFIER_ALT",
             Self::Shift => "KEY_MODIFIER_SHIFT",
             Self::Super => "KEY_MODIFIER_SUPER",
+            Self::DoubleTap => "KEY_MODIFIER_DOUBLE_TAP",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -2811,6 +2815,7 @@ impl KeyModifier {
             "KEY_MODIFIER_ALT" => Some(Self::Alt),
             "KEY_MODIFIER_SHIFT" => Some(Self::Shift),
             "KEY_MODIFIER_SUPER" => Some(Self::Super),
+            "KEY_MODIFIER_DOUBLE_TAP" => Some(Self::DoubleTap),
             _ => None,
         }
     }
