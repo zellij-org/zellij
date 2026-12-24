@@ -2922,6 +2922,51 @@ mod tests {
         assert!(!kdl.contains("\"0%\""), "{}", kdl);
     }
 
+    #[test]
+    fn nested_percentage_layout_round_trips_with_consistent_global_percentages() {
+        let original: Vec<PaneGeom> = PANEGEOMS_JSON[3]
+            .iter()
+            .map(|pg| parse_panegeom_from_json(pg))
+            .collect();
+        let manifest = GlobalLayoutManifest {
+            tabs: vec![(
+                "Tab #1".to_owned(),
+                TabLayoutManifest {
+                    tiled_panes: original
+                        .iter()
+                        .map(|&geom| PaneLayoutManifest {
+                            geom,
+                            ..Default::default()
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+            )],
+            ..Default::default()
+        };
+        let (kdl, layout) = serialize_and_parse(manifest);
+        let mut space = round_trip_geom(0, 0, Dimension::percent(100.0), Dimension::percent(100.0));
+        space.rows.set_inner(46);
+        space.cols.set_inner(211);
+        let positioned: Vec<PaneGeom> = layout.tabs[0]
+            .1
+            .position_panes_in_space(&space, None, false, false, &mut HashMap::new())
+            .unwrap_or_else(|e| panic!("failed to position round-tripped layout: {}\n{}", e, kdl))
+            .into_iter()
+            .map(|(_, g)| g)
+            .collect();
+
+        let constraints = |geoms: &[PaneGeom]| {
+            let mut sorted = geoms.to_vec();
+            sorted.sort_by_key(|g| (g.x, g.y));
+            sorted
+                .into_iter()
+                .map(|g| (g.cols.constraint, g.rows.constraint))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(constraints(&positioned), constraints(&original), "{}", kdl);
+    }
+
     fn get_dim(dim_hm: &Value) -> Dimension {
         let constr_str = dim_hm["constraint"].to_string();
         let dim = if constr_str.contains("Fixed") {

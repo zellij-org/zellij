@@ -1060,7 +1060,6 @@ impl TiledPaneLayout {
                 split_space(
                     space,
                     &layout_to_split,
-                    space,
                     ignore_percent_split_sizes,
                     &mut stack_id,
                     stack_orientations,
@@ -1071,7 +1070,6 @@ impl TiledPaneLayout {
                 split_space(
                     space,
                     self,
-                    space,
                     ignore_percent_split_sizes,
                     &mut stack_id,
                     stack_orientations,
@@ -1960,7 +1958,6 @@ impl Layout {
 fn split_space(
     space_to_split: &PaneGeom,
     layout: &TiledPaneLayout,
-    total_space_to_split: &PaneGeom,
     ignore_percent_split_sizes: bool,
     next_stack_id: &mut usize,
     stack_orientations: &mut HashMap<usize, StackListOrientation>,
@@ -1997,42 +1994,58 @@ fn split_space(
     };
 
     let mut split_geom = Vec::new();
-    let (
-        mut current_position,
-        split_dimension_space,
-        inherited_dimension,
-        total_split_dimension_space,
-    ) = match layout.children_split_direction {
-        SplitDirection::Vertical => (
-            space_to_split.x,
-            space_to_split.cols,
-            space_to_split.rows,
-            total_space_to_split.cols,
-        ),
-        SplitDirection::Horizontal => (
-            space_to_split.y,
-            space_to_split.rows,
-            space_to_split.cols,
-            total_space_to_split.rows,
-        ),
+    let (mut current_position, split_dimension_space, inherited_dimension) = match layout
+        .children_split_direction
+    {
+        SplitDirection::Vertical => (space_to_split.x, space_to_split.cols, space_to_split.rows),
+        SplitDirection::Horizontal => (space_to_split.y, space_to_split.rows, space_to_split.cols),
     };
 
-    let min_size_for_panes = sizes.iter().fold(0, |acc, size| match size {
-        Some(SplitSize::Percent(_)) | None => acc + 1, // TODO: minimum height/width as relevant here
-        Some(SplitSize::Fixed(fixed)) => acc + fixed,
+    let min_size_for_panes = sizes.iter().fold(0usize, |acc, size| match size {
+        Some(SplitSize::Percent(_)) | None => acc.saturating_add(1), // TODO: minimum height/width as relevant here
+        Some(SplitSize::Fixed(fixed)) => acc.saturating_add(*fixed),
     });
     if min_size_for_panes > split_dimension_space.as_usize() {
         return Err("Not enough room for panes"); // TODO: use error infra
     }
 
     let flex_parts = sizes.iter().filter(|s| s.is_none()).count();
-    let total_fixed_size = sizes.iter().fold(0, |acc, s| {
+    let total_fixed_size = sizes.iter().fold(0usize, |acc, s| {
         if let Some(SplitSize::Fixed(fixed)) = s {
-            acc + fixed
+            acc.saturating_add(*fixed)
         } else {
             acc
         }
     });
+    let explicit_percent_sum: f64 = sizes
+        .iter()
+        .filter_map(|s| match s {
+            Some(SplitSize::Percent(p)) => Some(*p as f64),
+            _ => None,
+        })
+        .sum();
+    const FIXED_PARENT_ERR: &str = "Flexible sizing within fixed-size panes is not supported";
+    if sizes.contains(&Some(SplitSize::Percent(0))) {
+        return Err("Percent must be between 0 and 100");
+    }
+    if split_dimension_space.is_fixed()
+        && sizes
+            .iter()
+            .any(|s| !matches!(s, Some(SplitSize::Fixed(_))))
+    {
+        return Err(FIXED_PARENT_ERR);
+    }
+    if flex_parts > 0 && explicit_percent_sum >= 100.0 {
+        return Err("Not enough room for panes");
+    }
+    let percent_denominator = if flex_parts == 0 && explicit_percent_sum > 0.0 {
+        explicit_percent_sum
+    } else {
+        100.0
+    };
+    let available_flex_space = split_dimension_space
+        .as_usize()
+        .saturating_sub(total_fixed_size);
     let stacked = if layout.children_are_stacked {
         let stack_id = *next_stack_id;
         *next_stack_id += 1;
@@ -2045,31 +2058,29 @@ fn split_space(
     };
 
     let mut total_pane_size = 0;
-    for (&size, _part) in sizes.iter().zip(&*layout.children) {
-        let mut split_dimension = match size {
-            Some(SplitSize::Percent(percent)) => Dimension::percent(percent as f64),
+    for &size in &sizes {
+        let split_dimension = match size {
+            Some(SplitSize::Percent(percent)) => {
+                let parent_percent = split_dimension_space.as_percent().ok_or(FIXED_PARENT_ERR)?;
+                let mut dim =
+                    Dimension::percent(parent_percent * percent as f64 / percent_denominator);
+                dim.set_inner(
+                    ((percent as f64 * available_flex_space as f64) / percent_denominator).floor()
+                        as usize,
+                );
+                dim
+            },
             Some(SplitSize::Fixed(size)) => Dimension::fixed(size),
             None => {
-                let free_percent = if let Some(p) = split_dimension_space.as_percent() {
-                    p - sizes
-                        .iter()
-                        .map(|&s| match s {
-                            Some(SplitSize::Percent(ip)) => ip as f64,
-                            _ => 0.0,
-                        })
-                        .sum::<f64>()
-                } else {
-                    panic!("Implicit sizing within fixed-size panes is not supported");
-                };
-                Dimension::percent(free_percent / flex_parts as f64)
+                let parent_percent = split_dimension_space.as_percent().ok_or(FIXED_PARENT_ERR)?;
+                let free_percent = (100.0 - explicit_percent_sum) / flex_parts as f64;
+                let mut dim = Dimension::percent(parent_percent * free_percent / 100.0);
+                dim.set_inner(
+                    ((free_percent * available_flex_space as f64) / 100.0).floor() as usize,
+                );
+                dim
             },
         };
-
-        split_dimension.adjust_inner(
-            total_split_dimension_space
-                .as_usize()
-                .saturating_sub(total_fixed_size),
-        );
         total_pane_size += split_dimension.as_usize();
 
         let geom = match layout.children_split_direction {
@@ -2109,7 +2120,6 @@ fn split_space(
             let mut part_positions = split_space(
                 part_position_and_size,
                 part,
-                total_space_to_split,
                 ignore_percent_split_sizes,
                 next_stack_id,
                 stack_orientations,

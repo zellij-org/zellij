@@ -2,7 +2,7 @@ use super::stacked_panes::StackedPanes;
 use crate::{panes::PaneId, tab::Pane};
 use kasuari::{Expression, Solver, Strength, Variable, WeightedRelation::EQ};
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 use zellij_utils::{
     errors::prelude::*,
@@ -31,10 +31,12 @@ type Grid = Vec<Vec<Span>>;
 
 impl<'a> PaneResizer<'a> {
     pub fn new(panes: Rc<RefCell<HashMap<PaneId, &'a mut Box<dyn Pane>>>>) -> Self {
-        let mut vars = HashMap::new();
-        for &pane_id in panes.borrow().keys() {
-            vars.insert(pane_id, Variable::new());
-        }
+        let mut pane_ids: Vec<PaneId> = panes.borrow().keys().copied().collect();
+        pane_ids.sort_unstable();
+        let vars = pane_ids
+            .into_iter()
+            .map(|pane_id| (pane_id, Variable::new()))
+            .collect();
         PaneResizer {
             panes,
             vars,
@@ -64,7 +66,7 @@ impl<'a> PaneResizer<'a> {
             .map(|b| self.spans_in_boundary(direction, b))
             .collect();
 
-        let mut constraints: HashSet<kasuari::Constraint> = HashSet::new();
+        let mut constraints: Vec<kasuari::Constraint> = Vec::new();
         for spans in &grid {
             constraints.extend(constrain_spans(space, spans)?);
         }
@@ -272,7 +274,7 @@ impl<'a> PaneResizer<'a> {
             })
             .filter_map(|p| self.get_span(direction, p.as_ref()))
             .collect();
-        spans.sort_unstable_by_key(|s| s.pos);
+        spans.sort_unstable_by_key(|s| (s.pos, s.pid));
         spans
     }
 
@@ -311,8 +313,8 @@ impl<'a> PaneResizer<'a> {
     }
 }
 
-fn constrain_spans(space: usize, spans: &[Span]) -> Result<HashSet<kasuari::Constraint>, String> {
-    let mut constraints = HashSet::new();
+fn constrain_spans(space: usize, spans: &[Span]) -> Result<Vec<kasuari::Constraint>, String> {
+    let mut constraints = Vec::with_capacity(spans.len() + 1);
 
     // Calculating "flexible" space (space not consumed by fixed-size spans)
     let new_flex_space = spans.iter().fold(space, |a, s| {
@@ -334,17 +336,16 @@ fn constrain_spans(space: usize, spans: &[Span]) -> Result<HashSet<kasuari::Cons
     let full_size = spans
         .iter()
         .fold(Expression::from_constant(0.0), |acc, s| acc + s.size_var);
-    constraints.insert(full_size.clone() | EQ(Strength::REQUIRED) | space as f64);
+    constraints.push(full_size | EQ(Strength::REQUIRED) | space as f64);
 
     // Try to maintain ratios and lock non-flexible sizes
     for span in spans {
         match span.size.constraint {
             Constraint::Fixed(s) => {
-                constraints.insert(span.size_var | EQ(Strength::REQUIRED) | s as f64)
+                constraints.push(span.size_var | EQ(Strength::REQUIRED) | s as f64)
             },
-            Constraint::Percent(p) => constraints.insert(
-                (span.size_var / new_flex_space as f64) | EQ(Strength::STRONG) | (p / 100.0),
-            ),
+            Constraint::Percent(p) => constraints
+                .push((span.size_var / new_flex_space as f64) | EQ(Strength::STRONG) | (p / 100.0)),
         };
     }
 

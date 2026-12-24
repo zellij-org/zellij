@@ -2762,3 +2762,237 @@ fn plugin_aliases_with_different_names_are_not_equivalent() {
     );
     assert!(!requested.is_equivalent_to_run(&running));
 }
+
+fn position_kdl(
+    kdl: &str,
+    cols: usize,
+    rows: usize,
+) -> Result<Vec<crate::pane_size::PaneGeom>, &'static str> {
+    use crate::pane_size::{Dimension, PaneGeom};
+
+    let (layout, _) = Layout::from_kdl(kdl, Some("test.kdl".into()), None, None)
+        .unwrap()
+        .template
+        .unwrap();
+    let mut space = PaneGeom {
+        cols: Dimension::percent(100.0),
+        rows: Dimension::percent(100.0),
+        ..Default::default()
+    };
+    space.cols.set_inner(cols);
+    space.rows.set_inner(rows);
+
+    let mut geoms: Vec<PaneGeom> = layout
+        .position_panes_in_space(&space, None, false, false, &mut HashMap::new())?
+        .into_iter()
+        .map(|(_, g)| g)
+        .collect();
+    geoms.sort_by_key(|g| (g.y, g.x));
+    Ok(geoms)
+}
+
+#[test]
+fn nested_percentage_splits_scale_relative_to_parent() {
+    let geoms = position_kdl(
+        r#"
+        layout {
+            pane split_direction="vertical" {
+                pane size="30%"
+                pane size="70%" {
+                    pane size="50%" split_direction="vertical" {
+                        pane size="50%"
+                        pane size="50%"
+                    }
+                    pane size="50%"
+                }
+            }
+        }
+        "#,
+        100,
+        40,
+    )
+    .unwrap();
+
+    let summary: Vec<_> = geoms
+        .iter()
+        .map(|g| {
+            (
+                g.x,
+                g.y,
+                g.cols.as_usize(),
+                g.cols.as_percent(),
+                g.rows.as_usize(),
+                g.rows.as_percent(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (0, 0, 30, Some(30.0), 40, Some(100.0)),
+            (30, 0, 35, Some(35.0), 20, Some(50.0)),
+            (65, 0, 35, Some(35.0), 20, Some(50.0)),
+            (30, 20, 70, Some(70.0), 20, Some(50.0)),
+        ]
+    );
+}
+
+#[test]
+fn nested_percentage_splits_with_implicit_siblings_and_fixed_bars() {
+    let geoms = position_kdl(
+        r#"
+        layout {
+            pane size=1
+            pane split_direction="vertical" {
+                pane size="30%"
+                pane size="70%" {
+                    pane size="50%" split_direction="vertical" {
+                        pane size="80%"
+                        pane
+                    }
+                    pane
+                }
+            }
+            pane size=2
+        }
+        "#,
+        100,
+        40,
+    )
+    .unwrap();
+
+    // Top row of main area (y=1): 30%, 80% of 70% (56%), remaining 20% of 70% (14%)
+    let top_row: Vec<_> = geoms
+        .iter()
+        .filter(|g| g.y == 1)
+        .map(|g| (g.cols.as_usize(), g.cols.as_percent()))
+        .collect();
+    assert_eq!(
+        top_row,
+        vec![(30, Some(30.0)), (56, Some(56.0)), (14, Some(14.0))]
+    );
+
+    // 37 flexible rows split 50%/50% -> 18 and 19 (not skewed by outer fixed bars)
+    let top_center = geoms.iter().find(|g| g.y == 1 && g.x == 30).unwrap();
+    let bottom_right = geoms.iter().find(|g| g.y == 19 && g.x == 30).unwrap();
+    assert_eq!(
+        (
+            top_center.rows.as_usize(),
+            top_center.rows.as_percent(),
+            bottom_right.rows.as_usize(),
+            bottom_right.rows.as_percent(),
+        ),
+        (18, Some(50.0), 19, Some(50.0))
+    );
+}
+
+#[test]
+fn explicit_percentages_not_summing_to_100_normalize_without_implicit_siblings() {
+    // 57% + 42% = 99% (session serialization integer truncation) inside 70%
+    let geoms = position_kdl(
+        r#"
+        layout {
+            pane split_direction="vertical" {
+                pane size="30%"
+                pane size="70%" {
+                    pane size="50%" split_direction="vertical" {
+                        pane size="57%"
+                        pane size="42%"
+                    }
+                    pane size="50%"
+                }
+            }
+        }
+        "#,
+        100,
+        40,
+    )
+    .unwrap();
+    let top_row: Vec<_> = geoms.iter().filter(|g| g.y == 0).collect();
+    assert_eq!(top_row[0].cols.as_percent(), Some(30.0));
+    assert!((top_row[1].cols.as_percent().unwrap() - 70.0 * 57.0 / 99.0).abs() < 1e-9);
+    assert!((top_row[2].cols.as_percent().unwrap() - 70.0 * 42.0 / 99.0).abs() < 1e-9);
+    assert_eq!(
+        top_row
+            .iter()
+            .map(|g| g.cols.as_usize())
+            .collect::<Vec<_>>(),
+        vec![30, 40, 30]
+    );
+
+    // >100% explicit siblings without an implicit pane also normalize proportionally
+    let over = position_kdl(
+        r#"layout { pane split_direction="vertical" { pane size="60%"; pane size="60%"; }; }"#,
+        100,
+        40,
+    )
+    .unwrap();
+    assert_eq!(
+        over.iter()
+            .map(|g| (g.cols.as_usize(), g.cols.as_percent()))
+            .collect::<Vec<_>>(),
+        vec![(50, Some(50.0)), (50, Some(50.0))]
+    );
+}
+
+#[test]
+fn invalid_split_sizes_return_error_without_panicking() {
+    use crate::pane_size::{Dimension, PaneGeom};
+
+    let invalid_kdls = [
+        // Explicit percentages filling or exceeding 100% alongside an implicit pane
+        r#"layout { pane split_direction="vertical" { pane size="30%"; pane size="70%"; pane; }; }"#,
+        r#"layout { pane split_direction="vertical" { pane size="60%"; pane size="60%"; pane; }; }"#,
+        // Flexible or stacked children along the same axis as a fixed-size parent
+        r#"layout { pane size=20 { pane; pane; }; pane; }"#,
+        r#"layout { pane size=20 { pane size="50%"; pane size="50%"; }; pane; }"#,
+        r#"layout { pane size=20 stacked=true { pane; pane; }; pane; }"#,
+    ];
+    for kdl in invalid_kdls {
+        // 101 cols so rounding extra space would otherwise give a 0% implicit pane 1 col
+        assert!(
+            position_kdl(kdl, 101, 40).is_err(),
+            "expected error:\n{}",
+            kdl
+        );
+    }
+
+    // Percent children along the perpendicular axis of a fixed parent remain valid
+    let valid = position_kdl(
+        r#"layout { pane size=20 split_direction="vertical" { pane size="50%"; pane size="50%"; }; pane; }"#,
+        100,
+        40,
+    )
+    .unwrap();
+    assert_eq!(valid.len(), 3);
+
+    // Programmatic/deserialized overflow and 0% edge cases
+    let mut space = PaneGeom {
+        cols: Dimension::percent(100.0),
+        rows: Dimension::percent(100.0),
+        ..Default::default()
+    };
+    space.cols.set_inner(100);
+    space.rows.set_inner(40);
+    for sizes in [
+        vec![
+            Some(SplitSize::Fixed(usize::MAX)),
+            Some(SplitSize::Fixed(2)),
+        ],
+        vec![Some(SplitSize::Percent(0))],
+    ] {
+        let layout = TiledPaneLayout {
+            children: sizes
+                .into_iter()
+                .map(|split_size| TiledPaneLayout {
+                    split_size,
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        assert!(layout
+            .position_panes_in_space(&space, None, false, false, &mut HashMap::new())
+            .is_err());
+    }
+}

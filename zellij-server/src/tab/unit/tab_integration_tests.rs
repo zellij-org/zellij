@@ -20899,3 +20899,97 @@ fn leaving_a_tab_forgets_the_last_click_so_returning_cannot_double_click() {
     tab.add_multiple_clients(drained).unwrap();
     assert!(!tab.mouse_click_tracker.contains_key(&client_id));
 }
+
+#[test]
+fn resizing_nested_percentage_layout_does_not_jump_unrelated_panes() {
+    let layout = r#"
+        layout {
+            pane split_direction="vertical" {
+                pane size="30%"
+                pane size="70%" {
+                    pane size="50%" split_direction="vertical" {
+                        pane size="50%"
+                        pane size="50%"
+                    }
+                    pane size="50%"
+                }
+            }
+        }
+    "#;
+    let client_id = 1;
+    let mut tab = create_new_tab_with_layout(
+        Size {
+            cols: 100,
+            rows: 40,
+        },
+        ModeInfo::default(),
+        layout,
+    );
+
+    let pane_at = |tab: &Tab, x: usize, y: usize| -> PaneId {
+        tab.get_tiled_panes()
+            .find(|(_, p)| {
+                let g = p.position_and_size();
+                g.x == x && g.y == y
+            })
+            .map(|(id, _)| *id)
+            .unwrap()
+    };
+    let left_id = pane_at(&tab, 0, 0);
+    let top_center_id = pane_at(&tab, 30, 0);
+    let top_right_id = pane_at(&tab, 65, 0);
+    let bottom_right_id = pane_at(&tab, 30, 20);
+
+    let assert_unrelated_panes_unchanged = |tab: &Tab| -> usize {
+        let g = |id| tab.get_pane_with_id(id).unwrap().position_and_size();
+        assert_eq!((g(left_id).x, g(left_id).cols.as_usize()), (0, 30));
+        assert_eq!(
+            (g(bottom_right_id).x, g(bottom_right_id).cols.as_usize()),
+            (30, 70)
+        );
+        let top_center = g(top_center_id);
+        let top_right = g(top_right_id);
+        assert_eq!(top_center.x, 30);
+        assert_eq!(top_right.x, 30 + top_center.cols.as_usize());
+        assert_eq!(top_center.cols.as_usize() + top_right.cols.as_usize(), 70);
+        top_center.cols.as_usize()
+    };
+
+    let mut prev_width = assert_unrelated_panes_unchanged(&tab);
+    assert_eq!(prev_width, 35);
+
+    // Resize-mode steps on top-center should only move the border with top-right by 5 cols each.
+    for _ in 0..5 {
+        tab.resize_pane_with_id(
+            ResizeStrategy::new(Resize::Increase, Some(Direction::Right)),
+            top_center_id,
+        )
+        .unwrap();
+        let width = assert_unrelated_panes_unchanged(&tab);
+        assert_eq!(width, prev_width + 5);
+        prev_width = width;
+    }
+
+    // Mouse-dragging that border leftward should shrink top-center by 1 col per step.
+    let start_col = (30 + prev_width - 1) as u16;
+    tab.handle_mouse_event(
+        &MouseEvent::new_left_press_event(Position::new(5, start_col)),
+        client_id,
+    )
+    .unwrap();
+    for step in 1..=10u16 {
+        tab.handle_mouse_event(
+            &MouseEvent::new_left_motion_event(Position::new(5, start_col - step)),
+            client_id,
+        )
+        .unwrap();
+        let width = assert_unrelated_panes_unchanged(&tab);
+        assert_eq!(width, prev_width - 1);
+        prev_width = width;
+    }
+    tab.handle_mouse_event(
+        &MouseEvent::new_left_release_event(Position::new(5, start_col - 10)),
+        client_id,
+    )
+    .unwrap();
+}
