@@ -48,6 +48,18 @@ pub(in crate::window) fn with_option_as_alt(
     attributes.with_option_as_alt(native_option_as_alt(side))
 }
 
+/// A window without visible decorations that keeps its native frame, so macOS still
+/// moves it from the top strip and resizes it from its edges; a borderless window allows
+/// neither.
+pub(in crate::window) fn without_decorations(attributes: WindowAttributes) -> WindowAttributes {
+    use winit::platform::macos::WindowAttributesExtMacOS;
+    attributes
+        .with_titlebar_transparent(true)
+        .with_title_hidden(true)
+        .with_titlebar_buttons_hidden(true)
+        .with_fullsize_content_view(true)
+}
+
 pub(in crate::window) fn set_option_as_alt(window: &Window, side: OptionAsAlt) {
     use winit::platform::macos::WindowExtMacOS;
     window.set_option_as_alt(native_option_as_alt(side));
