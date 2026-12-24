@@ -13457,6 +13457,111 @@ fn popup_keeps_hidden_floating_panes_hidden_and_visible_ones_visible() {
 }
 
 #[test]
+fn floating_plugin_opened_over_hidden_floating_panes_leaves_them_hidden() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let (mut tab, _plugin_receiver) =
+        create_new_tab_with_plugin_receiver(size, ModeInfo::default());
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    assert!(!tab.are_floating_panes_visible());
+
+    tab.new_pane(
+        PaneId::Plugin(7),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Floating(None),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Plugin(7)));
+    assert_eq!(
+        tab.floating_panes.rendered_pane_ids(),
+        vec![PaneId::Plugin(7)],
+        "the floating terminal hidden earlier is not brought back"
+    );
+
+    tab.close_pane(PaneId::Plugin(7), false, None);
+    assert!(
+        !tab.are_floating_panes_visible(),
+        "the layer is hidden again once the plugin is gone"
+    );
+    assert_eq!(tab.get_active_pane_id(client_id), Some(PaneId::Terminal(1)));
+
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    assert_eq!(
+        tab.floating_panes.rendered_pane_ids(),
+        vec![PaneId::Terminal(2)]
+    );
+}
+
+#[test]
+fn toggling_floating_panes_while_a_plugin_is_shown_alone_hides_it_with_the_rest() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let client_id = 1;
+    let (mut tab, _plugin_receiver) =
+        create_new_tab_with_plugin_receiver(size, ModeInfo::default());
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    tab.new_pane(
+        PaneId::Terminal(2),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::default(),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    tab.new_pane(
+        PaneId::Plugin(7),
+        None,
+        None,
+        false,
+        true,
+        NewPanePlacement::Floating(None),
+        Some(client_id),
+        None,
+    )
+    .unwrap();
+
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    assert!(!tab.are_floating_panes_visible());
+    tab.toggle_floating_panes(Some(client_id), None, None)
+        .unwrap();
+    let mut shown = tab.floating_panes.rendered_pane_ids();
+    shown.sort();
+    assert_eq!(shown, vec![PaneId::Terminal(2), PaneId::Plugin(7)]);
+}
+
+#[test]
 fn popup_is_drawn_only_for_the_client_that_opened_it() {
     let size = Size {
         cols: 121,

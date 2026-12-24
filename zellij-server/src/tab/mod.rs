@@ -3730,6 +3730,9 @@ impl Tab {
         blocking_notification: Option<NotificationEnd>,
     ) -> Result<()> {
         let err_context = || format!("failed to create new pane with id {pid:?}");
+        let should_show_alone = should_focus_pane
+            && matches!(pid, PaneId::Plugin(_))
+            && !self.floating_panes.panes_are_shown();
         if should_focus_pane {
             self.show_floating_panes();
         }
@@ -3835,7 +3838,11 @@ impl Tab {
                 floating_pane_coordinates,
                 should_focus_pane,
                 None,
-            )
+            )?;
+            if should_show_alone {
+                self.floating_panes.show_pane_alone(pid);
+            }
+            Ok(())
         }
     }
     pub fn new_in_place_pane(
@@ -7326,9 +7333,12 @@ impl Tab {
             };
         }
         let closed_pane = if self.floating_panes.panes_contain(&id) {
+            let was_shown_alone = self.floating_panes.solo_pane_id() == Some(id);
             let closed_pane = self.floating_panes.remove_pane(id);
             if !self.floating_panes.has_selectable_panes() {
                 self.swap_layouts.reset_floating_damage();
+                self.hide_floating_panes();
+            } else if was_shown_alone {
                 self.hide_floating_panes();
             }
             self.set_force_render();
@@ -8710,7 +8720,12 @@ impl Tab {
                 let focused_floating_pane =
                     self.floating_panes.focus_pane_if_exists(pane_id, client_id);
                 if focused_floating_pane.is_ok() {
-                    self.show_floating_panes()
+                    let should_show_alone = matches!(pane_id, PaneId::Plugin(_))
+                        && !self.floating_panes.panes_are_shown();
+                    self.show_floating_panes();
+                    if should_show_alone {
+                        self.floating_panes.show_pane_alone(pane_id);
+                    }
                 };
                 focused_floating_pane
             })
