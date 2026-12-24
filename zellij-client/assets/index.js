@@ -12,8 +12,14 @@ import {
 document.addEventListener("DOMContentLoaded", async (event) => {
     initConnectionHandlers();
 
-    const sessionFromPath = location.pathname.split("/").pop();
-
+    const encodedSessionFromPath = location.pathname.split("/").pop();
+    let sessionFromPath = encodedSessionFromPath;
+    try {
+        sessionFromPath = decodeURIComponent(encodedSessionFromPath);
+    } catch {
+        // A hand-typed session name may contain a bare "%" (e.g. "100%"),
+        // which is not valid percent-encoding; use it as-is.
+    }
     // A session name in the path is an explicit request for that session; only the bare root,
     // which would otherwise boot a welcome session, is replaced by the session menu.
     let welcome = true;
@@ -24,9 +30,9 @@ document.addEventListener("DOMContentLoaded", async (event) => {
     }
 
     const boot = await fetchSession(sessionFromPath, { welcome });
-
-    if (!location.pathname.endsWith(`/${boot.session_name}`)) {
-        history.replaceState(null, "", boot.session_name);
+    const encodedSessionName = encodeURIComponent(boot.session_name);
+    if (!location.pathname.endsWith(`/${encodedSessionName}`)) {
+        history.replaceState(null, "", encodedSessionName);
     }
 
     const { term, fitAddon } = initTerminal(boot.config);
