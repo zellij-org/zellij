@@ -4,12 +4,11 @@ use std::convert::From;
 use std::fmt::{self, Debug, Display, Formatter};
 use std::ops::{Index, IndexMut};
 use std::rc::Rc;
-use unicode_width::UnicodeWidthChar;
 
 use crate::vt_parser::ParameterGroups;
-use unicode_width::UnicodeWidthStr;
 use zellij_utils::data::StyleDeclaration;
 use zellij_utils::data::{PaletteColor, Style};
+use zellij_utils::graphemes::{char_width, text_width};
 use zellij_utils::input::command::RunCommand;
 
 use crate::panes::alacritty_functions::parse_sgr_color;
@@ -1253,7 +1252,7 @@ impl TerminalCharacter {
         TerminalCharacter {
             character,
             styles,
-            packed: character.width().unwrap_or(0) as u32 & 0xff,
+            packed: char_width(character) as u32 & 0xff,
         }
     }
 
@@ -1498,14 +1497,14 @@ impl TerminalCharacter {
 
     pub fn natural_width(&self) -> usize {
         if !self.has_attached() {
-            return self.character.width().unwrap_or(0);
+            return char_width(self.character);
         }
-        UnicodeWidthStr::width(self.text().as_ref())
+        text_width(self.text().as_ref())
     }
 
     pub fn summed_code_point_width(&self) -> usize {
         let mut sum = 0;
-        self.for_each_char(|c| sum += c.width().unwrap_or(0));
+        self.for_each_char(|c| sum += char_width(c));
         sum
     }
 }

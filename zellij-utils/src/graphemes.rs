@@ -1,6 +1,29 @@
 use std::borrow::Cow;
 use unicode_segmentation::UnicodeSegmentation;
-use unicode_width::UnicodeWidthStr;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+// U+FF9E and U+FF9F (halfwidth katakana voiced and semi-voiced sound marks) are Unicode
+// "Extend" code points, so unicode-width gives them zero columns and they end up attached to
+// the preceding cell. Terminals such as GNOME Terminal, and wcwidth-based programs such as
+// readline (which follows glibc), give each of them a column of its own: they are spacing
+// modifier letters (general category Lm), not combining marks. Count them as one column so
+// that the grid, the cursor and applications inside a pane agree about where the next cell is.
+pub fn is_halfwidth_sound_mark(c: char) -> bool {
+    matches!(c, '\u{FF9E}' | '\u{FF9F}')
+}
+
+pub fn char_width(c: char) -> usize {
+    if is_halfwidth_sound_mark(c) {
+        1
+    } else {
+        c.width().unwrap_or(0)
+    }
+}
+
+// Width of a string, counting the halfwidth katakana sound marks as one column each.
+pub fn text_width(s: &str) -> usize {
+    s.width() + s.chars().filter(|c| is_halfwidth_sound_mark(*c)).count()
+}
 
 pub fn clusters(s: &str) -> impl Iterator<Item = (&str, usize)> {
     s.graphemes(true)
@@ -11,7 +34,7 @@ pub fn cluster_width(cluster: &str) -> usize {
     if cluster.is_ascii() {
         cluster.bytes().filter(|b| !b.is_ascii_control()).count()
     } else {
-        cluster.width()
+        text_width(cluster)
     }
 }
 

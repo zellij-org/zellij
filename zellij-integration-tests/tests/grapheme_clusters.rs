@@ -168,7 +168,7 @@ const DEFAULT_MODE_SAMPLES: [Sample; 24] = [
     Sample {
         label: "halfwidth katakana with a voicing mark",
         input: "\u{ff76}\u{ff9e}",
-        columns: 1,
+        columns: 2,
         shown: "\u{ff76}\u{ff9e}",
     },
     Sample {

@@ -297,7 +297,10 @@ mod tests {
 
     #[test]
     fn combining_marks_agree_across_the_dialects() {
-        assert_agrees("e\u{301} a\u{308}\u{30a} x\u{ad}y \u{ff76}\u{ff9e}".as_bytes());
+        // U+FF9E is left out on purpose: it is a spacing halfwidth sound mark that zellij gives
+        // its own column (as GNOME Terminal and glibc wcwidth do), while alacritty draws it
+        // zero-width attached to the cell before it, so the two dialects would disagree.
+        assert_agrees("e\u{301} a\u{308}\u{30a} x\u{ad}y".as_bytes());
     }
 
     #[test]

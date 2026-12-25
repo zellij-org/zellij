@@ -26,13 +26,24 @@ fn display_width_of_every_category() {
         (ENGLAND, 2),
         (KSSA, 2),
         (HANGUL_LVT, 2),
-        ("\u{FF76}\u{FF9E}", 1),
+        ("\u{FF76}\u{FF9E}", 2),
+        ("A\u{FF9E}B", 3),
+        ("\u{FF76}\u{FF9E}\u{FF8A}\u{FF9F}", 4),
         ("\u{00AD}", 0),
         ("\u{17D8}", 3),
     ];
     for (text, width) in cases {
         assert_eq!(display_width(text), *width, "text={:?}", text);
     }
+}
+
+#[test]
+fn halfwidth_sound_marks_are_one_column_each() {
+    assert_eq!(char_width('\u{FF9E}'), 1);
+    assert_eq!(char_width('\u{FF9F}'), 1);
+    assert_eq!(text_width("\u{FF76}\u{FF9E}"), 2);
+    let parts: Vec<(&str, usize)> = clusters("A\u{FF9E}B").collect();
+    assert_eq!(parts, vec![("A\u{FF9E}", 2), ("B", 1)]);
 }
 
 #[test]

@@ -381,7 +381,13 @@ mod tests {
         const ROWS: usize = 4;
         const COLS: usize = 80;
         let (_, stream) = &cluster_streams()[0];
-        let stream = stream.replace('\u{17d8}', "");
+        // \u{17d8} is three columns wide and alacritty refuses to represent it; U+FF9E is a
+        // halfwidth sound mark that zellij gives its own column, where alacritty attaches it
+        // zero-width to the preceding cell. Both are checked by the grid and wire tests above;
+        // the alacritty comparison only covers clusters the two agree on.
+        let stream = stream
+            .replace('\u{17d8}', "")
+            .replace("\u{ff76}\u{ff9e}", "");
         let frames = frames_of(stream.as_bytes(), ROWS, COLS, EMIT_CHUNK);
         let expected = reference_of(&frames, ROWS, COLS).project();
         assert!(disagreement(&expected, &window_of(&frames, ROWS, COLS)).is_empty());

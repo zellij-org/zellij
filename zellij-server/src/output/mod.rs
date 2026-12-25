@@ -32,6 +32,7 @@ use std::{
 };
 use zellij_utils::data::{HighlightLayer, PaneContents, PaneRenderReport};
 use zellij_utils::errors::prelude::*;
+use zellij_utils::graphemes::is_halfwidth_sound_mark;
 use zellij_utils::pane_size::SizeInPixels;
 use zellij_utils::pane_size::{PaneGeom, Size};
 use zellij_utils::structured_render::{
@@ -906,7 +907,7 @@ fn serialize_chunks(
                     &mut vte_output,
                 )
                 .with_context(err_context)?;
-                if t_character.has_attached() {
+                if t_character.has_attached() || is_halfwidth_sound_mark(t_character.character) {
                     write_unit_text(
                         &mut vte_output,
                         std::slice::from_ref(t_character),
@@ -956,7 +957,10 @@ fn serialize_chunks(
                 &mut vte_output,
             )
             .with_context(err_context)?;
-            if unit_end == index + 1 && !t_character.has_attached() {
+            if unit_end == index + 1
+                && !t_character.has_attached()
+                && !is_halfwidth_sound_mark(t_character.character)
+            {
                 vte_output.push(t_character.character);
             } else {
                 write_unit_text(&mut vte_output, unit, unit_columns, chunk_width)

@@ -9,7 +9,6 @@ use crate::errors::prelude::*;
 use crate::input::options::Options;
 use colorsys::{Ansi256, Rgb};
 use strip_ansi_escapes::strip;
-use unicode_width::UnicodeWidthStr;
 
 #[cfg(unix)]
 pub use unix_only::*;
@@ -33,7 +32,7 @@ pub fn set_permissions(_path: &std::path::Path, _mode: u32) -> std::io::Result<(
 }
 
 pub fn ansi_len(s: &str) -> usize {
-    from_utf8(&strip(s)).unwrap().width()
+    crate::graphemes::text_width(from_utf8(&strip(s)).unwrap())
 }
 
 pub fn clean_string_from_control_and_linebreak(input: &str) -> String {
