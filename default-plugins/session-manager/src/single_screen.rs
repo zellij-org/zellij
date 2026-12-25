@@ -1,5 +1,6 @@
 use fuzzy_matcher::skim::SkimMatcherV2;
 use fuzzy_matcher::FuzzyMatcher;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -147,14 +148,16 @@ impl SingleScreenState {
                 Self::collect_all_sessions(active_sessions, resurrectable_sessions);
             match self.ordered_names.as_ref() {
                 Some(ordered_names) => {
-                    let position = |name: &str| {
-                        ordered_names
-                            .iter()
-                            .position(|n| n == name)
+                    let mut positions = HashMap::with_capacity(ordered_names.len());
+                    for (index, name) in ordered_names.iter().enumerate() {
+                        positions.entry(name.as_str()).or_insert(index);
+                    }
+                    self.unified_results.sort_by_key(|result| {
+                        positions
+                            .get(result.session_name())
+                            .copied()
                             .unwrap_or(usize::MAX)
-                    };
-                    self.unified_results
-                        .sort_by_key(|result| position(result.session_name()));
+                    });
                 },
                 None => self
                     .unified_results
