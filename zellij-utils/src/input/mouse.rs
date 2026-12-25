@@ -35,6 +35,11 @@ pub struct MouseEvent {
 
     /// The coordinates are zero-based.
     pub position: Position,
+    /// Zero-based pixel coordinates within the host terminal's text area when
+    /// the event came from a pixel-resolution mouse report (SGR-Pixels,
+    /// DECSET 1016). `position` carries the corresponding cell coordinates.
+    #[serde(default)]
+    pub pixel_position: Option<Position>,
 }
 
 /// A mouse related event
@@ -64,6 +69,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position: Position::new(0, 0),
+            pixel_position: None,
         };
         event
     }
@@ -82,6 +88,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -100,6 +107,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -118,6 +126,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -136,6 +145,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -154,6 +164,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -172,6 +183,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -190,6 +202,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -208,6 +221,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -226,6 +240,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -244,6 +259,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -262,6 +278,7 @@ impl MouseEvent {
             alt: true,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -280,6 +297,7 @@ impl MouseEvent {
             alt: true,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -298,6 +316,7 @@ impl MouseEvent {
             alt: false,
             ctrl: true,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -316,6 +335,7 @@ impl MouseEvent {
             alt: false,
             ctrl: true,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -334,6 +354,7 @@ impl MouseEvent {
             alt: false,
             ctrl: true,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -352,6 +373,7 @@ impl MouseEvent {
             alt: true,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -370,6 +392,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -388,6 +411,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -406,6 +430,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -424,6 +449,7 @@ impl MouseEvent {
             alt: false,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -442,6 +468,7 @@ impl MouseEvent {
             alt: true,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -460,6 +487,7 @@ impl MouseEvent {
             alt: true,
             ctrl: false,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -478,6 +506,7 @@ impl MouseEvent {
             alt: false,
             ctrl: true,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -496,6 +525,7 @@ impl MouseEvent {
             alt: false,
             ctrl: true,
             position,
+            pixel_position: None,
         };
         event
     }
@@ -561,6 +591,28 @@ mod tests {
         let mut proto: ProtoMouseEvent = touchpad_scroll(5).into();
         proto.wheel_lines = 0;
         assert_eq!(MouseEvent::try_from(proto).unwrap().wheel_lines, 0);
+    }
+
+    #[test]
+    fn pixel_coordinates_survive_json_and_the_client_server_protobuf() {
+        let mut event = touchpad_scroll(0);
+        event.pixel_position = Some(Position::new(50, 100));
+        let json = serde_json::to_string(&event).unwrap();
+        let from_json: MouseEvent = serde_json::from_str(&json).unwrap();
+        assert_eq!(from_json, event);
+        let proto: ProtoMouseEvent = event.into();
+        let from_proto = MouseEvent::try_from(proto).unwrap();
+        assert_eq!(from_proto, event);
+    }
+
+    #[test]
+    fn json_from_a_peer_without_pixel_coordinates_reads_them_as_absent() {
+        let mut event = touchpad_scroll(0);
+        event.pixel_position = Some(Position::new(50, 100));
+        let mut value = serde_json::to_value(&event).unwrap();
+        value.as_object_mut().unwrap().remove("pixel_position");
+        let back: MouseEvent = serde_json::from_value(value).unwrap();
+        assert_eq!(back.pixel_position, None);
     }
 
     #[test]

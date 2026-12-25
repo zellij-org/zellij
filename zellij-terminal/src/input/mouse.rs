@@ -409,6 +409,7 @@ fn event(
         alt: modifiers.alt_key(),
         ctrl: modifiers.control_key(),
         position,
+        pixel_position: None,
     }
 }
 

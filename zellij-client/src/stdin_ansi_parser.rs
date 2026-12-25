@@ -67,6 +67,9 @@ pub enum HostReply {
     KittyGraphicsSupport(bool),
     KittyZlibSupport(bool),
     SixelSupport(bool),
+    /// DECRPM reply to `CSI ?1016$p` — whether the host supports SGR-Pixels
+    /// (DECSET 1016) mouse coordinates.
+    PixelMouseSupport(bool),
     GraphemeClusterMode(u8),
     ProgramStatusSupport,
     TerminalName(String),
@@ -127,6 +130,15 @@ impl HostReply {
             // CSI ?2031h is enabled.
             static ref THEME_RE: Regex = Regex::new(r"^\u{1b}\[\?997;([12])n$").unwrap();
             static ref GRAPHEME_CLUSTER_RE: Regex = Regex::new(r"^\u{1b}\[\?2027;([0-4])\$y$").unwrap();
+            // <ESC>[?1016;N$y — DECRPM reply for SGR-Pixels (VT mode 1016).
+            static ref PIXEL_MOUSE_RE: Regex = Regex::new(r"^\u{1b}\[\?1016;([0-4])\$y$").unwrap();
+        }
+        if let Some(caps) = PIXEL_MOUSE_RE.captures(s) {
+            let value: u8 = caps[1].parse().ok()?;
+            // 1 = set, 2 = reset: the mode is recognized and toggleable, so
+            // the terminal supports SGR-Pixels. 0 = unrecognized, 3/4 =
+            // permanently set/reset (not something we can switch on).
+            return Some(HostReply::PixelMouseSupport(matches!(value, 1 | 2)));
         }
         if let Some(caps) = GRAPHEME_CLUSTER_RE.captures(s) {
             let value: u8 = caps[1].parse().ok()?;

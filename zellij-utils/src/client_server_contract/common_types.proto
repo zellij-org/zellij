@@ -1195,6 +1195,7 @@ message MouseEvent {
   bool wheel_left = 11;
   bool wheel_right = 12;
   uint32 wheel_lines = 13;
+  optional Position pixel_position = 14;
 }
 
 enum MouseEventType {

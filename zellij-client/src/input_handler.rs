@@ -1,9 +1,11 @@
 //! Main input logic.
 use crate::{
-    nested_reannounce::NestedReannounce, os_input_output::ClientOsApi,
-    stdin_ansi_parser::AnsiStdinInstruction, ClientId, ClientInstruction, CommandIsExecuting,
-    InputInstruction,
+    nested_reannounce::NestedReannounce,
+    os_input_output::{ClientOsApi, DISABLE_PIXEL_MOUSE_SUPPORT, ENABLE_PIXEL_MOUSE_SUPPORT},
+    stdin_ansi_parser::AnsiStdinInstruction,
+    ClientId, ClientInstruction, CommandIsExecuting, InputInstruction,
 };
+use std::io::Write;
 use zellij_utils::{
     channels::{Receiver, SenderWithContext, OPENCALLS},
     data::{InputMode, KeyWithModifier},
@@ -17,6 +19,7 @@ use zellij_utils::{
     },
     ipc::{ClientToServerMsg, ExitReason},
     nested_session::{self, NestedSessionMessage},
+    pane_size::SizeInPixels,
     position::Position,
     vendored::termwiz::input::{
         InputEvent, Modifiers, MouseButtons, MouseEvent as TermwizMouseEvent,
@@ -37,6 +40,11 @@ struct InputHandler {
     receive_input_instructions: Receiver<(InputInstruction, ErrorContext)>,
     mouse_old_event: MouseEvent,
     mouse_mode_active: bool,
+    host_character_cell_size: Option<SizeInPixels>,
+    host_text_area_size: Option<SizeInPixels>,
+    host_cell_size: Option<SizeInPixels>,
+    pixel_mouse_supported: bool,
+    pixel_mouse_enabled: bool,
     nested_reannounce: NestedReannounce,
 }
 
@@ -60,7 +68,16 @@ fn termwiz_mouse_convert(original_event: &mut MouseEvent, event: &TermwizMouseEv
     original_event.ctrl = mods.contains(Modifiers::CTRL);
 }
 
+#[allow(dead_code, reason = "also used by the optional web client")]
 pub fn from_termwiz(old_event: &mut MouseEvent, event: TermwizMouseEvent) -> MouseEvent {
+    from_termwiz_with_cell_size(old_event, event, None)
+}
+
+pub fn from_termwiz_with_cell_size(
+    old_event: &mut MouseEvent,
+    event: TermwizMouseEvent,
+    cell_size: Option<SizeInPixels>,
+) -> MouseEvent {
     // We use the state of old_event vs new_event to determine if this
     // event is a Press, Release, or Motion.  This is an unfortunate
     // side effect of the pre-SGR-encoded X10 mouse protocol design in
@@ -73,7 +90,19 @@ pub fn from_termwiz(old_event: &mut MouseEvent, event: TermwizMouseEvent) -> Mou
     // events.
     let mut new_event = MouseEvent::new();
     termwiz_mouse_convert(&mut new_event, &event);
-    new_event.position = Position::new(event.y.saturating_sub(1) as i32, event.x.saturating_sub(1));
+    if let Some(cell_size) =
+        cell_size.filter(|cell_size| cell_size.width > 0 && cell_size.height > 0)
+    {
+        let pixel_x = event.x.saturating_sub(1);
+        let pixel_y = event.y.saturating_sub(1);
+        let column = ((pixel_x as usize) / cell_size.width).min(u16::MAX as usize) as u16;
+        let line = ((pixel_y as usize) / cell_size.height) as i32;
+        new_event.position = Position::new(line, column);
+        new_event.pixel_position = Some(Position::new(pixel_y as i32, pixel_x));
+    } else {
+        new_event.position =
+            Position::new(event.y.saturating_sub(1) as i32, event.x.saturating_sub(1));
+    }
 
     if (new_event.left && !old_event.left)
         || (new_event.right && !old_event.right)
@@ -152,8 +181,58 @@ impl InputHandler {
             receive_input_instructions,
             mouse_old_event: MouseEvent::new(),
             mouse_mode_active: false,
+            host_character_cell_size: None,
+            host_text_area_size: None,
+            host_cell_size: None,
+            pixel_mouse_supported: false,
+            pixel_mouse_enabled: false,
             nested_reannounce,
         }
+    }
+
+    fn sync_pixel_mouse(&mut self) {
+        let should_enable =
+            self.mouse_mode_active && self.pixel_mouse_supported && self.host_cell_size.is_some();
+        if should_enable == self.pixel_mouse_enabled {
+            return;
+        }
+        let sequence = if should_enable {
+            ENABLE_PIXEL_MOUSE_SUPPORT
+        } else {
+            DISABLE_PIXEL_MOUSE_SUPPORT
+        };
+        let mut stdout = self.os_input.get_stdout_writer();
+        let _ = stdout.write_all(sequence.as_bytes());
+        let _ = stdout.flush();
+        self.pixel_mouse_enabled = should_enable;
+    }
+
+    fn update_host_pixel_dimensions(
+        &mut self,
+        pixel_dimensions: zellij_utils::ipc::PixelDimensions,
+    ) {
+        if let Some(character_cell_size) = pixel_dimensions.character_cell_size {
+            if character_cell_size.width > 0 && character_cell_size.height > 0 {
+                self.host_character_cell_size = Some(character_cell_size);
+            }
+        }
+        if let Some(text_area_size) = pixel_dimensions.text_area_size {
+            self.host_text_area_size = Some(text_area_size);
+        }
+        self.host_cell_size = self.host_character_cell_size.or_else(|| {
+            let text_area_size = self.host_text_area_size?;
+            let terminal_size = self.os_input.get_terminal_size();
+            if terminal_size.cols == 0 || terminal_size.rows == 0 {
+                return None;
+            }
+            let width = text_area_size.width / terminal_size.cols;
+            let height = text_area_size.height / terminal_size.rows;
+            if width == 0 || height == 0 {
+                return None;
+            }
+            Some(SizeInPixels { width, height })
+        });
+        self.sync_pixel_mouse();
     }
 
     /// Main input event loop. Interprets the terminal Event
@@ -164,6 +243,7 @@ impl InputHandler {
         if self.options.mouse_mode.unwrap_or(true) {
             self.os_input.enable_mouse().non_fatal();
             self.mouse_mode_active = true;
+            self.sync_pixel_mouse();
         }
         loop {
             if self.should_exit {
@@ -181,7 +261,16 @@ impl InputHandler {
                             self.handle_key(&key, raw_bytes, false);
                         },
                         InputEvent::Mouse(mouse_event) => {
-                            let mouse_event = from_termwiz(&mut self.mouse_old_event, mouse_event);
+                            let cell_size = if self.pixel_mouse_enabled {
+                                self.host_cell_size
+                            } else {
+                                None
+                            };
+                            let mouse_event = from_termwiz_with_cell_size(
+                                &mut self.mouse_old_event,
+                                mouse_event,
+                                cell_size,
+                            );
                             self.handle_mouse_event(&mouse_event);
                         },
                         InputEvent::FocusGained => {
@@ -312,10 +401,15 @@ impl InputHandler {
     fn handle_stdin_ansi_instruction(&mut self, ansi_stdin_instructions: AnsiStdinInstruction) {
         match ansi_stdin_instructions {
             AnsiStdinInstruction::PixelDimensions(pixel_dimensions) => {
+                self.update_host_pixel_dimensions(pixel_dimensions);
                 self.os_input
                     .send_to_server(ClientToServerMsg::TerminalPixelDimensions {
                         pixel_dimensions,
                     });
+            },
+            AnsiStdinInstruction::PixelMouseSupport(supported) => {
+                self.pixel_mouse_supported = supported;
+                self.sync_pixel_mouse();
             },
             AnsiStdinInstruction::BackgroundColor(background_color_instruction) => {
                 self.os_input
@@ -489,10 +583,12 @@ impl InputHandler {
                 if self.mouse_mode_active {
                     self.os_input.disable_mouse().non_fatal();
                     self.mouse_mode_active = false;
+                    self.pixel_mouse_enabled = false;
                 } else {
                     self.os_input.enable_mouse().non_fatal();
                     self.mouse_mode_active = true;
                 }
+                self.sync_pixel_mouse();
             },
             _ => self.os_input.send_to_server(ClientToServerMsg::Action {
                 action,

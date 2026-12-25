@@ -33,8 +33,10 @@ const RUNNING_SERVER_CONNECT_LIMIT: time::Duration = time::Duration::from_secs(2
 
 pub(crate) const ENABLE_MOUSE_SUPPORT: &str =
     "\u{1b}[?1000h\u{1b}[?1002h\u{1b}[?1003h\u{1b}[?1015h\u{1b}[?1006h";
+pub(crate) const ENABLE_PIXEL_MOUSE_SUPPORT: &str = "\u{1b}[?1016h";
+pub(crate) const DISABLE_PIXEL_MOUSE_SUPPORT: &str = "\u{1b}[?1016l";
 pub(crate) const DISABLE_MOUSE_SUPPORT: &str =
-    "\u{1b}[?1006l\u{1b}[?1015l\u{1b}[?1003l\u{1b}[?1002l\u{1b}[?1000l";
+    "\u{1b}[?1016l\u{1b}[?1006l\u{1b}[?1015l\u{1b}[?1003l\u{1b}[?1002l\u{1b}[?1000l";
 
 /// Trait for async stdin reading, allowing for testable implementations
 #[async_trait]

@@ -12074,3 +12074,84 @@ fn overlapping_sixel_images_are_drawn_oldest_first() {
         assert_eq!(image_ids, sorted, "images must be drawn oldest first");
     }
 }
+
+fn mouse_grid_with_cell_size(cell_size: Option<SizeInPixels>) -> Grid {
+    Grid::new(
+        20,
+        80,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(cell_size)),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        false,
+        true,
+        true,
+        true,
+        false,
+    )
+}
+
+#[test]
+fn decset_1016_emits_sgr_pixel_mouse_coordinates() {
+    use zellij_utils::input::mouse::MouseEvent;
+    let mut grid = mouse_grid_with_cell_size(Some(SizeInPixels {
+        width: 10,
+        height: 20,
+    }));
+    feed(
+        &mut grid,
+        "\u{1b}[?1000h\u{1b}[?1003h\u{1b}[?1006h\u{1b}[?1016h",
+    );
+    let mut event = MouseEvent::new_left_press_event(Position::new(2, 3));
+    event.pixel_position = Some(Position::new(55, 42));
+    assert_eq!(
+        grid.mouse_event_signal(&event),
+        Some("\u{1b}[<0;43;56M".to_owned())
+    );
+    let cell_only_event = MouseEvent::new_left_press_event(Position::new(2, 3));
+    assert_eq!(
+        grid.mouse_event_signal(&cell_only_event),
+        Some("\u{1b}[<0;31;41M".to_owned()),
+        "events without pixel data are synthesized from the cell grid"
+    );
+    assert_eq!(
+        grid.mouse_left_click_signal(&Position::new(2, 3), true),
+        Some("\u{1b}[<32;31;41M".to_owned())
+    );
+
+    feed(&mut grid, "\u{1b}[?1016l");
+    assert_eq!(
+        grid.mouse_event_signal(&event),
+        Some("\u{1b}[<0;4;3M".to_owned()),
+        "disabling 1016 falls back to SGR cell coordinates"
+    );
+}
+
+#[test]
+fn decrqm_1016_reports_sgr_pixel_mouse_mode_state() {
+    let mut grid = mouse_grid_with_cell_size(Some(SizeInPixels {
+        width: 10,
+        height: 20,
+    }));
+    feed(&mut grid, "\u{1b}[?1016$p");
+    fn replies(grid: &Grid) -> Vec<String> {
+        grid.pending_messages_to_pty
+            .iter()
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .collect()
+    }
+    assert_eq!(replies(&grid), vec!["\u{1b}[?1016;2$y".to_owned()]);
+
+    grid.pending_messages_to_pty.clear();
+    feed(&mut grid, "\u{1b}[?1016h");
+    feed(&mut grid, "\u{1b}[?1016$p");
+    assert_eq!(replies(&grid), vec!["\u{1b}[?1016;1$y".to_owned()]);
+
+    grid.pending_messages_to_pty.clear();
+    feed(&mut grid, "\u{1b}[?1016l");
+    feed(&mut grid, "\u{1b}[?1016$p");
+    assert_eq!(replies(&grid), vec!["\u{1b}[?1016;2$y".to_owned()]);
+}

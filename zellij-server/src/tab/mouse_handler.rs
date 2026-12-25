@@ -13,7 +13,7 @@ use zellij_utils::input::mousebinds::{
     mouse_button_of_event, mouse_modifiers_of_event, MouseBehaviour, MouseBinding,
     MouseBindingKind, Mousebinds, PromptDirection, ResizeScrollDirection,
 };
-use zellij_utils::pane_size::{PaneGeom, Viewport};
+use zellij_utils::pane_size::{PaneGeom, SizeInPixels, Viewport};
 use zellij_utils::position::Position;
 
 use crate::background_jobs::BackgroundJob;
@@ -27,6 +27,42 @@ use crate::ClientId;
 use super::{Pane, Tab, MIN_TERMINAL_HEIGHT, MIN_TERMINAL_WIDTH};
 
 pub(crate) const CLASSIC_WHEEL_LINES: usize = 3;
+
+fn relative_pixel_position(
+    pixel_position: Position,
+    character_cell_size: SizeInPixels,
+    content_x: usize,
+    content_y: usize,
+) -> Position {
+    let origin_x = content_x.saturating_mul(character_cell_size.width);
+    let origin_y = content_y.saturating_mul(character_cell_size.height);
+    let relative_x = pixel_position.column().saturating_sub(origin_x);
+    let relative_y = pixel_position
+        .line()
+        .saturating_sub(origin_y as isize)
+        .max(0);
+    Position::new(relative_y as i32, relative_x.min(u16::MAX as usize) as u16)
+}
+
+fn pane_mouse_event(
+    pane: &dyn Pane,
+    event: &MouseEvent,
+    character_cell_size: Option<SizeInPixels>,
+) -> MouseEvent {
+    let mut event_for_pane = *event;
+    event_for_pane.position = pane.relative_position(&event.position);
+    if let (Some(pixel_position), Some(character_cell_size)) =
+        (event.pixel_position, character_cell_size)
+    {
+        event_for_pane.pixel_position = Some(relative_pixel_position(
+            pixel_position,
+            character_cell_size,
+            pane.get_content_x(),
+            pane.get_content_y(),
+        ));
+    }
+    event_for_pane
+}
 
 pub(crate) fn wheel_steps(event: &MouseEvent, bound_lines: usize) -> (usize, usize) {
     match event.wheel_lines {
@@ -1760,9 +1796,8 @@ impl MouseHandler {
         let terminal_wants_mouse = !click_event.shift && pane.terminal_emulator_wants_mouse();
 
         if terminal_wants_mouse {
-            let relative_position = pane.relative_position(&click_event.position);
-            let mut event_for_pane = click_event;
-            event_for_pane.position = relative_position;
+            let cell_size = *tab.character_cell_size.borrow();
+            let event_for_pane = pane_mouse_event(pane, &click_event, cell_size);
             if let Some(mouse_event) = pane.mouse_event(&event_for_pane, client_id) {
                 if !pane.position_is_on_frame(&click_event.position) {
                     tab.write_to_active_terminal(&None, mouse_event.into_bytes(), false, client_id)
@@ -2031,9 +2066,8 @@ impl MouseHandler {
             let pane = tab
                 .get_pane_with_id(pane_id)
                 .ok_or_else(|| anyhow!("Failed to find pane {pane_id:?}"))?;
-            let relative_position = pane.relative_position(&event.position);
-            let mut event_for_pane = event.clone();
-            event_for_pane.position = relative_position;
+            let cell_size = *tab.character_cell_size.borrow();
+            let event_for_pane = pane_mouse_event(pane, &event, cell_size);
             if let Some(mouse_event) = pane.mouse_event(&event_for_pane, client_id) {
                 if !pane.position_is_on_frame(&event.position) {
                     tab.write_to_active_terminal(&None, mouse_event.into_bytes(), false, client_id)
@@ -2831,8 +2865,8 @@ impl MouseHandler {
             .get_pane_with_id(pane_id)
             .filter(|_| app_first)
             .and_then(|pane| {
-                let mut event_for_pane = *event;
-                event_for_pane.position = pane.relative_position(&event.position);
+                let cell_size = *tab.character_cell_size.borrow();
+                let event_for_pane = pane_mouse_event(pane, event, cell_size);
                 pane.mouse_event(&event_for_pane, client_id)
             });
         if let Some(report_for_pane) = report_for_pane {
@@ -3851,4 +3885,31 @@ fn click_modifiers(
         modifiers.insert(KeyModifier::Ctrl);
     }
     modifiers
+}
+
+#[cfg(test)]
+mod relative_pixel_tests {
+    use super::relative_pixel_position;
+    use zellij_utils::pane_size::SizeInPixels;
+    use zellij_utils::position::Position;
+
+    #[test]
+    fn pixel_coordinates_are_made_relative_to_the_pane_content_area() {
+        let cell_size = SizeInPixels {
+            width: 10,
+            height: 20,
+        };
+        let relative = relative_pixel_position(Position::new(105, 230), cell_size, 4, 2);
+        assert_eq!(relative, Position::new(65, 190));
+    }
+
+    #[test]
+    fn pixel_coordinates_on_the_pane_frame_clamp_at_zero_without_underflow() {
+        let cell_size = SizeInPixels {
+            width: 10,
+            height: 20,
+        };
+        let relative = relative_pixel_position(Position::new(10, 20), cell_size, 4, 2);
+        assert_eq!(relative, Position::new(0, 0));
+    }
 }
