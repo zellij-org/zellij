@@ -60,6 +60,28 @@ pub fn path_uses_grapheme_mode(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+const HALFWIDTH_VOICED_SOUND_MARK: &[u8] = "\u{FF9E}".as_bytes();
+const HALFWIDTH_SEMI_VOICED_SOUND_MARK: &[u8] = "\u{FF9F}".as_bytes();
+
+// U+FF9E and U+FF9F are halfwidth katakana sound marks. Zellij gives each its own column (as
+// wcwidth and terminals such as GNOME Terminal do), while alacritty attaches them zero-width to
+// the preceding cell. Comparisons against alacritty skip streams that contain them; the grid
+// and wire comparisons still cover those streams.
+pub fn uses_halfwidth_sound_marks(bytes: &[u8]) -> bool {
+    bytes
+        .windows(HALFWIDTH_VOICED_SOUND_MARK.len())
+        .any(|window| window == HALFWIDTH_VOICED_SOUND_MARK)
+        || bytes
+            .windows(HALFWIDTH_SEMI_VOICED_SOUND_MARK.len())
+            .any(|window| window == HALFWIDTH_SEMI_VOICED_SOUND_MARK)
+}
+
+fn path_uses_halfwidth_sound_marks(path: &Path) -> bool {
+    fs::read(path)
+        .map(|bytes| uses_halfwidth_sound_marks(&bytes))
+        .unwrap_or(false)
+}
+
 pub fn frames_for(path: &Path) -> Arc<Vec<String>> {
     static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<Vec<String>>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -218,6 +240,9 @@ mod tests {
         let mut failures = Vec::new();
         for path in stream_corpus().expect("a readable stream corpus") {
             if path_uses_grapheme_mode(&path) {
+                continue;
+            }
+            if path_uses_halfwidth_sound_marks(&path) {
                 continue;
             }
             let divergences = compare(
@@ -566,15 +591,17 @@ mod tests {
                 let wire = crate::testing::equivalence::project_screen_buffer(
                     &crate::testing::equivalence::buffer_of(&dialects.frames, rows, cols),
                 );
-                let alacritty = of_window(&window_of(&dialects.ansi, rows, cols));
 
                 let against_the_wire = compare(&grid, &wire);
                 if !against_the_wire.is_empty() {
                     failures.push(report(&format!("{} (wire)", name), &against_the_wire));
                 }
-                let against_alacritty = compare(&grid, &alacritty);
-                if !against_alacritty.is_empty() {
-                    failures.push(report(&format!("{} (alacritty)", name), &against_alacritty));
+                if !uses_halfwidth_sound_marks(&bytes) {
+                    let alacritty = of_window(&window_of(&dialects.ansi, rows, cols));
+                    let against_alacritty = compare(&grid, &alacritty);
+                    if !against_alacritty.is_empty() {
+                        failures.push(report(&format!("{} (alacritty)", name), &against_alacritty));
+                    }
                 }
             }
         }
@@ -611,10 +638,11 @@ mod tests {
         alacritty: VteTerminal,
         buffer: crate::emulation::screen_buffer::ScreenBuffer,
         grapheme_mode: bool,
+        compare_alacritty: bool,
     }
 
     impl Reflow {
-        fn new(grapheme_mode: bool) -> Self {
+        fn new(grapheme_mode: bool, compare_alacritty: bool) -> Self {
             Reflow {
                 emitter: Emitter::new(STREAM_ROWS, STREAM_COLS),
                 ansi: Reference::new(STREAM_ROWS, STREAM_COLS),
@@ -624,6 +652,7 @@ mod tests {
                     STREAM_COLS,
                 ),
                 grapheme_mode,
+                compare_alacritty,
             }
         }
 
@@ -669,11 +698,12 @@ mod tests {
                 return vec![("wire", compare(&self.emitter.project(), &wire))];
             }
             let ansi = self.ansi.project();
-            let alacritty = of_window(&self.alacritty);
-            vec![
-                ("wire", compare(&ansi, &wire)),
-                ("alacritty", compare(&ansi, &alacritty)),
-            ]
+            let mut models = vec![("wire", compare(&ansi, &wire))];
+            if self.compare_alacritty {
+                let alacritty = of_window(&self.alacritty);
+                models.push(("alacritty", compare(&ansi, &alacritty)));
+            }
+            models
         }
     }
 
@@ -692,7 +722,10 @@ mod tests {
                 };
                 for (when, split) in arms.iter().copied() {
                     let resize_after = if split == 0 { bytes.len() / 2 } else { split };
-                    let mut reflow = Reflow::new(uses_grapheme_mode(&bytes));
+                    let mut reflow = Reflow::new(
+                        uses_grapheme_mode(&bytes),
+                        !uses_halfwidth_sound_marks(&bytes),
+                    );
                     let (before, after) = bytes.split_at(resize_after.min(bytes.len()));
                     reflow.feed(before);
                     reflow.resize(rows, cols);
