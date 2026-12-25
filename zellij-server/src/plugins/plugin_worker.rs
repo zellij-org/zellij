@@ -1,6 +1,9 @@
+use crate::plugins::error_log::{self, crash_message, Message as ErrorMessage};
 use crate::plugins::plugin_map::PluginEnv;
 use crate::plugins::zellij_exports::wasi_write_object;
 use wasmi::{Instance, Store};
+use zellij_utils::diagnostics::PluginErrorKind;
+use zellij_utils::errors::DETAILS_IN_LOG;
 
 use prost::Message;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
@@ -21,6 +24,9 @@ impl RunningWorker {
             name: name.into(),
         }
     }
+    /// Hands the worker a message. What goes wrong is in its plugin's error
+    /// log too: a trap as a crash, and a message the worker couldn't take
+    /// as a failure.
     pub fn send_message(&mut self, message: String, payload: String) -> Result<()> {
         let err_context = || format!("Failed to send message to worker");
         let protobuf_message = ProtobufMessage {
@@ -29,15 +35,53 @@ impl RunningWorker {
             ..Default::default()
         };
         let protobuf_bytes = protobuf_message.encode_to_vec();
-        let work_function = self
+        let handed_over = self
             .instance
             .get_typed_func::<(), ()>(&mut self.store, &self.name)
-            .with_context(err_context)?;
-        wasi_write_object(self.store.data(), &protobuf_bytes).with_context(err_context)?;
-        work_function
+            .map_err(|error| anyhow!(error))
+            .and_then(|work_function| {
+                wasi_write_object(self.store.data(), &protobuf_bytes)?;
+                Ok(work_function)
+            })
+            .with_context(err_context);
+        let work_function = match handed_over {
+            Ok(work_function) => work_function,
+            Err(error) => {
+                self.report(
+                    PluginErrorKind::Failed,
+                    ErrorMessage::new(
+                        &format!("a worker couldn't take a message; {DETAILS_IN_LOG}"),
+                        &format!("{error:#}"),
+                    ),
+                );
+                return Err(error);
+            },
+        };
+        if let Err(error) = work_function
             .call(&mut self.store, ())
-            .with_context(err_context)?;
+            .with_context(err_context)
+        {
+            // Unless the worker's panic, reported already, caused the trap.
+            let panic_reported = self
+                .store
+                .data()
+                .panic_reported
+                .swap(false, std::sync::atomic::Ordering::Relaxed);
+            if !panic_reported {
+                self.report(
+                    PluginErrorKind::Crashed,
+                    crash_message(&format!("{error:?}")),
+                );
+            }
+            return Err(error);
+        }
         Ok(())
+    }
+
+    /// In its plugin's error log: a worker's errors are its plugin's.
+    fn report(&self, kind: PluginErrorKind, message: ErrorMessage) {
+        let env = self.store.data();
+        error_log::report(&env.senders, env.plugin_id, kind, None, None, message);
     }
 }
 

@@ -1,0 +1,167 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: "render_cases(&ribbon_state_cases(), 24, false)"
+---
+== rgb / hovered
+ 0 │ Tab #1               │
+   │aaaaaaaaab..............│
+
+a: fg=rgb(11,11,11) bg=rgb(220,220,220) bold
+b: fg=rgb(220,220,220) bg=rgb(11,11,11) bold
+
+== rgb / hovered with emphasis
+ 0 │ Tab #1               │
+   │aabbaaaaac..............│
+
+a: fg=rgb(11,11,11) bg=rgb(220,220,220) bold
+b: fg=rgb(99,11,20) bg=rgb(220,220,220) bold
+c: fg=rgb(220,220,220) bg=rgb(11,11,11) bold
+
+== rgb / alternate
+ 0 │ Tab #1               │
+   │aaaaaaaaab..............│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / alternate with separator coloured brackets
+ 0 │ <k> ab               │
+   │aaaaaaaaab..............│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / overflow
+ 0 │ Tab #1               │
+   │aaaaaaaaab..............│
+
+a: fg=rgb(11,11,11) bg=rgb(255,145,70) bold
+b: fg=rgb(255,145,70) bg=rgb(11,11,11) bold
+
+== rgb / unpadded
+ 0 │Tab #1                │
+   │aaaaaaab................│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / selected characters in a hovered ribbon
+ 0 │ Tab #1               │
+   │aaaaaabbac..............│
+
+a: fg=rgb(11,11,11) bg=rgb(220,220,220) bold
+b: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+c: fg=rgb(220,220,220) bg=rgb(11,11,11) bold
+
+== rgb / player colours inside a ribbon
+ 0 │a [  ]                │
+   │aaabcaad................│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+b: fg=idx(16) bg=rgb(160,150,255) bold
+c: fg=idx(16) bg=rgb(255,205,80) bold
+d: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+
+== rgb / mode separator
+ 0 │                      │
+   │abc.....................│
+
+a: fg=rgb(11,11,11) bg=rgb(255,145,70) bold
+b: fg=rgb(255,145,70) bg=rgb(255,145,70) bold
+c: fg=rgb(255,145,70) bg=rgb(11,11,11) bold
+
+== rgb / mode separator with a label
+ 0 │ SEARCHING            │
+   │aaaaaaaaaaabca..........│
+
+a: fg=rgb(255,145,70) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(255,145,70) bold
+c: fg=rgb(255,145,70) bg=rgb(255,145,70) bold
+
+== rgb / dimmed mode separator with a label
+ 0 │ SEARCHING            │
+   │aaaaaaaaaaaaaa..........│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) italic
+
+== eight_bit / hovered
+ 0 │ Tab #1               │
+   │aaaaaaaaab..............│
+
+a: fg=idx(16) bg=idx(231) bold
+b: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / hovered with emphasis
+ 0 │ Tab #1               │
+   │aabbaaaaac..............│
+
+a: fg=idx(16) bg=idx(231) bold
+b: fg=idx(88) bg=idx(231) bold
+c: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / alternate
+ 0 │ Tab #1               │
+   │aaaaaaaaab..............│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / alternate with separator coloured brackets
+ 0 │ <k> ab               │
+   │aaaaaaaaab..............│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / overflow
+ 0 │ Tab #1               │
+   │aaaaaaaaab..............│
+
+a: fg=idx(16) bg=idx(215) bold
+b: fg=idx(215) bg=idx(16) bold
+
+== eight_bit / unpadded
+ 0 │Tab #1                │
+   │aaaaaaab................│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / selected characters in a hovered ribbon
+ 0 │ Tab #1               │
+   │aaaaaabbac..............│
+
+a: fg=idx(16) bg=idx(231) bold
+b: fg=idx(16) bg=idx(156) bold
+c: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / player colours inside a ribbon
+ 0 │a [  ]                │
+   │aaabcaad................│
+
+a: fg=idx(16) bg=idx(156) bold
+b: fg=idx(16) bg=idx(147) bold
+c: fg=idx(16) bg=idx(221) bold
+d: fg=idx(156) bg=idx(16) bold
+
+== eight_bit / mode separator
+ 0 │                      │
+   │abc.....................│
+
+a: fg=idx(16) bg=idx(215) bold
+b: fg=idx(215) bg=idx(215) bold
+c: fg=idx(215) bg=idx(16) bold
+
+== eight_bit / mode separator with a label
+ 0 │ SEARCHING            │
+   │aaaaaaaaaaabca..........│
+
+a: fg=idx(215) bg=idx(16) bold
+b: fg=idx(16) bg=idx(215) bold
+c: fg=idx(215) bg=idx(215) bold
+
+== eight_bit / dimmed mode separator with a label
+ 0 │ SEARCHING            │
+   │aaaaaaaaaaaaaa..........│
+
+a: fg=idx(231) bg=idx(16) italic

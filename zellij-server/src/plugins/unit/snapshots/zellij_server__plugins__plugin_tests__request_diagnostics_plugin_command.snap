@@ -1,0 +1,15 @@
+---
+source: zellij-server/src/plugins/./unit/plugin_tests.rs
+assertion_line: 9965
+expression: "format!(\"{:#?}\", request_diagnostics_instruction)"
+---
+RequestDiagnostics(
+    DiagnosticsRequest {
+        sections: [],
+        error_records_per_plugin: None,
+    },
+    Plugin {
+        plugin_id: 0,
+        client_id: 1,
+    },
+)

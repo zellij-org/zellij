@@ -5,6 +5,7 @@
     * [MacOS](#macos)
     * [Fedora Linux](#fedora-linux)
     * [Void Linux](#void-linux)
+    * [Windows](#windows)
 
 ## Packages
 
@@ -51,6 +52,15 @@ sudo port install zellij
 ```
 sudo xbps-install zellij
 ```
+
+### Windows
+You can install the `Zellij.Zellij` package from the [winget community repository](https://github.com/microsoft/winget-pkgs/tree/master/manifests/z/Zellij/Zellij) with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
+
+```
+winget install --id Zellij.Zellij
+```
+
+It runs the same `.msi` installer as the one on the [release page](https://github.com/zellij-org/zellij/releases/latest).
 
 ## Packaging the desktop app
 

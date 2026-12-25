@@ -15,6 +15,7 @@ use zellij_client::ClientInfo;
 use zellij_utils::app_control::OpenWindowRequest;
 use zellij_utils::cli::AttachArgs;
 use zellij_utils::cli::CliArgs;
+use zellij_utils::cli::SessionCommand;
 use zellij_utils::cli::TerminalArgs;
 use zellij_utils::data::ConnectToSession;
 use zellij_utils::data::LayoutInfo;
@@ -391,6 +392,55 @@ fn the_request_handed_to_the_app_keeps_the_window_flags() {
     assert_eq!(request.layout, None);
 }
 
+#[test]
+fn the_request_handed_to_the_app_carries_a_relative_preset_as_an_absolute_path() {
+    let mut args = TerminalArgs {
+        working_directory: Some(PathBuf::from("/somewhere/else")),
+        ..windowed()
+    };
+    args.attach.options = Some(Box::new(SessionCommand::Options(SessionOptions {
+        keybinds_preset: Some("./vim.kdl".to_owned()),
+        ..SessionOptions::default()
+    })));
+    let request = window_request(&args);
+    assert_eq!(
+        request.options.and_then(|options| options.keybinds_preset),
+        Some(
+            std::env::current_dir()
+                .unwrap()
+                .join("./vim.kdl")
+                .display()
+                .to_string()
+        )
+    );
+}
+
+#[test]
+fn a_plain_launch_hands_the_app_a_request_without_a_session() {
+    let request = window_request(&windowed());
+    assert_eq!(request.session, None);
+    assert!(!request.create);
+    assert!(request.command.is_empty());
+}
+
+#[test]
+fn a_command_launch_hands_the_app_the_command_without_a_session() {
+    let executed = TerminalArgs {
+        execute: vec!["htop".to_owned()],
+        ..windowed()
+    };
+    let trailing = with_attach(AttachArgs {
+        initial_command: vec!["htop".to_owned()],
+        ..AttachArgs::default()
+    });
+    for args in [executed, trailing] {
+        let request = window_request(&args);
+        assert_eq!(request.session, None);
+        assert!(!request.create);
+        assert_eq!(request.command, vec!["htop".to_owned()]);
+    }
+}
+
 fn with_attach(attach: zellij_utils::cli::AttachArgs) -> TerminalArgs {
     TerminalArgs {
         attach,
@@ -641,6 +691,133 @@ fn a_window_request_without_a_session_starts_a_new_session_in_its_folder() {
 }
 
 #[test]
+fn a_configured_window_request_starts_the_missing_configured_session_in_its_folder() {
+    let name = format!("zellij-terminal-dialed-configured-{}", std::process::id());
+    let cwd = PathBuf::from("/tmp/zellij-terminal-chosen-folder");
+    let mut request = OpenWindowRequest {
+        cwd: Some(cwd.clone()),
+        ..Default::default()
+    };
+    ConfiguredSession {
+        name: name.clone(),
+        attach: true,
+    }
+    .apply(&mut request);
+    match dialer().client_info(&request).unwrap() {
+        ClientInfo::New(found, layout, folder, initial_panes) => {
+            assert_eq!(found, name);
+            assert_eq!(layout, None);
+            assert_eq!(folder, Some(cwd));
+            assert!(initial_panes.is_none());
+        },
+        other => panic!("a configured window request resolved to {:?}", other),
+    }
+}
+
+#[test]
+fn a_dock_reopen_asks_for_the_configured_session_or_a_plain_window() {
+    let mut dialer = dialer();
+    assert_eq!(dialer.plain_request(), OpenWindowRequest::default());
+    dialer.config_options = SessionOptions {
+        session_name: Some("main".to_owned()),
+        attach_to_session: Some(true),
+        ..SessionOptions::default()
+    };
+    assert_eq!(
+        dialer.plain_request(),
+        OpenWindowRequest {
+            session: Some("main".to_owned()),
+            create: true,
+            configured_attach: Some(true),
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
+fn only_a_configured_first_window_is_routed_to_a_window_already_on_its_session() {
+    use crate::app::Intent;
+    use crate::launch::desktop_app::first_window_intent;
+    let plain = window_request(&windowed());
+    assert_eq!(
+        first_window_intent(plain.clone(), Some("t".to_owned())),
+        Intent::Open {
+            request: plain.clone(),
+            token: Some("t".to_owned())
+        }
+    );
+    let named = OpenWindowRequest {
+        session: Some("api".to_owned()),
+        ..plain.clone()
+    };
+    assert!(matches!(
+        first_window_intent(named, None),
+        Intent::Open { .. }
+    ));
+    let mut configured = plain;
+    ConfiguredSession {
+        name: "main".to_owned(),
+        attach: false,
+    }
+    .apply(&mut configured);
+    assert_eq!(
+        first_window_intent(configured.clone(), Some("t".to_owned())),
+        Intent::RouteRequest {
+            request: configured,
+            token: Some("t".to_owned())
+        }
+    );
+}
+
+#[test]
+fn a_window_request_without_a_session_ignores_a_session_name_in_the_config() {
+    let mut dialer = dialer();
+    dialer.config_options = SessionOptions {
+        session_name: Some("zellij-terminal-configured-but-unasked".to_owned()),
+        attach_to_session: Some(true),
+        ..SessionOptions::default()
+    };
+    match dialer.client_info(&OpenWindowRequest::default()).unwrap() {
+        ClientInfo::New(name, ..) => {
+            assert_ne!(name, "zellij-terminal-configured-but-unasked")
+        },
+        other => panic!("a nameless window request resolved to {:?}", other),
+    }
+}
+
+#[test]
+fn a_window_request_with_a_command_and_no_session_starts_a_new_session_running_it() {
+    let info = dialer()
+        .client_info(&OpenWindowRequest {
+            command: vec!["htop".to_owned()],
+            ..Default::default()
+        })
+        .unwrap();
+    match info {
+        ClientInfo::New(name, _layout, _folder, initial_panes) => {
+            assert!(!name.is_empty());
+            assert!(initial_panes.is_some());
+        },
+        other => panic!("a command without a session resolved to {:?}", other),
+    }
+}
+
+#[test]
+fn a_window_request_naming_an_unknown_session_without_create_is_refused() {
+    let error = dialer()
+        .client_info(&OpenWindowRequest {
+            session: Some("zellij-terminal-no-such-window-session".to_owned()),
+            ..Default::default()
+        })
+        .err()
+        .expect("an unknown session to be refused");
+    assert_eq!(
+        error.to_string(),
+        "No session with the name 'zellij-terminal-no-such-window-session' found!"
+    );
+}
+
+#[test]
 fn a_window_request_creating_an_unknown_session_starts_it_in_its_folder() {
     let name = format!("zellij-terminal-new-in-folder-{}", std::process::id());
     let cwd = PathBuf::from("/tmp/zellij-terminal-chosen-folder");
@@ -683,40 +860,6 @@ fn a_window_request_with_session_options_resolves_with_them() {
     );
 }
 
-#[test]
-fn a_frame_style_in_the_request_wins_over_pane_frames_off_in_the_config() {
-    use zellij_utils::input::options::PaneFrameStyle;
-    let config_file = SessionOptions {
-        pane_frames: Some(false),
-        ..SessionOptions::default()
-    };
-    let mut dialer = dialer();
-    dialer.config_options = config_file.clone();
-    // As on the server, which merges the client's options over the config file.
-    let on_the_server = |request: &OpenWindowRequest| {
-        PaneFrameStyle::from_options(&config_file.merge(dialer.options_for(request)))
-    };
-    for style in [
-        PaneFrameStyle::Full,
-        PaneFrameStyle::Titles,
-        PaneFrameStyle::None,
-    ] {
-        let request = OpenWindowRequest {
-            options: Some(SessionOptions {
-                pane_frame_style: Some(style),
-                ..SessionOptions::default()
-            }),
-            ..Default::default()
-        };
-        assert_eq!(on_the_server(&request), style);
-    }
-    assert_eq!(
-        on_the_server(&OpenWindowRequest::default()),
-        PaneFrameStyle::None,
-        "without a style in the request, the config's choice stands"
-    );
-}
-
 fn capabilities() -> session::connection::Capabilities {
     session::connection::Capabilities {
         local_media: false,
@@ -748,6 +891,79 @@ fn no_session_named_at_all_starts_a_new_session_with_the_default_layout() {
         other => panic!("an unnamed window opened {:?}", other),
     }
     assert!(matches!(target.opening, Opening::Participant(_)));
+}
+
+#[test]
+fn a_plain_standalone_window_opens_the_configured_session_and_others_do_not() {
+    let name = format!(
+        "zellij-terminal-standalone-configured-{}",
+        std::process::id()
+    );
+    let options = SessionOptions {
+        session_name: Some(name.clone()),
+        attach_to_session: Some(false),
+        ..SessionOptions::default()
+    };
+    let opened = |args: &TerminalArgs| match resolve(args, &options, capabilities())
+        .map(|target| local(target.reach))
+    {
+        Ok(Some(ClientInfo::New(found, ..))) => found,
+        Ok(other) => panic!("a standalone window opened {:?}", other),
+        Err(refusal) => panic!("{}", refusal.text),
+    };
+    assert_eq!(opened(&args()), name);
+    assert_eq!(
+        opened(&TerminalArgs {
+            working_directory: Some(PathBuf::from("/home/me")),
+            from_double_click: true,
+            ..args()
+        }),
+        name
+    );
+    for args in [
+        TerminalArgs {
+            new_session: true,
+            ..args()
+        },
+        TerminalArgs {
+            execute: vec!["htop".to_owned()],
+            ..args()
+        },
+        TerminalArgs {
+            working_directory: Some(std::env::temp_dir()),
+            ..args()
+        },
+    ] {
+        assert_ne!(opened(&args), name, "{:?}", args);
+    }
+}
+
+#[test]
+fn the_double_click_marker_is_never_written_out() {
+    let args = TerminalArgs {
+        from_double_click: true,
+        ..TerminalArgs::default()
+    };
+    let written = serde_json::to_string(&args).unwrap();
+    assert!(!written.contains("from_double_click"), "{}", written);
+    let read: TerminalArgs = serde_json::from_str(&written).unwrap();
+    assert!(!read.from_double_click);
+}
+
+#[test]
+fn a_chosen_working_directory_becomes_the_new_sessions_folder() {
+    let folder = std::env::temp_dir();
+    let target = resolved(&TerminalArgs {
+        working_directory: Some(folder.clone()),
+        ..args()
+    })
+    .unwrap_or_else(|refusal| panic!("{}", refusal.text));
+    match local(target.reach) {
+        Some(ClientInfo::New(_name, _layout, cwd, _initial_panes)) => {
+            assert_eq!(cwd, Some(folder))
+        },
+        other => panic!("a window with a chosen folder opened {:?}", other),
+    }
 }
 
 #[test]
@@ -840,4 +1056,35 @@ fn an_unknown_session_name_is_refused_with_the_clients_own_words() {
         refusal.text,
         "No session with the name 'zellij-terminal-no-such-session' found!"
     );
+}
+
+#[test]
+fn the_window_requests_booleans_replace_the_apps_own() {
+    let dialer = Dialer {
+        config_options: SessionOptions {
+            mouse_mode: Some(true),
+            pane_frames: Some(true),
+            ..SessionOptions::default()
+        },
+        ..dialer()
+    };
+    let request = OpenWindowRequest {
+        options: Some(SessionOptions {
+            mouse_mode: Some(true),
+            pane_frames: Some(false),
+            ..SessionOptions::default()
+        }),
+        ..OpenWindowRequest::default()
+    };
+    let options = dialer.options_for(&request);
+    assert_eq!(options.mouse_mode, Some(true));
+    assert_eq!(options.pane_frames, Some(false));
+
+    let request = OpenWindowRequest {
+        options: Some(SessionOptions::default()),
+        ..OpenWindowRequest::default()
+    };
+    let options = dialer.options_for(&request);
+    assert_eq!(options.mouse_mode, Some(true));
+    assert_eq!(options.pane_frames, Some(true));
 }

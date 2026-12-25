@@ -1,0 +1,2173 @@
+---
+source: default-plugins/bars/src/render_tests/compact_bar.rs
+expression: report.finish()
+---
+== active 0, simplified_ui false, Normal
+== width 4
+ 0 │lij │
+   │aaaa│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 16
+ 0 │ Zellij  Tab… │
+   │aaaaaaaabccccccd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 20
+ 0 │ Zellij  Tab #1   │
+   │aaaaaaaabccccccccdee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 24
+ 0 │ Zellij  Tab #1       │
+   │aaaaaaaabccccccccdeeeeee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 28
+ 0 │ Zellij  NORMAL  Tab #1   │
+   │aaaaaaaabbbbbbbbcddddddddeff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 32
+ 0 │ Zellij  NORMAL  Tab #1       │
+   │aaaaaaaabbbbbbbbcddddddddeffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 36
+ 0 │ Zellij  NORMAL  Tab #1  +9 →   │
+   │aaaaaaaabbbbbbbbcddddddddefgggggghii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_selected.e0 bold
+g: fg=ribbon_unselected.base bg=text_selected.e0 bold
+h: fg=text_selected.e0 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 40
+ 0 │ Zellij (my-session) NORMAL  Tab #1   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddeff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 44
+ 0 │ Zellij (my-session) NORMAL  Tab #1       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddeffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 48
+ 0 │ Zellij (my-session) NORMAL  Tab #1  +9 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggghii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_selected.e0 bold
+g: fg=ribbon_unselected.base bg=text_selected.e0 bold
+h: fg=text_selected.e0 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 52
+ 0 │ Zellij (my-session) NORMAL  Tab #1  +9 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggghiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_selected.e0 bold
+g: fg=ribbon_unselected.base bg=text_selected.e0 bold
+h: fg=text_selected.e0 bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 56
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  +8 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+
+== width 60
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  +8 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjkllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 64
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  +8 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghijjjjjjkllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 68
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  +7 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghijjjjjjkll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 72
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  +7 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghijjjjjjkllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 76
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  +6 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghijjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+
+== width 80
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  +6 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghijjjjjjkllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 84
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  +6 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghijjjjjjkllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 88
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  +5 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 92
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  +5 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 96
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  +4 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+
+== width 100
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  +4 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 104
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  +4 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 108
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  +3 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 112
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  +3 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 116
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+
+== width 120
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 124
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 128
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  +1 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjkll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 132
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 136
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 140
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 144
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 148
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 152
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 156
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 160
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 164
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 168
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+
+== active 5, simplified_ui false, Pane
+== width 4
+ 0 │lij │
+   │aaaa│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 16
+ 0 │ Zellij  Tab… │
+   │aaaaaaaabccccccd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 20
+ 0 │ Zellij  Tab #6   │
+   │aaaaaaaabccccccccdee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 24
+ 0 │ Zellij  PANE  Tab #6 │
+   │aaaaaaaabbbbbbcdddddddde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 28
+ 0 │ Zellij  PANE  Tab #6     │
+   │aaaaaaaabbbbbbcddddddddeffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 32
+ 0 │ Zellij  PANE  Tab #6         │
+   │aaaaaaaabbbbbbcddddddddeffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 36
+ 0 │ Zellij (my-session) PANE  Tab #6 │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcdddddddde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 40
+ 0 │ Zellij (my-session) PANE  Tab #6     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddeffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 44
+ 0 │ Zellij (my-session) PANE  Tab #6         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddeffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 48
+ 0 │ Zellij (my-session) PANE  Tab #6             │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddeffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 52
+ 0 │ Zellij (my-session) PANE  ← +5  Tab #6  +4 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghcdddddde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 56
+ 0 │ Zellij (my-session) PANE  ← +5  Tab #6  +4 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghcddddddeiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session) PANE  ← +5  Tab #6  +4 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghcddddddeiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 64
+ 0 │ Zellij (my-session) PANE  ← +4  Tab #5  Tab #6  +4 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghijjjjjjjjkcddddddell│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 68
+ 0 │ Zellij (my-session) PANE  ← +4  Tab #5  Tab #6  +4 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghijjjjjjjjkcddddddellllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 72
+ 0 │ Zellij (my-session) PANE  ← +4  Tab #5  Tab #6  Tab #7  +3 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghijjjjjjjjkfgggggggghcdddddde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 76
+ 0 │ Zellij (my-session) PANE  ← +4  Tab #5  Tab #6  Tab #7  +3 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghijjjjjjjjkfgggggggghcddddddellll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 80
+ 0 │ Zellij (my-session) PANE  ← +4  Tab #5  Tab #6  Tab #7  +3 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghijjjjjjjjkfgggggggghcddddddellllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 84
+ 0 │ Zellij (my-session) PANE  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  +3 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghijjjjjjjjkfgggggggghcddddddell│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 88
+ 0 │ Zellij (my-session) PANE  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  +3 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghijjjjjjjjkfgggggggghcddddddellllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 92
+ 0 │ Zellij (my-session) PANE  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghcdddddde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 96
+ 0 │ Zellij (my-session) PANE  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghcddddddellll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 100
+ 0 │ Zellij (my-session) PANE  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghcddddddellllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 104
+ 0 │ Zellij (my-session) PANE  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →   │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghcddddddell│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 108
+ 0 │ Zellij (my-session) PANE  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →       │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghcddddddellllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 112
+ 0 │ Zellij (my-session) PANE  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  +1 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghfgggggggghcdddddde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 116
+ 0 │ Zellij (my-session) PANE  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghfgggggggghfggggggggghl│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 120
+ 0 │ Zellij (my-session) PANE  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjkfgggggggghfgggggggghfgggggggghfggggggggghlllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 124
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  +1 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddeijjjjjjk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_selected.e0 bold
+j: fg=ribbon_unselected.base bg=text_selected.e0 bold
+k: fg=text_selected.e0 bg=text_unselected.bg bold
+
+== width 128
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddei│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 132
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 136
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 140
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10              │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 144
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 148
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 152
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 156
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                              │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 160
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 164
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 168
+ 0 │ Zellij (my-session) PANE  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddefgggggggghcddddddddecddddddddecddddddddecdddddddddeiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e0 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+
+== active 9, simplified_ui false, Locked
+== width 4
+ 0 │lij │
+   │aaaa│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 16
+ 0 │ Zellij  Tab… │
+   │aaaaaaaabccccccd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+
+== width 20
+ 0 │ Zellij  Tab #10  │
+   │aaaaaaaabcccccccccde│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 24
+ 0 │ Zellij  Tab #10      │
+   │aaaaaaaabcccccccccdeeeee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 28
+ 0 │ Zellij  LOCKED  Tab #10  │
+   │aaaaaaaabbbbbbbbcdddddddddef│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 32
+ 0 │ Zellij  LOCKED  Tab #10      │
+   │aaaaaaaabbbbbbbbcdddddddddefffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 36
+ 0 │ Zellij  LOCKED  ← +9  Tab #10  │
+   │aaaaaaaabbbbbbbbcddddddefggggggggghi│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 40
+ 0 │ Zellij (my-session) LOCKED  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddddef│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 44
+ 0 │ Zellij (my-session) LOCKED  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddddefffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 48
+ 0 │ Zellij (my-session) LOCKED  ← +9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefggggggggghi│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 52
+ 0 │ Zellij (my-session) LOCKED  ← +9  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefggggggggghiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 56
+ 0 │ Zellij (my-session) LOCKED  ← +9  Tab #10          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefggggggggghiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 60
+ 0 │ Zellij (my-session) LOCKED  ← +8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghijjjjjjjjjklll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 64
+ 0 │ Zellij (my-session) LOCKED  ← +8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghijjjjjjjjjklllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 68
+ 0 │ Zellij (my-session) LOCKED  ← +7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghijjjjjjjjjkl│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 72
+ 0 │ Zellij (my-session) LOCKED  ← +7  Tab #8  Tab #9  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghijjjjjjjjjklllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 76
+ 0 │ Zellij (my-session) LOCKED  ← +7  Tab #8  Tab #9  Tab #10          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghijjjjjjjjjklllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 80
+ 0 │ Zellij (my-session) LOCKED  ← +6  Tab #7  Tab #8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjjklll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 84
+ 0 │ Zellij (my-session) LOCKED  ← +6  Tab #7  Tab #8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghijjjjjjjjjklllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 88
+ 0 │ Zellij (my-session) LOCKED  ← +5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjkl│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 92
+ 0 │ Zellij (my-session) LOCKED  ← +5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 96
+ 0 │ Zellij (my-session) LOCKED  ← +5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 100
+ 0 │ Zellij (my-session) LOCKED  ← +4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 104
+ 0 │ Zellij (my-session) LOCKED  ← +4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 108
+ 0 │ Zellij (my-session) LOCKED  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjkl│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 112
+ 0 │ Zellij (my-session) LOCKED  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10      │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 116
+ 0 │ Zellij (my-session) LOCKED  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10          │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 120
+ 0 │ Zellij (my-session) LOCKED  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 124
+ 0 │ Zellij (my-session) LOCKED  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjklllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 128
+ 0 │ Zellij (my-session) LOCKED  ← +1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddefgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghfgggggggghijjjjjjjjjkl│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 132
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 136
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 140
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 144
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 148
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 152
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 156
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 160
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 164
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 168
+ 0 │ Zellij (my-session) LOCKED  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddecddddddddefggggggggghiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e3 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=text_unselected.bg
+
+
+== active 5, simplified_ui true, Normal
+== width 4
+ 0 │lij │
+   │aaaa│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+
+== width 12
+ 0 │ Zellij  T… │
+   │aaaaaaaabbbb│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 16
+ 0 │ Zellij  Tab #6 │
+   │aaaaaaaabbbbbbbb│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 20
+ 0 │ Zellij  Tab #6     │
+   │aaaaaaaabbbbbbbbcccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 24
+ 0 │ Zellij  NORMAL  Tab #6 │
+   │aaaaaaaabbbbbbbbcccccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 28
+ 0 │ Zellij  NORMAL  Tab #6     │
+   │aaaaaaaabbbbbbbbccccccccdddd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 32
+ 0 │ Zellij  NORMAL  Tab #6         │
+   │aaaaaaaabbbbbbbbccccccccdddddddd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 36
+ 0 │ Zellij (my-session) NORMAL  Tab #6 │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcccccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 40
+ 0 │ Zellij (my-session) NORMAL  Tab #6     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccdddd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 44
+ 0 │ Zellij (my-session) NORMAL  Tab #6         │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccdddddddd│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 48
+ 0 │ Zellij (my-session) NORMAL  ← +5  Tab #6  +4 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddcccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 52
+ 0 │ Zellij (my-session) NORMAL  ← +5  Tab #6  +4 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddcccccceeee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 56
+ 0 │ Zellij (my-session) NORMAL  ← +4  Tab #5  Tab #6  +4 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeecccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 60
+ 0 │ Zellij (my-session) NORMAL  ← +4  Tab #5  Tab #6  +4 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeccccccffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 64
+ 0 │ Zellij (my-session) NORMAL  ← +4  Tab #5  Tab #6  Tab #7  +3 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddcccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 68
+ 0 │ Zellij (my-session) NORMAL  ← +4  Tab #5  Tab #6  Tab #7  +3 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddccccccffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 72
+ 0 │ Zellij (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  +3 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeffffffffeeeeeeeecccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 76
+ 0 │ Zellij (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  +3 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeffffffffeeeeeeeeccccccgggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 80
+ 0 │ Zellij (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeffffffffeeeeeeeeddddddddcccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 84
+ 0 │ Zellij (my-session) NORMAL  ← +3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeffffffffeeeeeeeeddddddddccccccgggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 88
+ 0 │ Zellij (my-session) NORMAL  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddffffffffddddddddeeeeeeeecccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 92
+ 0 │ Zellij (my-session) NORMAL  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  +2 →     │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddffffffffddddddddeeeeeeeeccccccgggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 96
+ 0 │ Zellij (my-session) NORMAL  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  +1 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddffffffffddddddddeeeeeeeeddddddddcccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 100
+ 0 │ Zellij (my-session) NORMAL  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddffffffffddddddddeeeeeeeeddddddddeeeeeeeeeg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 104
+ 0 │ Zellij (my-session) NORMAL  ← +1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  +1 → │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddeeeeeeeeffffffffeeeeeeeeddddddddeeeeeeeecccccc│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+
+== width 108
+ 0 │ Zellij (my-session) NORMAL  ← +1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccddddddddeeeeeeeeddddddddeeeeeeeeffffffffeeeeeeeeddddddddeeeeeeeedddddddddg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 112
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 116
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 120
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 124
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 128
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 132
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 136
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 140
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 144
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 148
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 152
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 156
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                                │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 160
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                                    │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 164
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                                        │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+== width 168
+ 0 │ Zellij (my-session) NORMAL  Tab #1  Tab #2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10                                                            │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccccccccddddddddcccccccceeeeeeeeccccccccddddddddccccccccdddddddddfffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=text_unselected.bg
+
+
+== more tabs than can be counted
+ 0 │ Zellij (my-session) NORMAL  ← +many  Tab #10001  Tab #10002  +many →             │
+   │aaaaaaaaaaaaaaaaaaaabbbbbbbbcdddddddddefgggggggggggghijjjjjjjjjjjjkcdddddddddellllllllllll│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.e2 bg=text_unselected.bg bold
+c: fg=text_unselected.bg bg=text_selected.e0 bold
+d: fg=ribbon_unselected.base bg=text_selected.e0 bold
+e: fg=text_selected.e0 bg=text_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+i: fg=text_unselected.bg bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+k: fg=ribbon_selected.bg bg=text_unselected.bg bold
+l: fg=text_unselected.bg bg=text_unselected.bg

@@ -49,7 +49,8 @@ mod terminal_app;
 #[cfg(freedesktop)]
 mod wayland_activation;
 pub(crate) use desktop::{
-    Connector, Desktop, DesktopMode, Hosting, PanelConnector, PreparedWindow, WindowMaker,
+    Connector, Desktop, DesktopMode, Hosting, PanelConnector, PlainRequest, PreparedWindow,
+    WindowMaker,
 };
 
 use attributes::{
@@ -207,12 +208,14 @@ impl RenderSink for ProxySink {
     }
 }
 
+// Fields drop in declaration order: the EGL surface and context must go before the
+// window, whose native surface they draw to.
 struct Surfaces {
-    _shell: Shell,
-    window: Window,
+    renderer: Renderer,
     surface: Surface<WindowSurface>,
     context: PossiblyCurrentContext,
-    renderer: Renderer,
+    _shell: Shell,
+    window: Window,
     size: winit::dpi::PhysicalSize<u32>,
 }
 
@@ -238,8 +241,10 @@ pub(crate) struct App {
     clipboard: ClipboardHandle,
     title: String,
     program_title: bool,
+    fixed_title: bool,
     session_name: String,
     remote_session: bool,
+    way_back: Option<zellij_utils::data::ConnectToSession>,
     notice: Option<Notice>,
     retained: RetainedScene,
     timing: Timing,

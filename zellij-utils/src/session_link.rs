@@ -114,6 +114,13 @@ pub fn push_session_attention_to(
     Ok(())
 }
 
+pub fn set_web_sharing(session_name: &str, share: bool) -> Result<(), String> {
+    let mut link = SessionLink::open(session_name)?;
+    link.send(ClientToServerMsg::SetWebSharing { share })?;
+    let _ = link.recv(PEER_REPLY_TIMEOUT);
+    Ok(())
+}
+
 pub fn session_answers(session_name: &str, timeout: Duration) -> bool {
     let Ok(mut link) = SessionLink::open(session_name) else {
         return false;
@@ -179,6 +186,77 @@ pub fn send_actions_to_session(session_name: &str, actions: Vec<Action>) -> Resu
     }
     let _ = link.send(ClientToServerMsg::ClientExited);
     Ok(())
+}
+
+pub fn running_session_names() -> Vec<String> {
+    let names_by_id = crate::session_index::session_names_by_id();
+    crate::session_index::running_session_names_in(&crate::consts::ZELLIJ_SOCK_DIR, &names_by_id)
+}
+
+pub fn all_session_attention(timeout: Duration) -> Vec<(String, SessionAttention)> {
+    let names = running_session_names();
+    let queue = Mutex::new(names.into_iter());
+    let answers = Mutex::new(Vec::new());
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| loop {
+                let Some(name) = queue.lock().ok().and_then(|mut q| q.next()) else {
+                    break;
+                };
+                if let Ok(attention) = request_session_attention(&name, timeout) {
+                    if let Ok(mut answers) = answers.lock() {
+                        answers.push((name, attention));
+                    }
+                }
+            });
+        }
+    });
+    let mut answers = answers.into_inner().unwrap_or_default();
+    answers.sort_by(|a, b| a.0.cmp(&b.0));
+    answers
+}
+
+pub fn remote_attention_actions(
+    action: &crate::remote::RemoteAttentionAction,
+) -> Vec<(String, Vec<Action>)> {
+    use crate::remote::{RemoteAttentionAction, RemotePaneAction};
+    match action {
+        RemoteAttentionAction::Pane {
+            session,
+            pane_id,
+            action,
+        } => {
+            let pane_id = *pane_id;
+            let action = match action {
+                RemotePaneAction::MarkSeen => Action::MarkPaneSeen {
+                    session: Some(session.clone()),
+                    pane_id: Some(pane_id),
+                },
+                RemotePaneAction::ToggleMute => Action::MutePaneByPaneId { pane_id },
+                RemotePaneAction::ToggleIgnoreOutput => {
+                    Action::IgnorePaneOutputByPaneId { pane_id }
+                },
+                RemotePaneAction::ToggleWatch => Action::WatchPaneByPaneId { pane_id },
+            };
+            vec![(session.clone(), vec![action])]
+        },
+        RemoteAttentionAction::MarkAllSeen { session } => {
+            let sessions = match session {
+                Some(session) => vec![session.clone()],
+                None => running_session_names(),
+            };
+            sessions
+                .into_iter()
+                .map(|session| {
+                    let action = Action::MarkAllSeen {
+                        session: Some(session.clone()),
+                        this_session: false,
+                    };
+                    (session, vec![action])
+                })
+                .collect()
+        },
+    }
 }
 
 #[derive(Debug)]

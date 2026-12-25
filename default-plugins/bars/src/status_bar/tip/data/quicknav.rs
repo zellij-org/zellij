@@ -1,14 +1,14 @@
+use crate::painting::{PaintStyle, Painted, PaintedLine};
 use crate::status_bar::unstyled_len;
-use ansi_term::{ANSIString, ANSIStrings, Style};
 
 use crate::status_bar::{action_key, action_key_group, style_key_with_modifier, LinePart};
 use zellij_tile::prelude::{actions::Action, *};
 
 macro_rules! strings {
-    ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+    ($PaintedLine:expr) => {{
+        let strings: &[Painted] = $PaintedLine;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = PaintedLine(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),
@@ -21,45 +21,45 @@ macro_rules! strings {
 pub fn quicknav_full(help: &ModeInfo) -> LinePart {
     let groups = add_keybinds(help);
 
-    let mut bits = vec![Style::new().paint(" Tip: ")];
+    let mut bits = vec![PaintStyle::new().paint(" Tip: ")];
     bits.extend(groups.new_pane);
-    bits.push(Style::new().paint(" => open new pane. "));
+    bits.push(PaintStyle::new().paint(" => open new pane. "));
     bits.extend(groups.move_focus);
-    bits.push(Style::new().paint(" => navigate between panes. "));
+    bits.push(PaintStyle::new().paint(" => navigate between panes. "));
     bits.extend(groups.resize);
-    bits.push(Style::new().paint(" => increase/decrease pane size."));
+    bits.push(PaintStyle::new().paint(" => increase/decrease pane size."));
     strings!(&bits)
 }
 
 pub fn quicknav_medium(help: &ModeInfo) -> LinePart {
     let groups = add_keybinds(help);
 
-    let mut bits = vec![Style::new().paint(" Tip: ")];
+    let mut bits = vec![PaintStyle::new().paint(" Tip: ")];
     bits.extend(groups.new_pane);
-    bits.push(Style::new().paint(" => new pane. "));
+    bits.push(PaintStyle::new().paint(" => new pane. "));
     bits.extend(groups.move_focus);
-    bits.push(Style::new().paint(" => navigate. "));
+    bits.push(PaintStyle::new().paint(" => navigate. "));
     bits.extend(groups.resize);
-    bits.push(Style::new().paint(" => resize pane."));
+    bits.push(PaintStyle::new().paint(" => resize pane."));
     strings!(&bits)
 }
 
 pub fn quicknav_short(help: &ModeInfo) -> LinePart {
     let groups = add_keybinds(help);
 
-    let mut bits = vec![Style::new().paint(" QuickNav: ")];
+    let mut bits = vec![PaintStyle::new().paint(" QuickNav: ")];
     bits.extend(groups.new_pane);
-    bits.push(Style::new().paint(" / "));
+    bits.push(PaintStyle::new().paint(" / "));
     bits.extend(groups.move_focus);
-    bits.push(Style::new().paint(" / "));
+    bits.push(PaintStyle::new().paint(" / "));
     bits.extend(groups.resize);
     strings!(&bits)
 }
 
 struct Keygroups<'a> {
-    new_pane: Vec<ANSIString<'a>>,
-    move_focus: Vec<ANSIString<'a>>,
-    resize: Vec<ANSIString<'a>>,
+    new_pane: Vec<Painted<'a>>,
+    move_focus: Vec<Painted<'a>>,
+    resize: Vec<Painted<'a>>,
 }
 
 fn add_keybinds<'a>(help: &'a ModeInfo) -> Keygroups<'a> {
@@ -73,9 +73,9 @@ fn add_keybinds<'a>(help: &'a ModeInfo) -> Keygroups<'a> {
         }],
     );
     let new_pane = if new_pane_keys.is_empty() {
-        vec![Style::new().bold().paint("UNBOUND")]
+        vec![PaintStyle::new().bold().paint("UNBOUND")]
     } else {
-        style_key_with_modifier(&new_pane_keys, &help.style.colors, None)
+        style_key_with_modifier(&new_pane_keys)
     };
 
     let mut resize_keys = action_key_group(
@@ -97,9 +97,9 @@ fn add_keybinds<'a>(help: &'a ModeInfo) -> Keygroups<'a> {
         resize_keys.retain(|k| k != &KeyWithModifier::new(BareKey::Char('=')).with_alt_modifier())
     }
     let resize = if resize_keys.is_empty() {
-        vec![Style::new().bold().paint("UNBOUND")]
+        vec![PaintStyle::new().bold().paint("UNBOUND")]
     } else {
-        style_key_with_modifier(&resize_keys, &help.style.colors, None)
+        style_key_with_modifier(&resize_keys)
     };
 
     let move_focus_keys = action_key_group(
@@ -139,16 +139,16 @@ fn add_keybinds<'a>(help: &'a ModeInfo) -> Keygroups<'a> {
             letters.push(key);
         }
     }
-    let arrows = style_key_with_modifier(&arrows, &help.style.colors, None);
-    let letters = style_key_with_modifier(&letters, &help.style.colors, None);
+    let arrows = style_key_with_modifier(&arrows);
+    let letters = style_key_with_modifier(&letters);
     let move_focus = if arrows.is_empty() && letters.is_empty() {
-        vec![Style::new().bold().paint("UNBOUND")]
+        vec![PaintStyle::new().bold().paint("UNBOUND")]
     } else if arrows.is_empty() || letters.is_empty() {
         arrows.into_iter().chain(letters.into_iter()).collect()
     } else {
         arrows
             .into_iter()
-            .chain(vec![Style::new().paint(" or ")].into_iter())
+            .chain(vec![PaintStyle::new().paint(" or ")].into_iter())
             .chain(letters.into_iter())
             .collect()
     };

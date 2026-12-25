@@ -3,9 +3,10 @@ use crate::web_server_commands::{
     InstructionForWebServer as RustInstructionForWebServer, VersionInfo, WebServerResponse,
 };
 use crate::web_server_contract::web_server_contract::{
-    instruction_for_web_server, web_server_response,
-    InstructionForWebServer as ProtoInstructionForWebServer, QueryVersionMsg, ShutdownWebServerMsg,
-    VersionResponseMsg, WebServerResponse as ProtoWebServerResponse,
+    instruction_for_web_server, web_server_response, AckResponseMsg, ConnectionsResponseMsg,
+    DisconnectConnectionMsg, DisconnectTokenMsg,
+    InstructionForWebServer as ProtoInstructionForWebServer, ListConnectionsMsg, QueryVersionMsg,
+    ShutdownWebServerMsg, VersionResponseMsg, WebServerResponse as ProtoWebServerResponse,
 };
 
 // Convert Rust InstructionForWebServer to protobuf
@@ -17,6 +18,19 @@ impl From<RustInstructionForWebServer> for ProtoInstructionForWebServer {
             },
             RustInstructionForWebServer::QueryVersion => {
                 instruction_for_web_server::Instruction::QueryVersion(QueryVersionMsg {})
+            },
+            RustInstructionForWebServer::ListConnections => {
+                instruction_for_web_server::Instruction::ListConnections(ListConnectionsMsg {})
+            },
+            RustInstructionForWebServer::DisconnectConnection(id) => {
+                instruction_for_web_server::Instruction::DisconnectConnection(
+                    DisconnectConnectionMsg { id },
+                )
+            },
+            RustInstructionForWebServer::DisconnectToken(token_name) => {
+                instruction_for_web_server::Instruction::DisconnectToken(DisconnectTokenMsg {
+                    token_name,
+                })
             },
         };
 
@@ -38,6 +52,15 @@ impl TryFrom<ProtoInstructionForWebServer> for RustInstructionForWebServer {
             Some(instruction_for_web_server::Instruction::QueryVersion(_)) => {
                 Ok(RustInstructionForWebServer::QueryVersion)
             },
+            Some(instruction_for_web_server::Instruction::ListConnections(_)) => {
+                Ok(RustInstructionForWebServer::ListConnections)
+            },
+            Some(instruction_for_web_server::Instruction::DisconnectConnection(message)) => Ok(
+                RustInstructionForWebServer::DisconnectConnection(message.id),
+            ),
+            Some(instruction_for_web_server::Instruction::DisconnectToken(message)) => Ok(
+                RustInstructionForWebServer::DisconnectToken(message.token_name),
+            ),
             None => Err(anyhow!("Missing instruction in InstructionForWebServer")),
         }
     }
@@ -52,7 +75,17 @@ impl From<WebServerResponse> for ProtoWebServerResponse {
                     version: version_info.version,
                     ip: version_info.ip,
                     port: version_info.port as u32,
+                    fingerprint: version_info.fingerprint,
+                    https: version_info.https,
                 })
+            },
+            WebServerResponse::Connections(connections) => {
+                web_server_response::Response::Connections(ConnectionsResponseMsg {
+                    connections_json: serde_json::to_string(&connections).unwrap_or_default(),
+                })
+            },
+            WebServerResponse::Ack { closed } => {
+                web_server_response::Response::Ack(AckResponseMsg { closed })
             },
         };
 
@@ -73,8 +106,18 @@ impl TryFrom<ProtoWebServerResponse> for WebServerResponse {
                     version: version_msg.version,
                     ip: version_msg.ip,
                     port: version_msg.port as u16,
+                    fingerprint: version_msg.fingerprint,
+                    https: version_msg.https,
                 }))
             },
+            Some(web_server_response::Response::Connections(message)) => {
+                Ok(WebServerResponse::Connections(
+                    serde_json::from_str(&message.connections_json).unwrap_or_default(),
+                ))
+            },
+            Some(web_server_response::Response::Ack(message)) => Ok(WebServerResponse::Ack {
+                closed: message.closed,
+            }),
             None => Err(anyhow!("Missing response in WebServerResponse")),
         }
     }

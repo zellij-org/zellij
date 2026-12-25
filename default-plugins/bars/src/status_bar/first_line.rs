@@ -1,5 +1,5 @@
+use crate::painting::{Ink, PaintStyle, Painted, PaintedLine};
 use crate::status_bar::unstyled_len;
-use ansi_term::ANSIStrings;
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::actions::Action;
 use zellij_tile::prelude::*;
@@ -118,149 +118,157 @@ impl KeyShortcut {
     }
 }
 
+#[derive(Debug, Copy, Clone, PartialEq)]
+pub(crate) enum SegmentRole {
+    Bracket,
+    Key,
+    Hint,
+}
+
+fn segment_style(mode: KeyMode, dimmed: bool, role: SegmentRole) -> PaintStyle {
+    if dimmed {
+        return PaintStyle::new().fg(Ink::Base).italic();
+    }
+    match (mode, role) {
+        (KeyMode::Disabled, _) => PaintStyle::new().fg(Ink::Base).dimmed_keep_color().italic(),
+        (_, SegmentRole::Key) => PaintStyle::new().fg(Ink::Emphasis(0)).bold(),
+        (KeyMode::UnselectedAlternate, SegmentRole::Bracket) => {
+            PaintStyle::new().fg(Ink::Separator).bold()
+        },
+        _ => PaintStyle::new().fg(Ink::Base).bold(),
+    }
+}
+
+pub(crate) fn segment(
+    mode: KeyMode,
+    dimmed: bool,
+    open_start: bool,
+    pieces: &[(SegmentRole, String)],
+) -> String {
+    let painted: Vec<Painted> = pieces
+        .iter()
+        .map(|(role, text)| segment_style(mode, dimmed, *role).paint(text.clone()))
+        .collect();
+    let mut ribbon = PaintedLine(&painted).text().unpadded();
+    if open_start {
+        ribbon = ribbon.open_start();
+    }
+    if !dimmed {
+        ribbon = match mode {
+            KeyMode::Selected => ribbon.selected(),
+            KeyMode::UnselectedAlternate => ribbon.alternate(),
+            _ => ribbon,
+        };
+    }
+    serialize_ribbon(&ribbon)
+}
+
+fn mode_shortcut(
+    key: &KeyShortcut,
+    separator: &str,
+    common_modifiers: &Vec<KeyModifier>,
+    first_tile: bool,
+    key_binding: String,
+    with_hint: bool,
+) -> LinePart {
+    let key_hint = key.full_text();
+    let has_common_modifiers = !common_modifiers.is_empty();
+    let open_start = !has_common_modifiers && first_tile;
+    let start_separator = if open_start { "" } else { separator };
+    let (pieces, len) = if with_hint {
+        (
+            vec![
+                (SegmentRole::Bracket, " <".to_owned()),
+                (SegmentRole::Key, key_binding.clone()),
+                (SegmentRole::Bracket, "> ".to_owned()),
+                (SegmentRole::Hint, format!("{} ", key_hint)),
+            ],
+            display_width(&start_separator)
+                + 2
+                + display_width(&key_binding)
+                + 2
+                + display_width(&key_hint)
+                + 1
+                + display_width(&separator),
+        )
+    } else {
+        (
+            vec![(SegmentRole::Key, format!(" {} ", key_binding))],
+            display_width(&separator)
+                + 1
+                + display_width(&key_binding)
+                + 1
+                + display_width(&separator),
+        )
+    };
+    LinePart {
+        part: segment(key.mode, false, open_start, &pieces),
+        len,
+        ..Default::default()
+    }
+}
+
 fn long_mode_shortcut(
     key: &KeyShortcut,
-    palette: ColoredElements,
     separator: &str,
     common_modifiers: &Vec<KeyModifier>,
     first_tile: bool,
 ) -> LinePart {
-    let key_hint = key.full_text();
-    let has_common_modifiers = !common_modifiers.is_empty();
     let key_binding = match (&key.mode, &key.key) {
         (KeyMode::Disabled, None) => "".to_string(),
         (_, None) => return LinePart::default(),
         (_, Some(_)) => key.letter_shortcut(common_modifiers),
     };
-
-    let colors = match key.mode {
-        KeyMode::Unselected => palette.unselected,
-        KeyMode::UnselectedAlternate => palette.unselected_alternate,
-        KeyMode::Selected => palette.selected,
-        KeyMode::Disabled => palette.disabled,
-    };
-    let start_separator = if !has_common_modifiers && first_tile {
-        ""
-    } else {
-        separator
-    };
-    let prefix_separator = colors.prefix_separator.paint(start_separator);
-    let char_left_separator = colors.char_left_separator.paint(" <".to_string());
-    let char_shortcut = colors.char_shortcut.paint(key_binding.to_string());
-    let char_right_separator = colors.char_right_separator.paint("> ".to_string());
-    let styled_text = colors.styled_text.paint(format!("{} ", key_hint));
-    let suffix_separator = colors.suffix_separator.paint(separator);
-    LinePart {
-        part: ANSIStrings(&[
-            prefix_separator,
-            char_left_separator,
-            char_shortcut,
-            char_right_separator,
-            styled_text,
-            suffix_separator,
-        ])
-        .to_string(),
-        len: display_width(&start_separator)
-            + 2
-            + display_width(&key_binding)
-            + 2
-            + display_width(&key_hint)
-            + 1
-            + display_width(&separator),
-        ..Default::default()
-    }
+    mode_shortcut(
+        key,
+        separator,
+        common_modifiers,
+        first_tile,
+        key_binding,
+        true,
+    )
 }
 
 fn shortened_modifier_shortcut(
     key: &KeyShortcut,
-    palette: ColoredElements,
     separator: &str,
     common_modifiers: &Vec<KeyModifier>,
     first_tile: bool,
 ) -> LinePart {
-    let key_hint = key.full_text();
-    let has_common_modifiers = !common_modifiers.is_empty();
     let key_binding = match (&key.mode, &key.key) {
         (KeyMode::Disabled, None) => "".to_string(),
         (_, None) => return LinePart::default(),
         (_, Some(_)) => key.with_shortened_modifiers(common_modifiers),
     };
-
-    let colors = match key.mode {
-        KeyMode::Unselected => palette.unselected,
-        KeyMode::UnselectedAlternate => palette.unselected_alternate,
-        KeyMode::Selected => palette.selected,
-        KeyMode::Disabled => palette.disabled,
-    };
-    let start_separator = if !has_common_modifiers && first_tile {
-        ""
-    } else {
-        separator
-    };
-    let prefix_separator = colors.prefix_separator.paint(start_separator);
-    let char_left_separator = colors.char_left_separator.paint(" <".to_string());
-    let char_shortcut = colors.char_shortcut.paint(key_binding.to_string());
-    let char_right_separator = colors.char_right_separator.paint("> ".to_string());
-    let styled_text = colors.styled_text.paint(format!("{} ", key_hint));
-    let suffix_separator = colors.suffix_separator.paint(separator);
-    LinePart {
-        part: ANSIStrings(&[
-            prefix_separator,
-            char_left_separator,
-            char_shortcut,
-            char_right_separator,
-            styled_text,
-            suffix_separator,
-        ])
-        .to_string(),
-        len: display_width(&start_separator)
-            + 2
-            + display_width(&key_binding)
-            + 2
-            + display_width(&key_hint)
-            + 1
-            + display_width(&separator),
-        ..Default::default()
-    }
+    mode_shortcut(
+        key,
+        separator,
+        common_modifiers,
+        first_tile,
+        key_binding,
+        true,
+    )
 }
 
 fn short_mode_shortcut(
     key: &KeyShortcut,
-    palette: ColoredElements,
     separator: &str,
     common_modifiers: &Vec<KeyModifier>,
     first_tile: bool,
 ) -> LinePart {
-    let has_common_modifiers = !common_modifiers.is_empty();
     let key_binding = match (&key.mode, &key.key) {
         (KeyMode::Disabled, None) => "".to_string(),
         (_, None) => return LinePart::default(),
         (_, Some(_)) => key.letter_shortcut(common_modifiers),
     };
-
-    let colors = match key.mode {
-        KeyMode::Unselected => palette.unselected,
-        KeyMode::UnselectedAlternate => palette.unselected_alternate,
-        KeyMode::Selected => palette.selected,
-        KeyMode::Disabled => palette.disabled,
-    };
-    let start_separator = if !has_common_modifiers && first_tile {
-        ""
-    } else {
-        separator
-    };
-    let prefix_separator = colors.prefix_separator.paint(start_separator);
-    let char_shortcut = colors.char_shortcut.paint(format!(" {} ", key_binding));
-    let suffix_separator = colors.suffix_separator.paint(separator);
-    LinePart {
-        part: ANSIStrings(&[prefix_separator, char_shortcut, suffix_separator]).to_string(),
-        len: display_width(&separator)
-            + 1
-            + display_width(&key_binding)
-            + 1
-            + display_width(&separator),
-        ..Default::default()
-    }
+    mode_shortcut(
+        key,
+        separator,
+        common_modifiers,
+        first_tile,
+        key_binding,
+        false,
+    )
 }
 
 fn key_indicators(
@@ -273,7 +281,7 @@ fn key_indicators(
     let (shared_modifiers, mut line_part) = superkey(palette, separator, mode_info);
     for key in keys {
         let line_empty = line_part.len == 0;
-        let key = long_mode_shortcut(key, palette, separator, &shared_modifiers, line_empty);
+        let key = long_mode_shortcut(key, separator, &shared_modifiers, line_empty);
         line_part.part = format!("{}{}", line_part.part, key.part);
         line_part.len += key.len;
     }
@@ -284,8 +292,7 @@ fn key_indicators(
     line_part = superkey(palette, separator, mode_info).1;
     for key in keys {
         let line_empty = line_part.len == 0;
-        let key =
-            shortened_modifier_shortcut(key, palette, separator, &shared_modifiers, line_empty);
+        let key = shortened_modifier_shortcut(key, separator, &shared_modifiers, line_empty);
         line_part.part = format!("{}{}", line_part.part, key.part);
         line_part.len += key.len;
     }
@@ -296,7 +303,7 @@ fn key_indicators(
     line_part = superkey(palette, separator, mode_info).1;
     for key in keys {
         let line_empty = line_part.len == 0;
-        let key = short_mode_shortcut(key, palette, separator, &shared_modifiers, line_empty);
+        let key = short_mode_shortcut(key, separator, &shared_modifiers, line_empty);
         line_part.part = format!("{}{}", line_part.part, key.part);
         line_part.len += key.len;
     }
@@ -314,14 +321,10 @@ fn swap_layout_keycode(mode_info: &ModeInfo) -> LinePart {
         &mode_keybinds,
         &[&[Action::PreviousSwapLayout], &[Action::NextSwapLayout]],
     );
-    let prev_next_keys_indicator = style_key_with_modifier(
-        &prev_next_keys,
-        &mode_info.style.colors,
-        Some(mode_info.style.colors.text_unselected.background),
-    );
-    let keycode = ANSIStrings(&prev_next_keys_indicator);
+    let prev_next_keys_indicator = style_key_with_modifier(&prev_next_keys);
+    let keycode = PaintedLine(&prev_next_keys_indicator);
     let len = unstyled_len(&keycode);
-    let part = keycode.to_string();
+    let part = keycode.opaque();
     LinePart {
         part,
         len,
@@ -335,7 +338,6 @@ fn swap_layout_status(
     is_swap_layout_damaged: bool,
     mode_info: &ModeInfo,
     colored_elements: ColoredElements,
-    separator: &str,
 ) -> Option<LinePart> {
     match swap_layout_name {
         Some(swap_layout_name) => {
@@ -343,35 +345,18 @@ fn swap_layout_status(
             swap_layout_name.make_ascii_uppercase();
             let keycode = swap_layout_keycode(mode_info);
             let swap_layout_name_len = display_width(&swap_layout_name) + 3;
-            macro_rules! style_swap_layout_indicator {
-                ($style_name:ident) => {{
-                    (
-                        colored_elements
-                            .$style_name
-                            .prefix_separator
-                            .paint(separator),
-                        colored_elements
-                            .$style_name
-                            .styled_text
-                            .paint(&swap_layout_name),
-                        colored_elements
-                            .$style_name
-                            .suffix_separator
-                            .paint(separator),
-                    )
-                }};
-            }
-            let (prefix_separator, swap_layout_name, suffix_separator) =
-                if mode_info.mode == InputMode::Locked {
-                    style_swap_layout_indicator!(disabled)
-                } else if is_swap_layout_damaged {
-                    style_swap_layout_indicator!(unselected)
-                } else {
-                    style_swap_layout_indicator!(selected)
-                };
-            let swap_layout_indicator = format!(
-                "{}{}{}",
-                prefix_separator, swap_layout_name, suffix_separator
+            let segment_mode = if mode_info.mode == InputMode::Locked {
+                KeyMode::Disabled
+            } else if is_swap_layout_damaged {
+                KeyMode::Unselected
+            } else {
+                KeyMode::Selected
+            };
+            let swap_layout_indicator = segment(
+                segment_mode,
+                false,
+                false,
+                &[(SegmentRole::Hint, swap_layout_name.clone())],
             );
             let (part, full_len) = if mode_info.mode == InputMode::Locked {
                 (format!("{}", swap_layout_indicator), swap_layout_name_len)
@@ -380,9 +365,9 @@ fn swap_layout_status(
                     format!(
                         "{}{}{}{}",
                         keycode,
-                        colored_elements.superkey_prefix.paint(" "),
+                        PaintedLine(&[colored_elements.superkey_prefix.paint(" ")]).opaque(),
                         swap_layout_indicator,
-                        colored_elements.superkey_prefix.paint(" ")
+                        PaintedLine(&[colored_elements.superkey_prefix.paint(" ")]).opaque()
                     ),
                     keycode.len + swap_layout_name_len + 1,
                 )
@@ -487,7 +472,7 @@ pub fn superkey(
     (
         common_modifiers,
         LinePart {
-            part: ANSIStrings(&[prefix, suffix_separator]).to_string(),
+            part: PaintedLine(&[prefix, suffix_separator]).opaque(),
             len: display_width(&prefix_text) + display_width(&separator),
             ..Default::default()
         },
@@ -549,8 +534,7 @@ pub fn first_line(
     max_len: usize,
     separator: &str,
 ) -> LinePart {
-    let supports_arrow_fonts = !help.capabilities.arrow_fonts;
-    let colored_elements = color_elements(help.style.colors, !supports_arrow_fonts, false);
+    let colored_elements = color_elements(false);
     let binds = &help.get_mode_keybinds();
     let mut default_keys = vec![
         KeyShortcut::new(
@@ -660,12 +644,11 @@ pub fn first_line(
                 tab_info.is_swap_layout_dirty,
                 help,
                 colored_elements,
-                separator,
             ) {
                 remaining_space -= swap_layout_status.len;
                 for _ in 0..remaining_space {
                     key_indicators.part.push_str(
-                        &ANSIStrings(&[colored_elements.superkey_prefix.paint(" ")]).to_string(),
+                        &PaintedLine(&[colored_elements.superkey_prefix.paint(" ")]).opaque(),
                     );
                     key_indicators.len += 1;
                 }
@@ -680,18 +663,8 @@ pub fn first_line(
 mod tests {
     use super::*;
 
-    fn colored_elements() -> ColoredElements {
-        let palette = Styling::default();
-        color_elements(palette, false, false)
-    }
-
-    fn unstyle(line_part: LinePart) -> String {
-        let string = line_part.to_string();
-
-        let re = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
-        let string = re.replace_all(&string, "".to_string());
-
-        string.to_string()
+    fn plain_text(line_part: LinePart) -> String {
+        crate::painting::visible_text(&line_part.to_string())
     }
 
     #[test]
@@ -701,12 +674,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
@@ -716,12 +688,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
@@ -731,21 +702,19 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
     fn long_mode_shortcut_selected_without_binding() {
         let key = KeyShortcut::new(KeyMode::Selected, KeyAction::Session, None);
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
     }
@@ -757,12 +726,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], true);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], true);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, " <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
@@ -772,12 +740,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![KeyModifier::Ctrl], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![KeyModifier::Ctrl], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
@@ -787,12 +754,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <Ctrl 0> SESSION +".to_string());
+        assert_eq!(ret, " <Ctrl 0> SESSION ".to_string());
     }
 
     #[test]
@@ -802,23 +768,21 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
     fn long_mode_shortcut_disabled_without_binding() {
         let key = KeyShortcut::new(KeyMode::Disabled, KeyAction::Session, None);
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <> SESSION +".to_string());
+        assert_eq!(ret, " <> SESSION ".to_string());
     }
 
     #[test]
@@ -828,12 +792,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
-        let color = colored_elements();
 
-        let ret = long_mode_shortcut(&key, color, "+", &vec![KeyModifier::Ctrl], true);
-        let ret = unstyle(ret);
+        let ret = long_mode_shortcut(&key, "+", &vec![KeyModifier::Ctrl], true);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ <0> SESSION +".to_string());
+        assert_eq!(ret, " <0> SESSION ".to_string());
     }
 
     #[test]
@@ -843,12 +806,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ 0 +".to_string());
+        assert_eq!(ret, " 0 ".to_string());
     }
 
     #[test]
@@ -858,12 +820,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ Ctrl 0 +".to_string());
+        assert_eq!(ret, " Ctrl 0 ".to_string());
     }
 
     #[test]
@@ -873,12 +834,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0')).with_ctrl_modifier()),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![KeyModifier::Ctrl], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![KeyModifier::Ctrl], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ 0 +".to_string());
+        assert_eq!(ret, " 0 ".to_string());
     }
 
     #[test]
@@ -888,12 +848,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], true);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], true);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, " 0 +".to_string());
+        assert_eq!(ret, " 0 ".to_string());
     }
 
     #[test]
@@ -903,12 +862,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ 0 +".to_string());
+        assert_eq!(ret, " 0 ".to_string());
     }
 
     #[test]
@@ -918,12 +876,11 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ 0 +".to_string());
+        assert_eq!(ret, " 0 ".to_string());
     }
 
     #[test]
@@ -933,21 +890,19 @@ mod tests {
             KeyAction::Session,
             Some(KeyWithModifier::new(BareKey::Char('0'))),
         );
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, "+ 0 +".to_string());
+        assert_eq!(ret, " 0 ".to_string());
     }
 
     #[test]
     fn short_mode_shortcut_selected_without_binding() {
         let key = KeyShortcut::new(KeyMode::Selected, KeyAction::Session, None);
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
     }
@@ -955,10 +910,9 @@ mod tests {
     #[test]
     fn short_mode_shortcut_unselected_without_binding() {
         let key = KeyShortcut::new(KeyMode::Unselected, KeyAction::Session, None);
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
     }
@@ -966,10 +920,9 @@ mod tests {
     #[test]
     fn short_mode_shortcut_unselected_alternate_without_binding() {
         let key = KeyShortcut::new(KeyMode::UnselectedAlternate, KeyAction::Session, None);
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
     }
@@ -977,10 +930,9 @@ mod tests {
     #[test]
     fn short_mode_shortcut_disabled_without_binding() {
         let key = KeyShortcut::new(KeyMode::Selected, KeyAction::Session, None);
-        let color = colored_elements();
 
-        let ret = short_mode_shortcut(&key, color, "+", &vec![], false);
-        let ret = unstyle(ret);
+        let ret = short_mode_shortcut(&key, "+", &vec![], false);
+        let ret = plain_text(ret);
 
         assert_eq!(ret, "".to_string());
     }
@@ -1001,12 +953,9 @@ mod tests {
         };
 
         let ret = first_line(&mode_info, None, 500, ">");
-        let ret = unstyle(ret);
+        let ret = plain_text(ret);
 
-        assert_eq!(
-            ret,
-            " Ctrl + >> <a> PANE >> <b> RESIZE >> <c> MOVE >".to_string()
-        );
+        assert_eq!(ret, " Ctrl + > <a> PANE  <b> RESIZE  <c> MOVE ".to_string());
     }
 
     #[test]
@@ -1025,11 +974,11 @@ mod tests {
         };
 
         let ret = first_line(&mode_info, None, 500, ">");
-        let ret = unstyle(ret);
+        let ret = plain_text(ret);
 
         assert_eq!(
             ret,
-            " <Ctrl a> PANE >> <Ctrl b> RESIZE >> <c> MOVE >".to_string()
+            " <Ctrl a> PANE  <Ctrl b> RESIZE  <c> MOVE ".to_string()
         );
     }
 
@@ -1051,12 +1000,11 @@ mod tests {
         };
 
         let ret = first_line(&mode_info, None, 500, ">");
-        let ret = unstyle(ret);
+        let ret = plain_text(ret);
 
         assert_eq!(
             ret,
-            " <Ctrl a> LOCK >> <BACKSPACE> PANE >> <ENTER> TAB >> <TAB> RESIZE >> <←> MOVE >"
-                .to_string()
+            " <Ctrl a> LOCK  <BACKSPACE> PANE  <ENTER> TAB  <TAB> RESIZE  <←> MOVE ".to_string()
         );
     }
 
@@ -1078,9 +1026,9 @@ mod tests {
         };
 
         let ret = first_line(&mode_info, None, 50, ">");
-        let ret = unstyle(ret);
+        let ret = plain_text(ret);
 
-        assert_eq!(ret, " Ctrl + >> a >> b >> c >> d >> e >".to_string());
+        assert_eq!(ret, " Ctrl + > a  b  c  d  e ".to_string());
     }
 
     #[test]
@@ -1099,7 +1047,7 @@ mod tests {
         };
 
         let ret = first_line(&mode_info, None, 30, "");
-        let ret = unstyle(ret);
+        let ret = plain_text(ret);
 
         assert_eq!(ret, " Ctrl +  a  b  c ".to_string());
     }

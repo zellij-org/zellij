@@ -69,6 +69,7 @@ pub enum HostReply {
     SixelSupport(bool),
     GraphemeClusterMode(u8),
     ProgramStatusSupport,
+    TerminalName(String),
 }
 
 /// Retained alias for the pre-refactor type name used by other modules in
@@ -215,6 +216,92 @@ struct QueryBatch {
 }
 
 pub const PRIMARY_DA_QUERY: &[u8] = b"\x1b[c";
+pub const TERMINAL_NAME_QUERY: &str = "\u{1b}[>q";
+const TERMINAL_NAME_REPLY_HEADER: &[u8] = b"\x1bP>|";
+const TERMINAL_NAME_REPLY_MAX_BYTES: usize = 256;
+
+#[derive(Debug, Default)]
+pub struct TerminalNameExtractor {
+    partial: Vec<u8>,
+}
+
+impl TerminalNameExtractor {
+    pub fn new() -> Self {
+        TerminalNameExtractor::default()
+    }
+
+    pub fn extract(&mut self, bytes: &[u8]) -> (Vec<u8>, Option<String>) {
+        let mut working = std::mem::take(&mut self.partial);
+        working.extend_from_slice(bytes);
+        let mut out = Vec::with_capacity(working.len());
+        let mut name = None;
+        let mut i = 0;
+        while i < working.len() {
+            let rest = &working[i..];
+            if rest[0] != 0x1b {
+                out.push(rest[0]);
+                i += 1;
+                continue;
+            }
+            match terminal_name_reply_status(rest) {
+                SeqStatus::Complete(len) => {
+                    let body = &rest[TERMINAL_NAME_REPLY_HEADER.len()..len - 2];
+                    name = Some(String::from_utf8_lossy(body).into_owned());
+                    i += len;
+                },
+                SeqStatus::NeedMore => {
+                    self.partial = rest.to_vec();
+                    return (out, name);
+                },
+                SeqStatus::Malformed => {
+                    out.push(rest[0]);
+                    i += 1;
+                },
+            }
+        }
+        (out, name)
+    }
+
+    pub fn partial_bytes(&self) -> &[u8] {
+        &self.partial
+    }
+
+    pub fn take_partial(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.partial)
+    }
+}
+
+fn terminal_name_reply_status(buf: &[u8]) -> SeqStatus {
+    let header_len = TERMINAL_NAME_REPLY_HEADER.len();
+    if buf.len() < header_len {
+        return if TERMINAL_NAME_REPLY_HEADER.starts_with(buf) && buf.len() > 2 {
+            SeqStatus::NeedMore
+        } else {
+            SeqStatus::Malformed
+        };
+    }
+    if &buf[..header_len] != TERMINAL_NAME_REPLY_HEADER {
+        return SeqStatus::Malformed;
+    }
+    let mut i = header_len;
+    while i < buf.len() && i < TERMINAL_NAME_REPLY_MAX_BYTES {
+        match buf[i] {
+            0x1b => {
+                return match buf.get(i + 1) {
+                    Some(&b'\\') => SeqStatus::Complete(i + 2),
+                    Some(_) => SeqStatus::Malformed,
+                    None => SeqStatus::NeedMore,
+                }
+            },
+            _ => i += 1,
+        }
+    }
+    if i >= TERMINAL_NAME_REPLY_MAX_BYTES {
+        SeqStatus::Malformed
+    } else {
+        SeqStatus::NeedMore
+    }
+}
 
 const UNANSWERED_BATCH_EXPIRY: Duration = Duration::from_secs(5);
 
@@ -349,6 +436,7 @@ pub struct StdinAnsiParser {
     partial_csi: Vec<u8>,
     partial_paste: Vec<u8>,
     nested_frame_extractor: nested_session::NestedFrameExtractor,
+    terminal_name_extractor: TerminalNameExtractor,
     in_bracketed_paste: bool,
     startup_kitty_probe: StartupKittyProbe,
     startup_kitty_zlib_probe: StartupKittyProbe,
@@ -378,6 +466,7 @@ impl StdinAnsiParser {
             partial_csi: Vec::new(),
             partial_paste: Vec::new(),
             nested_frame_extractor: nested_session::NestedFrameExtractor::new(),
+            terminal_name_extractor: TerminalNameExtractor::new(),
             in_bracketed_paste: false,
             startup_kitty_probe: StartupKittyProbe::NotSent,
             startup_kitty_zlib_probe: StartupKittyProbe::NotSent,
@@ -576,7 +665,11 @@ impl StdinAnsiParser {
         let (bytes, nested_frames) = self.nested_frame_extractor.extract(bytes);
         let bytes = &bytes[..];
         out.nested_frames = nested_frames;
-        let sanitized = self.extract_kitty_probe_reply(bytes, &mut out.replies);
+        let (bytes, terminal_name) = self.terminal_name_extractor.extract(bytes);
+        if let Some(terminal_name) = terminal_name {
+            out.replies.push(HostReply::TerminalName(terminal_name));
+        }
+        let sanitized = self.extract_kitty_probe_reply(&bytes, &mut out.replies);
         // Collect events first (borrow-splits the InputParser across the
         // callback and the post-processing mutations).
         let mut events = Vec::new();
@@ -729,6 +822,7 @@ impl StdinAnsiParser {
             || !self.partial_csi.is_empty()
             || !self.partial_paste.is_empty()
             || !self.nested_frame_extractor.partial_bytes().is_empty()
+            || !self.terminal_name_extractor.partial_bytes().is_empty()
             || !self.partial_apc.is_empty();
         out
     }
@@ -743,7 +837,17 @@ impl StdinAnsiParser {
     }
 
     fn classify_partial(&self) -> PendingPartial {
-        if !self.partial_paste.is_empty() || !self.partial_apc.is_empty() {
+        if !self.terminal_name_extractor.partial_bytes().is_empty() {
+            if self.terminal_name_extractor.partial_bytes().len()
+                <= TERMINAL_NAME_REPLY_HEADER.len()
+                && self.partial_paste.is_empty()
+                && self.partial_apc.is_empty()
+            {
+                PendingPartial::BareIntroducer
+            } else {
+                PendingPartial::ReplyInProgress
+            }
+        } else if !self.partial_paste.is_empty() || !self.partial_apc.is_empty() {
             PendingPartial::ReplyInProgress
         } else if self.partial_csi.is_empty()
             && self.partial_osc.is_empty()
@@ -776,7 +880,9 @@ impl StdinAnsiParser {
     fn take_fast_partial(&mut self) -> Vec<u8> {
         match self.pending_partial() {
             PendingPartial::LoneEsc | PendingPartial::BareIntroducer => {
-                if !self.nested_frame_extractor.partial_bytes().is_empty() {
+                if !self.terminal_name_extractor.partial_bytes().is_empty() {
+                    self.terminal_name_extractor.take_partial()
+                } else if !self.nested_frame_extractor.partial_bytes().is_empty() {
                     self.nested_frame_extractor.take_partial()
                 } else if !self.partial_osc.is_empty() {
                     std::mem::take(&mut self.partial_osc)
@@ -791,17 +897,20 @@ impl StdinAnsiParser {
     pub fn finalize_force(&mut self) -> Vec<u8> {
         self.in_bracketed_paste = false;
         let mut partial_nested_frame = self.nested_frame_extractor.take_partial();
+        let mut partial_terminal_name = self.terminal_name_extractor.take_partial();
         let mut out = Vec::with_capacity(
             self.partial_osc.len()
                 + self.partial_csi.len()
                 + self.partial_paste.len()
                 + partial_nested_frame.len()
+                + partial_terminal_name.len()
                 + self.partial_apc.len(),
         );
         out.append(&mut self.partial_osc);
         out.append(&mut self.partial_csi);
         out.append(&mut self.partial_paste);
         out.append(&mut partial_nested_frame);
+        out.append(&mut partial_terminal_name);
         out.append(&mut self.partial_apc);
         if !out.is_empty() {
             self.inner = InputParser::new();

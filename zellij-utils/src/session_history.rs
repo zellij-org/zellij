@@ -98,6 +98,8 @@ pub struct SessionHistoryInfo {
     pub arrived_from: Option<String>,
     pub arrival: Option<SessionArrival>,
     pub arrived_at_ms: u64,
+    #[serde(default)]
+    pub home: Option<String>,
 }
 
 impl SessionHistoryInfo {
@@ -257,10 +259,12 @@ impl SessionHistory {
     }
     fn trim(&mut self) {
         while self.back.len() + self.forward.len() > SESSION_HISTORY_LIMIT {
-            if !self.back.is_empty() {
-                self.back.remove(0);
-            } else {
+            if let Some(index) = self.back.iter().position(|name| !is_home(name)) {
+                self.back.remove(index);
+            } else if !self.forward.is_empty() {
                 self.forward.remove(0);
+            } else {
+                break;
             }
         }
         if let Some(last) = self.last.clone() {
@@ -268,6 +272,103 @@ impl SessionHistory {
                 self.last = None;
             }
         }
+    }
+}
+
+const HOME_PREFIX: &str = "/home\t";
+const REMOTE_PREFIX: &str = "/remote\t";
+const MAX_LABEL_CHARS: usize = 80;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryEntry<'a> {
+    Local(&'a str),
+    Home { label: &'a str },
+    Remote { url: &'a str, session: &'a str },
+}
+
+impl<'a> HistoryEntry<'a> {
+    pub fn parse(name: &'a str) -> Self {
+        if let Some(label) = name.strip_prefix(HOME_PREFIX) {
+            return HistoryEntry::Home { label };
+        }
+        if let Some((url, session)) = name
+            .strip_prefix(REMOTE_PREFIX)
+            .and_then(|rest| rest.split_once('\t'))
+        {
+            return HistoryEntry::Remote { url, session };
+        }
+        HistoryEntry::Local(name)
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self, HistoryEntry::Local(_))
+    }
+
+    pub fn display(&self) -> String {
+        match self {
+            HistoryEntry::Local(name) => (*name).to_owned(),
+            HistoryEntry::Home { label } => (*label).to_owned(),
+            HistoryEntry::Remote { url, session } => {
+                format!("{} on {}", session, crate::remote::host_part(url))
+            },
+        }
+    }
+}
+
+fn clean_label(label: &str) -> String {
+    label
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_LABEL_CHARS)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+pub fn home_entry(label: &str) -> Option<String> {
+    let label = clean_label(label);
+    if label.is_empty() {
+        None
+    } else {
+        Some(format!("{}{}", HOME_PREFIX, label))
+    }
+}
+
+pub fn remote_entry(url: &str, session: &str) -> String {
+    format!(
+        "{}{}\t{}",
+        REMOTE_PREFIX,
+        clean_label(url),
+        session.replace(['\t', '\n'], " ")
+    )
+}
+
+pub fn is_home(name: &str) -> bool {
+    name.starts_with(HOME_PREFIX)
+}
+
+pub fn is_local(name: &str) -> bool {
+    HistoryEntry::parse(name).is_local()
+}
+
+pub fn display_name(name: &str) -> String {
+    HistoryEntry::parse(name).display()
+}
+
+impl SessionHistoryInfo {
+    pub fn for_display(mut self) -> Self {
+        self.home = self
+            .back
+            .iter()
+            .chain(self.forward.iter())
+            .chain(self.arrived_from.iter())
+            .find(|name| is_home(name))
+            .map(|name| display_name(name));
+        self.previous = self.previous.as_deref().map(display_name);
+        self.back = self.back.iter().map(|name| display_name(name)).collect();
+        self.forward = self.forward.iter().map(|name| display_name(name)).collect();
+        self.arrived_from = self.arrived_from.as_deref().map(display_name);
+        self
     }
 }
 
@@ -292,6 +393,46 @@ pub fn next_session_after<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entries_for_other_machines_never_look_like_a_local_session() {
+        let home = home_entry("A-laptop on laptop").unwrap();
+        let remote = remote_entry("https://box:8082", "api");
+        assert!(crate::sessions::validate_session_name(&home).is_err());
+        assert!(crate::sessions::validate_session_name(&remote).is_err());
+        assert_eq!(
+            HistoryEntry::parse(&home),
+            HistoryEntry::Home {
+                label: "A-laptop on laptop"
+            }
+        );
+        assert_eq!(
+            HistoryEntry::parse(&remote),
+            HistoryEntry::Remote {
+                url: "https://box:8082",
+                session: "api"
+            }
+        );
+        assert_eq!(display_name(&remote), "api on box:8082");
+        assert_eq!(display_name("work"), "work");
+        assert_eq!(
+            home_entry("\u{1b}[31m "),
+            Some(format!("{}[31m", HOME_PREFIX))
+        );
+        assert_eq!(home_entry("  "), None);
+    }
+
+    #[test]
+    fn the_way_home_survives_a_long_history() {
+        let home = home_entry("A-laptop on laptop").unwrap();
+        let mut history = SessionHistory::default();
+        history.record_switch(&home, "s0");
+        for index in 0..(SESSION_HISTORY_LIMIT + 5) {
+            history.record_switch(&format!("s{}", index), &format!("s{}", index + 1));
+        }
+        assert!(history.back.contains(&home));
+        assert!(history.back.len() + history.forward.len() <= SESSION_HISTORY_LIMIT);
+    }
 
     #[test]
     fn next_session_follows_name_order_and_wraps() {

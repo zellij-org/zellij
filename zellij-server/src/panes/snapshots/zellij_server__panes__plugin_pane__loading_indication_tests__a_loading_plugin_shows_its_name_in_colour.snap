@@ -1,0 +1,12 @@
+---
+source: zellij-server/src/panes/plugin_pane.rs
+expression: styled_screen_of(&pane)
+---
+ 0 │Loading my-plugin..                     │
+   │........aaaaaaaaa.......................│
+ 1 │                                        │
+   │........................................│
+ 2 │                                        │
+   │........................................│
+
+a: fg=rgb(60,215,200) bold

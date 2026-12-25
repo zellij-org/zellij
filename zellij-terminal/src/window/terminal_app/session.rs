@@ -114,6 +114,9 @@ impl App {
     }
 
     pub(in crate::window) fn set_title(&mut self, title: String) {
+        if self.fixed_title {
+            return;
+        }
         self.title = title;
         if let Some(surfaces) = &self.surfaces {
             surfaces.window.set_title(&self.title);
@@ -130,6 +133,9 @@ impl App {
         let Some(title) = self.state.take_title() else {
             return;
         };
+        if self.fixed_title {
+            return;
+        }
         self.program_title = title.is_some();
         let title = title.unwrap_or_else(|| self.title.clone());
         if let Some(surfaces) = &self.surfaces {
@@ -141,8 +147,11 @@ impl App {
         if name.is_empty() || name == self.session_name {
             return;
         }
-        self.title = window_title(&name);
         self.session_name = name;
+        if self.fixed_title {
+            return;
+        }
+        self.title = window_title(&self.session_name);
         if self.program_title {
             return;
         }
@@ -193,8 +202,14 @@ impl App {
             return Followed::HandedOver(handover_to(window, target));
         }
         let geometry = self.geometry.get();
+        let way_back = if target.remote_url.is_some() {
+            target.way_back().or_else(|| self.way_back.clone())
+        } else {
+            None
+        };
         match session.reconnect(&target, geometry) {
             Ok(connection) => {
+                self.way_back = way_back;
                 let session_name = connection.session_name.clone();
                 self.remote_session = connection.remote;
                 self.sender = Some(connection.sender.clone());
@@ -270,6 +285,11 @@ impl App {
     pub(in crate::window) fn session_ended(&mut self, ending: Ending) -> bool {
         if let Ending::Switched(to) = ending {
             return self.follow(Some(to), None) == Followed::Ended;
+        }
+        if !self.leaving {
+            if let Some(way_back) = self.way_back.take() {
+                return self.follow(Some(way_back), None) == Followed::Ended;
+            }
         }
         self.stop_momentum();
         if let Some(session) = self.session.as_mut() {

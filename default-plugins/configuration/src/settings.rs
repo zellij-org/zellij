@@ -977,6 +977,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "ask",
             Everyone,
         ),
+        SettingKey::NestedSessionHostCheck => info(
+            "Check the host before announcing",
+            "Only announce this session to a terminal that identifies itself as Zellij",
+            Toggle,
+            "true",
+            Everyone,
+        ),
         SettingKey::ScrollBufferSize => info(
             "Scrollback lines",
             "Lines kept in each pane's scrollback",
@@ -1087,6 +1094,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "true",
             Everyone,
         ),
+        SettingKey::RedactDiagnostics => info(
+            "Redact diagnostics",
+            "Leave text from outside Zellij out of diagnostics (DevTools, dump-diagnostics): plugins' arguments, paths, URLs and error details, which stay in Zellij's log, and pane titles. Plugins' own names remain. Off, every diagnostics reader sees full details. For the whole session: on while any client turns it on",
+            Toggle,
+            "true",
+            Everyone,
+        ),
         SettingKey::ShowReleaseNotes => info(
             "Release notes",
             "Show release notes after an upgrade",
@@ -1131,7 +1145,7 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
         ),
         SettingKey::WebSharing => info(
             "Web sharing",
-            "Whether new sessions can be shared in a browser",
+            "Whether read-only web logins can watch new sessions (full logins reach every session unless disabled)",
             Choice(&["on", "off", "disabled"]),
             "off",
             Everyone,
@@ -1317,6 +1331,13 @@ fn describe_entry(key: SettingKey) -> SettingInfo {
             "Join character sequences into ligatures when the font has them",
             Toggle,
             "true",
+            OnlyYou,
+        ),
+        SettingKey::TerminalBidi => info(
+            "Bidirectional text",
+            "Reorder and shape right-to-left text; ltr keeps rows left-to-right, auto detects direction per row, off disables it",
+            Choice(&["ltr", "auto", "off"]),
+            "ltr",
             OnlyYou,
         ),
         SettingKey::TerminalFontFeatures => info(
@@ -1900,7 +1921,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         ShowStartupTips | ShowReleaseNotes | ShowSetupScreen => (C::General, "Startup"),
         OnQuit | OnForceClose => (C::General, "Quitting"),
         DefaultShell | DefaultCwd | DefaultLayout => (C::General, "Starting points"),
-        NestedSessionHandling => (C::General, "Nested sessions"),
+        NestedSessionHandling | NestedSessionHostCheck => (C::General, "Nested sessions"),
         Theme | ThemeDark | ThemeLight | ExplicitThemeHue => (C::Appearance, "Theme"),
         SimplifiedUi | VisualBell => (C::Appearance, "Interface"),
         PaneFrames | PaneFrameStyle | FrameRoundedCorners | FrameHideSessionName => {
@@ -1983,6 +2004,7 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         | TerminalFontWeight
         | TerminalSystemFonts
         | TerminalLigatures
+        | TerminalBidi
         | TerminalFontFeatures => (C::ZellijTerminal, "Font"),
         TerminalCursorStyle | TerminalCursorBlink | TerminalCursorUnfocusedHollow => {
             (C::ZellijTerminal, "Cursor")
@@ -2066,9 +2088,9 @@ pub fn placement(key: SettingKey) -> (Category, &'static str) {
         Themes => (C::Themes, ""),
         LayoutDir | ThemeDir | KeybindsDir => (C::Advanced, "Folders"),
         SupportKittyGraphicsProtocol => (C::Advanced, "Terminal support"),
-        DangerouslyEnablePasteBufferRead | DangerouslyAllowWebServingWithoutACertificate => {
-            (C::Advanced, "Security")
-        },
+        DangerouslyEnablePasteBufferRead
+        | DangerouslyAllowWebServingWithoutACertificate
+        | RedactDiagnostics => (C::Advanced, "Security"),
     }
 }
 
