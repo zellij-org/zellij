@@ -11,7 +11,7 @@ use crate::panes::{
 };
 use crate::pty::VteBytes;
 use crate::route::NotificationEnd;
-use crate::tab::{AdjustedInput, GuestChoiceIndicator, Pane};
+use crate::tab::{without_control_bytes, AdjustedInput, AdjustedPaste, GuestChoiceIndicator, Pane};
 use crate::vt_parser;
 use crate::ClientId;
 use std::cell::RefCell;
@@ -234,6 +234,7 @@ impl Pane for TerminalPane {
     }
     fn handle_pty_bytes(&mut self, bytes: VteBytes) {
         self.set_should_render(true);
+        self.grid.forget_cursor_pulled_back_by_reflow();
         let bytes = if std::mem::take(&mut self.held_escape) {
             let mut joined = Vec::with_capacity(bytes.len() + 1);
             joined.push(0x1b);
@@ -366,6 +367,26 @@ impl Pane for TerminalPane {
             self.grid.synchronized_render_deadline()
         } else {
             None
+        }
+    }
+    fn adjust_paste(
+        &mut self,
+        text: Vec<u8>,
+        client_id: Option<ClientId>,
+    ) -> Option<AdjustedPaste> {
+        self.reset_selection(client_id);
+        let in_guest_modal = client_id.is_some_and(|c| self.guest_modal.contains_key(&c));
+        if self.is_held.is_some() || in_guest_modal {
+            return None;
+        }
+        let text = without_control_bytes(text);
+        if self.grid.bracketed_paste_mode {
+            let mut framed = BRACKETED_PASTE_BEGIN.to_vec();
+            framed.extend(text);
+            framed.extend_from_slice(BRACKETED_PASTE_END);
+            Some(AdjustedPaste::WriteBytesToTerminal(framed))
+        } else {
+            Some(AdjustedPaste::WriteBytesToTerminal(text))
         }
     }
     fn adjust_input_to_terminal(
@@ -1229,6 +1250,12 @@ impl Pane for TerminalPane {
     fn is_alternate_mode_active(&self) -> bool {
         self.grid.is_alternate_mode_active()
     }
+    fn grid_diagnostics(&self) -> Option<zellij_utils::diagnostics::GridDiagnostics> {
+        Some(self.grid.diagnostics())
+    }
+    fn grid_count(&self) -> usize {
+        1
+    }
     fn hold(&mut self, exit_status: Option<i32>, is_first_run: bool, run_command: RunCommand) {
         self.invoked_with = Some(Run::Command(run_command.clone()));
         self.is_held = Some((exit_status, is_first_run, run_command));
@@ -1817,7 +1844,10 @@ impl TerminalPane {
         raw_input_bytes: Vec<u8>,
         raw_input_bytes_are_kitty: bool,
     ) -> Option<AdjustedInput> {
-        if raw_input_bytes_are_kitty || key.is_none() {
+        // A key can come without its bytes: in a plugin, `actions_from_cli` leaves `send-keys`'
+        // bytes empty (its build of zellij-utils doesn't encode keys). The key is encoded here.
+        let key_without_bytes = key.is_some() && raw_input_bytes.is_empty();
+        if (raw_input_bytes_are_kitty && !key_without_bytes) || key.is_none() {
             Some(AdjustedInput::WriteBytesToTerminal(raw_input_bytes))
         } else {
             // here what happens is that the host terminal is operating in non "kitty keys" mode, but

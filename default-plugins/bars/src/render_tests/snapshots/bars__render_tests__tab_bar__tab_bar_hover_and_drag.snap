@@ -1,0 +1,642 @@
+---
+source: default-plugins/bars/src/render_tests/tab_bar.rs
+expression: report.finish()
+---
+== Rgb, simplified_ui: false
+== hovering line 0 column 8
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccddeffffffffghiiiiiiiijeffffffffgeffffffffgefffgkkkkkkkkkkkkkkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold italic
+d: fg=text_unselected.base bg=text_unselected.bg bold italic
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+
+== hovering line 0 column 29
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkkljkkklmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+f: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 49
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 59
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkkldeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 69
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhideeeeeeeefdeeeeeeeefjkkklmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+
+== Rgb, simplified_ui: false, dragging Tab #3
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold italic
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== Rgb, simplified_ui: false, released
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true
+== hovering line 0 column 8
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffeeeeeeeeggggggggeeehhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold italic
+d: fg=text_unselected.base bg=text_unselected.bg bold italic
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+h: bg=text_unselected.bg
+
+== hovering line 0 column 29
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffddddddddfffgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: bg=text_unselected.bg
+
+== hovering line 0 column 45
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffffffffffdddgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: bg=text_unselected.bg
+
+== hovering line 0 column 61
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeddddddddfffffffffffgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: bg=text_unselected.bg
+
+
+== Rgb, simplified_ui: true, dragging Tab #3
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggdddhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold italic
+g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+h: bg=text_unselected.bg
+
+== Rgb, simplified_ui: true, released
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffffffffffdddgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false
+== hovering line 0 column 8
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccddeffffffffghiiiiiiiijeffffffffgeffffffffgefffgkkkkkkkkkkkkkkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold italic
+d: fg=text_unselected.base bg=text_unselected.bg bold italic
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+
+== hovering line 0 column 29
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkkljkkklmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+f: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 49
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 59
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkkldeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 69
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhideeeeeeeefdeeeeeeeefjkkklmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+
+== EightBit, simplified_ui: false, dragging Tab #3
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold italic
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== EightBit, simplified_ui: false, released
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+l: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true
+== hovering line 0 column 8
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffeeeeeeeeggggggggeeehhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold italic
+d: fg=text_unselected.base bg=text_unselected.bg bold italic
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+h: bg=text_unselected.bg
+
+== hovering line 0 column 29
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffddddddddfffgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: bg=text_unselected.bg
+
+== hovering line 0 column 45
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffffffffffdddgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: bg=text_unselected.bg
+
+== hovering line 0 column 61
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeddddddddfffffffffffgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: bg=text_unselected.bg
+
+
+== EightBit, simplified_ui: true, dragging Tab #3
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggdddhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold italic
+g: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+h: bg=text_unselected.bg
+
+== EightBit, simplified_ui: true, released
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffffffffffdddgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false
+== hovering line 0 column 8
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccddeffffffffghiiiiiiiijeffffffffgeffffffffgefffgkkkkkkkkkkkkkkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold italic
+d: fg=text_unselected.base bg=text_unselected.bg bold italic
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+
+== hovering line 0 column 29
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkljkkkkkkkkljkkklmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_hover.bg bold
+e: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+f: fg=ribbon_hover.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+k: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+l: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 49
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_hover.bg bold
+k: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+l: fg=ribbon_hover.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 59
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhideeeeeeeefjkkkkkkkkldeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_hover.bg bold
+k: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+l: fg=ribbon_hover.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== hovering line 0 column 69
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhideeeeeeeefdeeeeeeeefjkkklmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_hover.bg bold
+k: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+l: fg=ribbon_hover.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+
+== RgbWithHover, simplified_ui: false, dragging Tab #3
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_hover.bg bold
+k: fg=ribbon_hover.base bg=ribbon_hover.bg bold italic
+l: fg=ribbon_hover.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: false, released
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                 │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhijkkkkkkkkldeeeeeeeefdeeefmmmmmmmmmmmmmmmm│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.bg bg=text_unselected.bg bold
+j: fg=text_unselected.bg bg=ribbon_hover.bg bold
+k: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+l: fg=ribbon_hover.bg bg=text_unselected.bg bold
+m: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true
+== hovering line 0 column 8
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccddeeeeeeeeffffffffeeeeeeeeggggggggeeehhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold italic
+d: fg=text_unselected.base bg=text_unselected.bg bold italic
+e: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+h: bg=text_unselected.bg
+
+== hovering line 0 column 29
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffddddddddfffgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: bg=text_unselected.bg
+
+== hovering line 0 column 45
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffffffffffdddgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+g: bg=text_unselected.bg
+
+== hovering line 0 column 61
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeddddddddfffffffffffgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+g: bg=text_unselected.bg
+
+
+== RgbWithHover, simplified_ui: true, dragging Tab #3
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffggggggggdddhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_hover.base bg=ribbon_hover.bg bold italic
+g: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+h: bg=text_unselected.bg
+
+== RgbWithHover, simplified_ui: true, released
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  Tab #4  +                           │
+   │aaaaaaaabbbbbbbbbccccccccccaaddddddddeeeeeeeeffffffffffffffffdddgggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_hover.base bg=ribbon_hover.bg bold
+g: bg=text_unselected.bg
+
+== hovering collapsed tab markers
+== hovering line 0 column 29
+ 0 │ Zellij (my-session)  ← +5  Tab #6  Tab #7  Tab #8  +4 →    │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdeffffffffghiiiiiiiijbccccccccdbccccccdkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+g: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+
+== hovering line 0 column 49
+ 0 │ Zellij (my-session)  ← +5  Tab #6  Tab #7  Tab #8  +4 →    │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbccccccccdeffffffffghiiiiiiiijbccccccdkkk│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_unselected.e1 bold
+i: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+j: fg=ribbon_unselected.e1 bg=text_unselected.bg bold
+k: bg=text_unselected.bg

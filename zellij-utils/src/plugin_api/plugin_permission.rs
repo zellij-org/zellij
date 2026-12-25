@@ -34,6 +34,10 @@ impl TryFrom<ProtobufPermissionType> for PermissionType {
             ProtobufPermissionType::ReadSessionEnvironmentVariables => {
                 Ok(PermissionType::ReadSessionEnvironmentVariables)
             },
+            ProtobufPermissionType::ManageRemoteConnections => {
+                Ok(PermissionType::ManageRemoteConnections)
+            },
+            ProtobufPermissionType::ReadDiagnostics => Ok(PermissionType::ReadDiagnostics),
         }
     }
 }
@@ -69,6 +73,10 @@ impl TryFrom<PermissionType> for ProtobufPermissionType {
             PermissionType::ReadSessionEnvironmentVariables => {
                 Ok(ProtobufPermissionType::ReadSessionEnvironmentVariables)
             },
+            PermissionType::ManageRemoteConnections => {
+                Ok(ProtobufPermissionType::ManageRemoteConnections)
+            },
+            PermissionType::ReadDiagnostics => Ok(ProtobufPermissionType::ReadDiagnostics),
         }
     }
 }

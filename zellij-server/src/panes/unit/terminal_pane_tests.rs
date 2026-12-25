@@ -1468,3 +1468,44 @@ fn output_split_at_any_byte_renders_the_same_as_output_in_one_piece() {
         );
     }
 }
+
+#[test]
+pub fn program_output_drops_the_cursor_column_a_resize_pulled_back() {
+    let mut pane = mirror_source_pane(31, 6);
+    pane.handle_pty_bytes(b"first\r\n> prompt text here okay \x1b[J".to_vec());
+    let mut geom = pane.position_and_size();
+    geom.cols.set_inner(23);
+    pane.set_geom(geom);
+    assert_eq!(pane.grid.cursor_coordinates(), Some((22, 1, true)));
+
+    // the program moves the cursor away and back to the cell the resize pulled it to, so
+    // that cell is now where the program wants it
+    pane.handle_pty_bytes(b"\x1b[1;1H\x1b[2;23H".to_vec());
+    geom.cols.set_inner(31);
+    pane.set_geom(geom);
+    assert_eq!(pane.grid.cursor_coordinates(), Some((22, 1, true)));
+}
+
+fn bytes_written(input: Option<crate::tab::AdjustedInput>) -> Vec<u8> {
+    match input {
+        Some(crate::tab::AdjustedInput::WriteBytesToTerminal(bytes)) => bytes,
+        other => panic!("expected bytes for the terminal, got {:?}", other),
+    }
+}
+
+#[test]
+pub fn a_key_without_its_bytes_reaches_a_pane_using_the_kitty_keyboard_protocol() {
+    use zellij_utils::data::{BareKey, KeyWithModifier};
+    let mut pane = create_guest_modal_pane();
+    pane.handle_pty_bytes(b"\x1b[>1u".to_vec());
+    let shift_enter = KeyWithModifier::new(BareKey::Enter).with_shift_modifier();
+
+    // A plugin's `send-keys`: the key, with no bytes.
+    let input = pane.adjust_input_to_terminal(&Some(shift_enter.clone()), vec![], true, Some(1));
+    assert_eq!(bytes_written(input), b"\x1b[13;2u".to_vec());
+
+    // The CLI's `send-keys`, and a terminal using the protocol: the bytes, as they are.
+    let input =
+        pane.adjust_input_to_terminal(&Some(shift_enter), b"\x1b[13;2u".to_vec(), true, Some(1));
+    assert_eq!(bytes_written(input), b"\x1b[13;2u".to_vec());
+}

@@ -338,7 +338,29 @@ impl Screen {
             ));
     }
 
+    pub(crate) fn set_remote_attention(
+        &mut self,
+        remote: Vec<(zellij_utils::remote::RemoteHost, String, SessionAttention)>,
+    ) {
+        self.remote_attention = remote;
+        if let Some(global) = self.global_attention.clone() {
+            self.set_global_attention(global);
+        }
+    }
+
+    pub(crate) fn report_client_count_to_remote_service(&self) {
+        let count = self.connected_clients.borrow().len();
+        let _ = self
+            .bus
+            .senders
+            .send_to_background_jobs(BackgroundJob::Remote(
+                crate::remote_service::RemoteJob::Clients(count),
+            ));
+    }
+
     pub(crate) fn set_global_attention(&mut self, mut global: GlobalAttention) {
+        global = global.with_remote(self.remote_attention.clone());
+        global.remote_problems = self.remote_problems.clone();
         let colors = &self.attention.config().tray_badge_colors;
         global.badge_colors = zellij_utils::input::attention::BADGE_STATUSES
             .iter()
@@ -365,15 +387,14 @@ impl Screen {
             .as_ref()
             .map(|global| {
                 global
-                    .sessions
-                    .iter()
+                    .local_sessions()
                     .filter(|s| s.name != own)
                     .map(|s| (s.name.clone(), s.attention.clone()))
                     .collect()
             })
             .unwrap_or_default();
         sessions.push((own.clone(), self.session_attention()));
-        GlobalAttention::build(&own, sessions)
+        GlobalAttention::build_with_remote(&own, sessions, self.remote_attention.clone())
     }
 
     pub(crate) fn set_client_session_history(
@@ -410,13 +431,15 @@ impl Screen {
         let entry = self.client_session_histories.get(&client_id)?;
         let mut history = entry.history.clone();
         if let Some(global) = self.global_attention.as_ref() {
-            history.retain_sessions(|name| global.has_session(name));
+            history.retain_sessions(|name| {
+                !zellij_utils::session_history::is_local(name) || global.has_session(name)
+            });
         }
         let mut info = history.info(&self.session_name);
         info.arrived_from = entry.arrived_from.clone();
         info.arrival = entry.arrival.clone();
         info.arrived_at_ms = entry.arrived_at_ms;
-        Some(info)
+        Some(info.for_display())
     }
 
     pub(crate) fn report_session_histories(&mut self) {
@@ -494,6 +517,22 @@ impl Screen {
         else {
             return false;
         };
+        if let Some(host) = next.host.as_ref() {
+            return self
+                .bus
+                .senders
+                .send_to_background_jobs(BackgroundJob::Remote(
+                    crate::remote_service::RemoteJob::Command {
+                        client_id,
+                        command: zellij_utils::remote::RemoteCommand::Switch {
+                            url: host.url.clone(),
+                            session: next.session.clone(),
+                            pane_id: Some(next.item.pane_id),
+                        },
+                    },
+                ))
+                .is_ok();
+        }
         self.go_to_session_pane(client_id, &next.session, next.item.pane_id)
     }
 
@@ -553,8 +592,7 @@ impl Screen {
                     .as_ref()
                     .map(|global| {
                         global
-                            .sessions
-                            .iter()
+                            .local_sessions()
                             .filter(|s| s.name != own)
                             .map(|s| s.name.clone())
                             .collect()

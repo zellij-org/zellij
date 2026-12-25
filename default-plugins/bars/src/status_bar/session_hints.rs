@@ -169,6 +169,13 @@ pub fn compute_session_hints(
             None
         }
     });
+    let transient = transient.or_else(|| {
+        let home = sanitize_display_text(history?.home.as_ref()?);
+        Some(match keys {
+            Some(keys) => format!("Remote · {} back to {}", keys, home),
+            None => format!("Remote · from {}", home),
+        })
+    });
     SessionHints {
         previous,
         has_items: global
@@ -191,6 +198,24 @@ mod tests {
     use super::*;
     use std::str::FromStr;
 
+    #[test]
+    fn a_session_reached_from_another_machine_keeps_saying_how_to_go_back() {
+        let mut from_afar = history(SessionArrival::Switch, 0);
+        from_afar.home = Some("A-laptop on laptop".to_owned());
+        let hints = compute_session_hints(
+            Some(&from_afar),
+            None,
+            None,
+            Some("Ctrl o, Tab"),
+            None,
+            60_000,
+        );
+        assert_eq!(
+            hints.transient.as_deref(),
+            Some("Remote · Ctrl o, Tab back to A-laptop on laptop")
+        );
+    }
+
     fn history(arrival: SessionArrival, at: u64) -> SessionHistoryInfo {
         SessionHistoryInfo {
             current: "here".to_owned(),
@@ -200,6 +225,7 @@ mod tests {
             arrived_from: Some("api".to_owned()),
             arrival: Some(arrival),
             arrived_at_ms: at,
+            home: None,
         }
     }
 

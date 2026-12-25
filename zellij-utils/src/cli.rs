@@ -13,7 +13,6 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
 use std::path::PathBuf;
-use url::Url;
 
 const fn ansi(color: AnsiColor) -> Style {
     Style::new().fg_color(Some(Color::Ansi(color)))
@@ -27,6 +26,20 @@ const CLI_STYLES: Styles = Styles::styled()
     .error(ansi(AnsiColor::Red))
     .valid(ansi(AnsiColor::Green))
     .invalid(ansi(AnsiColor::Yellow));
+
+fn parse_diagnostics_section(name: &str) -> Result<crate::diagnostics::DiagnosticsSection, String> {
+    use crate::diagnostics::DiagnosticsSection;
+    DiagnosticsSection::from_name(name).ok_or_else(|| {
+        let known: Vec<String> = DiagnosticsSection::ALL
+            .iter()
+            .map(|section| section.name())
+            .collect();
+        format!(
+            "unknown section '{name}', expected one of: {}",
+            known.join(", ")
+        )
+    })
+}
 
 fn validate_session(name: &str) -> Result<String, String> {
     // Socket paths are named by a fixed-length session id, not the session name,
@@ -101,12 +114,6 @@ impl CliArgs {
             }
         }
         false
-    }
-    pub fn options(&self) -> Option<Options> {
-        if let Some(Command::Options(options)) = &self.command {
-            return Some(options.clone());
-        }
-        None
     }
     /// The clap command, named after the running distribution rather than after Zellij
     pub fn command_for_distribution() -> clap::Command {
@@ -183,6 +190,58 @@ pub enum Command {
     /// Open a session in the Zellij terminal, without another terminal emulator
     #[clap(name = "terminal")]
     Terminal(TerminalArgs),
+
+    #[clap(
+        name = "remote",
+        about = "Manage the remote Zellij servers whose sessions and inbox appear in the session manager"
+    )]
+    #[clap(subcommand)]
+    Remote(RemoteCli),
+}
+
+#[derive(Debug, Subcommand, Clone, Serialize, Deserialize)]
+pub enum RemoteCli {
+    #[clap(about = "Add a remote server (started with `zellij web`) and log in to it")]
+    Add {
+        #[clap(help = "Address of the server, e.g. https://box.lan:8082")]
+        url: String,
+        #[clap(long, help = "Name shown in the session manager")]
+        name: Option<String>,
+        #[clap(
+            long,
+            help = "Login token created on the server with `zellij web --create-token`"
+        )]
+        token: Option<String>,
+        #[clap(long, value_parser, help = "Trust certificates signed by this CA file")]
+        ca_cert: Option<PathBuf>,
+        #[clap(
+            long,
+            help = "Accept any certificate, or plain http to another machine (not secure)"
+        )]
+        insecure: bool,
+        #[clap(
+            long,
+            help = "Expected certificate fingerprint, instead of confirming it interactively"
+        )]
+        fingerprint: Option<String>,
+    },
+    #[clap(about = "List the remote servers")]
+    List,
+    #[clap(about = "Forget a remote server and its login")]
+    Remove { url: String },
+    #[clap(about = "Log in to a remote server again, e.g. after its login expired")]
+    Login {
+        url: String,
+        #[clap(long)]
+        token: Option<String>,
+        #[clap(
+            long,
+            help = "Expected certificate fingerprint, instead of confirming it interactively"
+        )]
+        fingerprint: Option<String>,
+    },
+    #[clap(about = "Change the name shown for a remote server")]
+    Rename { url: String, name: String },
 }
 
 #[derive(Debug, Parser, Clone, Serialize, Deserialize)]
@@ -668,6 +727,15 @@ pub struct TerminalArgs {
     pub execute: Vec<String>,
 
     #[clap(
+        short = 'T',
+        long,
+        value_name = "TITLE",
+        conflicts_with_all = &["watch", "inbox", "sessions", "headless", "background"],
+        help = "Give the window this title, and keep it instead of the session name or the titles programs set"
+    )]
+    pub title: Option<String>,
+
+    #[clap(
         long,
         value_name = "DIR",
         help = "Start in this folder instead of the current one"
@@ -687,6 +755,17 @@ pub struct TerminalArgs {
         help = "Start the desktop app without opening a window"
     )]
     pub background: bool,
+
+    #[clap(
+        long,
+        conflicts_with_all = &["session_name", "index", "watch"],
+        help = "Open a new session even if the configuration names one with session_name"
+    )]
+    pub new_session: bool,
+
+    #[clap(skip)]
+    #[serde(skip)]
+    pub from_double_click: bool,
 }
 
 impl TerminalArgs {
@@ -1265,6 +1344,8 @@ tail -f /tmp/my-live-logfile | zellij pipe --name logs --plugin https://example.
 pub enum CliAction {
     /// Write bytes to the terminal.
     Write {
+        /// Bytes to write, as decimal numbers from 0 to 255, eg. 97 98 99 for "abc", or 3 for
+        /// Ctrl c
         bytes: Vec<u8>,
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
@@ -1285,8 +1366,15 @@ pub enum CliAction {
         pane_id: Option<String>,
     },
     /// Send one or more keys to the terminal (e.g., "Ctrl a", "F1", "Alt Shift b")
+    ///
+    /// Each key is one argument: optional modifiers (Ctrl, Alt, Shift, Super), then a character
+    /// or a key name, eg. send-keys "Ctrl a" Enter. The key names are Enter, Esc, Tab, Space,
+    /// Backspace, Delete (or Del), Insert, Home, End, PageUp, PageDown, Left, Right, Up, Down, F1
+    /// to F12, CapsLock, ScrollLock, NumLock, PrintScreen, Pause and Menu. Case is ignored. A key
+    /// is a character, not a place on the keyboard: "Shift é" sends É, whatever the keyboard
+    /// layout.
     SendKeys {
-        /// Keys to send as space-separated strings
+        /// Keys to send, one per argument, each with its modifiers (eg. "Ctrl a" Enter)
         #[clap(value_parser, required = true)]
         keys: Vec<String>,
 
@@ -1314,14 +1402,10 @@ pub enum CliAction {
     /// Change focus to the last focused frame
     FocusLastPane,
     /// Move the focused pane in the specified direction. [right|left|up|down]
-    MoveFocus {
-        direction: Direction,
-    },
+    MoveFocus { direction: Direction },
     /// Move focus to the pane or tab (if on screen edge) in the specified direction
     /// [right|left|up|down]
-    MoveFocusOrTab {
-        direction: Direction,
-    },
+    MoveFocusOrTab { direction: Direction },
     /// Change the location of the focused pane in the specified direction or rotate forwrads
     /// [right|left|up|down]
     MovePane {
@@ -1364,7 +1448,8 @@ pub enum CliAction {
     DumpLayout,
     /// Save the current session state to disk immediately
     SaveSession,
-    /// Open the pane scrollback in your default editor
+    /// Open a copy of the pane scrollback in your default editor (changes don't go back to the
+    /// pane)
     EditScrollback {
         /// Target a specific pane by ID (eg. terminal_1, plugin_2, or 3)
         #[clap(short, long, value_parser)]
@@ -1440,7 +1525,7 @@ pub enum CliAction {
         )]
         pane_id: Option<String>,
     },
-    /// Toggle frames around panes in the UI
+    /// Switch every tab to the next pane frame style: full, then titles, then none
     TogglePaneFrames,
     /// Switch the focused stack between showing its titles in a column (vertical) and in a row
     /// (horizontal)
@@ -1453,6 +1538,8 @@ pub enum CliAction {
         )]
         pane_id: Option<String>,
     },
+    /// Set the pane frame style of every tab: full (a frame around each pane), titles (a title
+    /// above each pane) or none
     SetPaneFrameStyle {
         #[clap(value_enum, value_parser)]
         style: PaneFrameStyle,
@@ -1463,7 +1550,7 @@ pub enum CliAction {
     ToggleBars {
         #[clap(
             value_parser,
-            help = "Bars to hide, eg. tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
+            help = "Bars to hide: tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
         )]
         bars: Vec<String>,
     },
@@ -1471,7 +1558,7 @@ pub enum CliAction {
     HideBars {
         #[clap(
             value_parser,
-            help = "Bars to hide, eg. tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
+            help = "Bars to hide: tab-bar, status-bar, compact-bar, a plugin alias or location, or all"
         )]
         bars: Vec<String>,
     },
@@ -1539,6 +1626,7 @@ pub enum CliAction {
             help = "Watch the pane: notify each time its command finishes or its output goes quiet, until the watch is turned off"
         )]
         notify: bool,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(long, value_parser)]
@@ -1686,10 +1774,10 @@ pub enum CliAction {
         #[clap(long, value_parser)]
         border_style: Option<String>,
     },
-    /// Switch input mode of all connected clients [locked|pane|tab|resize|move|search|session]
-    SwitchMode {
-        input_mode: InputMode,
-    },
+    /// Switch the input mode of one client: the one running the action, or from the CLI the last
+    /// one to press a key [normal, locked, resize, pane, tab, scroll, enter-search, search,
+    /// rename-tab, rename-pane, session, move, prompt, tmux, rename-session]
+    SwitchMode { input_mode: InputMode },
     /// Embed focused pane if floating or float focused pane if embedded
     TogglePaneEmbedOrFloating {
         /// Target a specific pane by ID (eg. terminal_1, plugin_2, or 3)
@@ -1753,10 +1841,8 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         tab_id: Option<usize>,
     },
-    /// Go to tab with index [index]
-    GoToTab {
-        index: u32,
-    },
+    /// Go to the tab at this position, counting from 1
+    GoToTab { index: u32 },
     /// Go to tab with name [name]
     ///
     /// Returns: When --create is used and tab is created, outputs the tab ID as a single number
@@ -1766,7 +1852,7 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         create: bool,
     },
-    /// Renames the focused pane
+    /// Renames the focused tab
     RenameTab {
         name: String,
         /// Target a specific tab by ID
@@ -1780,18 +1866,11 @@ pub enum CliAction {
         tab_id: Option<usize>,
     },
     /// Go to tab with stable ID
-    GoToTabById {
-        id: u64,
-    },
+    GoToTabById { id: u64 },
     /// Close tab with stable ID
-    CloseTabById {
-        id: u64,
-    },
+    CloseTabById { id: u64 },
     /// Rename tab by stable ID
-    RenameTabById {
-        id: u64,
-        name: String,
-    },
+    RenameTabById { id: u64, name: String },
     /// Create a new tab, optionally with a specified tab layout and name
     ///
     /// Returns: The created tab's ID as a single number on stdout
@@ -1872,11 +1951,13 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         tab_id: Option<usize>,
     },
+    /// Switch the tab to its previous swap layout
     PreviousSwapLayout {
         /// Target a specific tab by ID
         #[clap(short, long, value_parser)]
         tab_id: Option<usize>,
     },
+    /// Switch the tab to its next swap layout
     NextSwapLayout {
         /// Target a specific tab by ID
         #[clap(short, long, value_parser)]
@@ -1939,8 +2020,10 @@ pub enum CliAction {
     },
     /// Query all tab names
     QueryTabNames,
+    /// Reload a running plugin from its file, or start it in a new pane if it isn't running
     StartOrReloadPlugin {
         url: String,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
     },
@@ -1956,6 +2039,7 @@ pub enum CliAction {
         #[clap(short, long, value_parser)]
         move_to_focused_tab: bool,
         url: String,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(short, long, value_parser)]
@@ -1973,7 +2057,8 @@ pub enum CliAction {
         /// Close the replaced pane instead of suspending it (only effective with --in-place)
         #[clap(long, requires("in_place"))]
         close_replaced_pane: bool,
-        url: Url,
+        url: String,
+        /// Plugin configuration, as key=value pairs separated by commas (eg. size=10,theme=dark)
         #[clap(short, long, value_parser)]
         configuration: Option<PluginUserConfiguration>,
         #[clap(short, long, value_parser)]
@@ -1987,9 +2072,8 @@ pub enum CliAction {
         #[clap(long, value_parser, conflicts_with("in_place"))]
         tab_id: Option<usize>,
     },
-    RenameSession {
-        name: String,
-    },
+    /// Rename the current session
+    RenameSession { name: String },
     /// Send data to one or more plugins, launch them if they are not running.
     #[clap(override_usage(
 r#"
@@ -2085,7 +2169,34 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         )]
         popup_outside_click: Option<crate::data::OutsideClick>,
     },
+    /// List the clients attached to the session, with each one's focused pane and its command
     ListClients,
+    /// Report the session's diagnostics: panes and scrollback, memory,
+    /// plugins, queues, clients and plugin errors
+    ///
+    /// Returns: A text summary, or the full report as JSON, to stdout. The
+    /// text is the compact one: columns are two or more spaces apart, and `-`
+    /// marks an empty cell. JSON has exact numbers; attach it to bug reports.
+    /// Plugins' arguments, paths, URLs and error details are left out while
+    /// the session's `redact_diagnostics` is on, as it is by default,
+    /// whichever client asks: the text says when they aren't, and the JSON
+    /// report's `redacted` field says which. Plugins' own file names and
+    /// aliases remain: check them before sharing a report publicly.
+    DumpDiagnostics {
+        /// Only these sections, comma-separated: panes, memory, plugins,
+        /// queues, clients, plugin_errors. All of them by default. Ask only
+        /// for what you need to keep the output short
+        #[clap(
+            long,
+            value_delimiter = ',',
+            value_parser = parse_diagnostics_section
+        )]
+        sections: Vec<crate::diagnostics::DiagnosticsSection>,
+
+        /// Output the full report as JSON
+        #[clap(short, long, value_parser)]
+        json: bool,
+    },
     /// List all panes in the current session
     ///
     /// Returns: Formatted list of panes (table or JSON) to stdout
@@ -2106,11 +2217,12 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(short, long, value_parser)]
         geometry: bool,
 
-        /// Include all available fields
+        /// Include all available fields, and the panes that can't be focused, such as the bars
         #[clap(short, long, value_parser)]
         all: bool,
 
-        /// Output as JSON
+        /// Output as JSON, with every field (--tab, --command, --state and --geometry only pick
+        /// the table's columns)
         #[clap(short, long, value_parser)]
         json: bool,
     },
@@ -2138,7 +2250,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(short, long, value_parser)]
         all: bool,
 
-        /// Output as JSON
+        /// Output as JSON, with every field (--state, --dimensions, --panes and --layout only
+        /// pick the table's columns)
         #[clap(short, long, value_parser)]
         json: bool,
     },
@@ -2150,6 +2263,8 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(short, long, value_parser)]
         json: bool,
     },
+    /// Pin or unpin a floating pane: a pinned pane stays on top, even while floating panes are
+    /// hidden
     TogglePanePinned {
         /// Target a specific pane by ID (eg. terminal_1, plugin_2, or 3)
         #[clap(short, long, value_parser)]
@@ -2242,6 +2357,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(last(true), required(true))]
         pane_ids: Vec<String>,
     },
+    /// Change the position, size, pinning or border of a floating pane
     ChangeFloatingPaneCoordinates {
         /// The pane_id of the floating pane, eg.  terminal_1, plugin_2 or 3 (equivalent to
         /// terminal_3)
@@ -2270,11 +2386,13 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         #[clap(long, value_parser)]
         border_style: Option<String>,
     },
+    /// Toggle whether a pane is drawn without a border
     TogglePaneBorderless {
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
         pane_id: String,
     },
+    /// Set whether a pane is drawn without a border
     SetPaneBorderless {
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
@@ -2284,6 +2402,9 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
         borderless: bool,
     },
     /// Change the border line style of an existing pane
+    ///
+    /// Without full pane frames (set-pane-frame-style full), panes share the lines between them,
+    /// and a shared line shows a style only when the panes on both sides have it.
     SetPaneBorderStyle {
         /// The pane_id of the pane, eg. terminal_1, plugin_2 or 3 (equivalent to terminal_3)
         #[clap(short, long, value_parser)]
@@ -2308,7 +2429,7 @@ tail -f /tmp/my-live-logfile | zellij action pipe --name logs --plugin https://e
     SwitchSession {
         /// Name of the session to switch to
         name: String,
-        /// Optional tab position to focus
+        /// Optional tab position to focus, counting from 1 (list-tabs counts from 0)
         #[clap(long)]
         tab_position: Option<usize>,
         /// Optional pane ID to focus (eg. "terminal_1" for terminal pane with id 1, or "plugin_2" for plugin pane with id 2)
@@ -2394,6 +2515,67 @@ mod tests {
         match cli.command {
             Some(Command::Subscribe(s)) => s,
             other => panic!("Expected Subscribe, got {:?}", other),
+        }
+    }
+
+    fn parse_dump_diagnostics(args: &[&str]) -> Result<CliAction, clap::Error> {
+        let mut full_args = vec!["action", "dump-diagnostics"];
+        full_args.extend(args);
+        match try_parse(&full_args)?.command {
+            Some(Command::Action(action)) => Ok(*action),
+            other => panic!("Expected an action, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn dump_diagnostics_takes_section_names() {
+        use crate::diagnostics::DiagnosticsSection;
+        match parse_dump_diagnostics(&["--sections", "Panes,clients", "--json"]).unwrap() {
+            CliAction::DumpDiagnostics { sections, json } => {
+                assert_eq!(
+                    sections,
+                    vec![DiagnosticsSection::Panes, DiagnosticsSection::Clients]
+                );
+                assert!(json);
+            },
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+        match parse_dump_diagnostics(&[]).unwrap() {
+            CliAction::DumpDiagnostics { sections, json } => {
+                assert!(sections.is_empty(), "all sections by default");
+                assert!(!json);
+            },
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+        let error = parse_dump_diagnostics(&["--sections", "threads"])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("expected one of: panes, memory"), "{error}");
+        match parse_dump_diagnostics(&["--sections", "plugin_errors,plugin-errors"]).unwrap() {
+            CliAction::DumpDiagnostics { sections, .. } => assert_eq!(
+                sections,
+                vec![DiagnosticsSection::PluginErrors; 2],
+                "snake_case, as in JSON, or with dashes"
+            ),
+            other => panic!("Expected DumpDiagnostics, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn dump_diagnostics_help_names_every_section() {
+        use crate::diagnostics::DiagnosticsSection;
+        use clap::CommandFactory;
+        let help = on_large_stack(|| {
+            let mut command = CliArgs::command();
+            command
+                .find_subcommand_mut("action")
+                .and_then(|action| action.find_subcommand_mut("dump-diagnostics"))
+                .expect("zellij action dump-diagnostics")
+                .render_long_help()
+                .to_string()
+        });
+        for section in DiagnosticsSection::ALL {
+            assert!(help.contains(&section.name()), "{section:?} in {help}");
         }
     }
 
@@ -2571,5 +2753,64 @@ mod tests {
     #[test]
     fn set_resurrect_command_requires_command_or_clear() {
         assert!(parse_set_resurrect_command(&[]).is_err());
+    }
+
+    fn plugin_launched_by(url: &str, cwd: &str) -> crate::input::layout::RunPluginOrAlias {
+        let cli = try_parse(&["action", "launch-plugin", url]).unwrap();
+        let Some(Command::Action(cli_action)) = cli.command else {
+            panic!("Expected an action, got {:?}", cli.command);
+        };
+        let cwd = PathBuf::from(cwd);
+        let actions = crate::input::actions::Action::actions_from_cli(
+            *cli_action,
+            Box::new(move || cwd.clone()),
+            None,
+        )
+        .unwrap();
+        match actions.as_slice() {
+            [crate::input::actions::Action::LaunchPlugin { plugin, .. }] => plugin.clone(),
+            other => panic!("Expected one LaunchPlugin, got {:?}", other),
+        }
+    }
+
+    fn file_launched_by(url: &str, cwd: &str) -> PathBuf {
+        use crate::input::layout::{RunPluginLocation, RunPluginOrAlias};
+        match plugin_launched_by(url, cwd) {
+            RunPluginOrAlias::RunPlugin(run_plugin) => match run_plugin.location {
+                RunPluginLocation::File(path) => path,
+                other => panic!("Expected a file, got {:?}", other),
+            },
+            other => panic!("Expected a plugin, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn launch_plugin_takes_an_alias() {
+        use crate::input::layout::RunPluginOrAlias;
+        match plugin_launched_by("my-alias", "/home/me") {
+            RunPluginOrAlias::Alias(alias) => assert_eq!(alias.name, "my-alias"),
+            other => panic!("Expected an alias, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn launch_plugin_finds_a_relative_file_in_the_current_folder() {
+        assert_eq!(
+            file_launched_by("file:my.wasm", "/home/me"),
+            PathBuf::from("/home/me").join("my.wasm")
+        );
+        assert_eq!(
+            file_launched_by("file:/plugins/my.wasm", "/home/me"),
+            PathBuf::from("/plugins/my.wasm")
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn launch_plugin_takes_a_windows_path() {
+        assert_eq!(
+            file_launched_by("file:C:/plugins/my.wasm", r"C:\Users\me"),
+            PathBuf::from("C:/plugins/my.wasm")
+        );
     }
 }

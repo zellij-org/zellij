@@ -8,3 +8,8 @@ license.workspace = true
 [dependencies]
 serde = { workspace = true }
 zellij-tile = { path = "../../zellij-tile" }
+
+[lib]
+name = "fixture_library_plugin_for_tests"
+crate-type = ["cdylib"]
+path = "src/library.rs"

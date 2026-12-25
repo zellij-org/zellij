@@ -642,6 +642,17 @@ pub struct GlobalSessionAttention {
     pub name: String,
     pub is_current: bool,
     pub attention: SessionAttention,
+    #[serde(default)]
+    pub host: Option<crate::remote::RemoteHost>,
+}
+
+impl GlobalSessionAttention {
+    pub fn is_remote(&self) -> bool {
+        self.host.is_some()
+    }
+    pub fn host_url(&self) -> Option<&str> {
+        self.host.as_ref().map(|h| h.url.as_str())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -649,6 +660,8 @@ pub struct GlobalAttentionItem {
     pub session: String,
     pub is_current: bool,
     pub item: AttentionItem,
+    #[serde(default)]
+    pub host: Option<crate::remote::RemoteHost>,
 }
 
 impl GlobalAttentionItem {
@@ -666,11 +679,17 @@ impl GlobalAttentionItem {
             )
     }
     pub fn session_label(&self) -> String {
-        if self.is_current {
-            CURRENT_SESSION_LABEL.to_owned()
-        } else {
-            sanitize_display_text(&self.session)
+        match self.host.as_ref() {
+            Some(host) => format!("{}:{}", host.label(), sanitize_display_text(&self.session)),
+            None if self.is_current => CURRENT_SESSION_LABEL.to_owned(),
+            None => sanitize_display_text(&self.session),
         }
+    }
+    pub fn is_remote(&self) -> bool {
+        self.host.is_some()
+    }
+    pub fn host_url(&self) -> Option<&str> {
+        self.host.as_ref().map(|h| h.url.as_str())
     }
     pub fn pane_label(&self) -> String {
         let pane = sanitize_display_text(&self.item.pane_title);
@@ -687,7 +706,10 @@ impl GlobalAttentionItem {
         sanitize_display_text(&self.item.attention.text)
     }
     pub fn is_same_pane(&self, session: &str, pane_id: &PaneId) -> bool {
-        self.session == session && &self.item.pane_id == pane_id
+        self.is_same_pane_on(None, session, pane_id)
+    }
+    pub fn is_same_pane_on(&self, host_url: Option<&str>, session: &str, pane_id: &PaneId) -> bool {
+        self.host_url() == host_url && self.session == session && &self.item.pane_id == pane_id
     }
 }
 
@@ -700,20 +722,46 @@ pub struct GlobalAttention {
     pub status: AttentionStatus,
     pub badge_colors: Vec<(AttentionStatus, [u8; 3])>,
     pub attention_disabled: bool,
+    #[serde(default)]
+    pub remote_problems: Vec<String>,
 }
 
 impl GlobalAttention {
     pub fn build(current_session: &str, sessions: Vec<(String, SessionAttention)>) -> Self {
+        GlobalAttention::build_with_remote(current_session, sessions, vec![])
+    }
+    pub fn build_with_remote(
+        current_session: &str,
+        sessions: Vec<(String, SessionAttention)>,
+        remote: Vec<(crate::remote::RemoteHost, String, SessionAttention)>,
+    ) -> Self {
         let mut sessions: Vec<GlobalSessionAttention> = sessions
             .into_iter()
             .map(|(name, attention)| GlobalSessionAttention {
                 is_current: name == current_session,
                 name,
                 attention,
+                host: None,
             })
+            .chain(
+                remote
+                    .into_iter()
+                    .map(|(host, name, attention)| GlobalSessionAttention {
+                        is_current: false,
+                        name,
+                        attention,
+                        host: Some(host),
+                    }),
+            )
             .collect();
-        sessions.sort_by(|a, b| b.is_current.cmp(&a.is_current).then(a.name.cmp(&b.name)));
-        sessions.dedup_by(|a, b| a.name == b.name);
+        sessions.sort_by(|a, b| {
+            b.is_current
+                .cmp(&a.is_current)
+                .then(a.host.is_some().cmp(&b.host.is_some()))
+                .then(a.host.cmp(&b.host))
+                .then(a.name.cmp(&b.name))
+        });
+        sessions.dedup_by(|a, b| a.name == b.name && a.host == b.host);
         let mut counts = AttentionCounts::default();
         let mut items = vec![];
         for session in &sessions {
@@ -723,6 +771,7 @@ impl GlobalAttention {
                     session: session.name.clone(),
                     is_current: session.is_current,
                     item: item.clone(),
+                    host: session.host.clone(),
                 });
             }
         }
@@ -733,6 +782,8 @@ impl GlobalAttention {
                 .cmp(&a.item.attention.effective_status())
                 .then(b.item.attention.since_ms.cmp(&a.item.attention.since_ms))
                 .then(b.is_current.cmp(&a.is_current))
+                .then(a.host.is_some().cmp(&b.host.is_some()))
+                .then(a.host.cmp(&b.host))
                 .then(a.session.cmp(&b.session))
         });
         GlobalAttention {
@@ -743,28 +794,71 @@ impl GlobalAttention {
             counts,
             badge_colors: vec![],
             attention_disabled: false,
+            remote_problems: vec![],
         }
     }
     pub fn running(&self) -> usize {
-        self.sessions.len()
+        self.sessions.iter().filter(|s| s.host.is_none()).count()
+    }
+    pub fn local_sessions(&self) -> impl Iterator<Item = &GlobalSessionAttention> {
+        self.sessions.iter().filter(|s| s.host.is_none())
+    }
+    pub fn remote_sessions(&self) -> Vec<(crate::remote::RemoteHost, String, SessionAttention)> {
+        self.sessions
+            .iter()
+            .filter_map(|s| {
+                s.host
+                    .clone()
+                    .map(|host| (host, s.name.clone(), s.attention.clone()))
+            })
+            .collect()
+    }
+    pub fn without_remote(&self) -> Self {
+        let local = self
+            .local_sessions()
+            .map(|s| (s.name.clone(), s.attention.clone()))
+            .collect();
+        GlobalAttention {
+            badge_colors: self.badge_colors.clone(),
+            attention_disabled: self.attention_disabled,
+            ..GlobalAttention::build(&self.current_session, local)
+        }
+    }
+    pub fn with_remote(
+        &self,
+        remote: Vec<(crate::remote::RemoteHost, String, SessionAttention)>,
+    ) -> Self {
+        let local = self
+            .local_sessions()
+            .map(|s| (s.name.clone(), s.attention.clone()))
+            .collect();
+        GlobalAttention {
+            badge_colors: self.badge_colors.clone(),
+            attention_disabled: self.attention_disabled,
+            ..GlobalAttention::build_with_remote(&self.current_session, local, remote)
+        }
     }
     pub fn without_attention(self) -> Self {
-        let sessions = self
-            .sessions
-            .into_iter()
-            .map(|session| (session.name, SessionAttention::default()))
-            .collect();
+        let mut local = vec![];
+        let mut remote = vec![];
+        for session in self.sessions {
+            match session.host {
+                Some(host) => remote.push((host, session.name, SessionAttention::default())),
+                None => local.push((session.name, SessionAttention::default())),
+            }
+        }
         GlobalAttention {
             badge_colors: self.badge_colors,
             attention_disabled: true,
-            ..GlobalAttention::build(&self.current_session, sessions)
+            remote_problems: self.remote_problems,
+            ..GlobalAttention::build_with_remote(&self.current_session, local, remote)
         }
     }
     pub fn has_session(&self, name: &str) -> bool {
-        self.sessions.iter().any(|s| s.name == name)
+        self.local_sessions().any(|s| s.name == name)
     }
     pub fn session(&self, name: &str) -> Option<&GlobalSessionAttention> {
-        self.sessions.iter().find(|s| s.name == name)
+        self.local_sessions().find(|s| s.name == name)
     }
     pub fn top(&self) -> Option<(AttentionStatus, usize)> {
         let status = self.counts.highest_counted();
@@ -785,6 +879,16 @@ impl GlobalAttention {
     }
     pub fn find(&self, session: &str, pane_id: &PaneId) -> Option<&GlobalAttentionItem> {
         self.items.iter().find(|i| i.is_same_pane(session, pane_id))
+    }
+    pub fn find_on(
+        &self,
+        host_url: Option<&str>,
+        session: &str,
+        pane_id: &PaneId,
+    ) -> Option<&GlobalAttentionItem> {
+        self.items
+            .iter()
+            .find(|i| i.is_same_pane_on(host_url, session, pane_id))
     }
     pub fn next_counted_after(
         &self,
@@ -1099,6 +1203,37 @@ mod tests {
             .next_counted_after("here", Some(&PaneId::Terminal(3)))
             .unwrap();
         assert!(from_activity.is_same_pane("here", &PaneId::Terminal(1)));
+    }
+
+    #[test]
+    fn remote_sessions_are_kept_apart_from_local_ones_with_the_same_name() {
+        let host = crate::remote::RemoteHost::new("https://box:8082", "box");
+        let global = GlobalAttention::build_with_remote(
+            "here",
+            vec![(
+                "api".to_owned(),
+                session_with(vec![(1, AttentionStatus::Done, 5, false)]),
+            )],
+            vec![(
+                host.clone(),
+                "api".to_owned(),
+                session_with(vec![(1, AttentionStatus::NeedsYou, 9, false)]),
+            )],
+        );
+        assert_eq!(global.sessions.len(), 2);
+        assert_eq!(global.running(), 1);
+        assert_eq!(global.counts.needs_you, 1);
+        assert_eq!(global.items[0].session_label(), "box:api");
+        assert!(global
+            .find_on(Some(&host.url), "api", &PaneId::Terminal(1))
+            .map(|item| item.is_remote())
+            .unwrap_or(false));
+        assert!(!global
+            .find("api", &PaneId::Terminal(1))
+            .map(|item| item.is_remote())
+            .unwrap_or(true));
+        assert_eq!(global.without_remote().sessions.len(), 1);
+        assert_eq!(global.clone().without_attention().sessions.len(), 2);
     }
 
     #[test]

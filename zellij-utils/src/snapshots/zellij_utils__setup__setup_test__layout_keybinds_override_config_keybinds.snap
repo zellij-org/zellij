@@ -129,6 +129,7 @@ Config {
         support_kitty_keyboard_protocol: None,
         support_kitty_graphics_protocol: None,
         grapheme_clusters: None,
+        nested_session_host_check: None,
         mirror_resizes_source_pane: None,
         live_view_release_key: None,
         web_server: None,
@@ -137,6 +138,7 @@ Config {
         stacked_pane_list: None,
         stacked_pane_list_orientation: None,
         show_startup_tips: None,
+        redact_diagnostics: None,
         show_release_notes: None,
         show_setup_screen: None,
         advanced_mouse_actions: None,
@@ -214,6 +216,18 @@ Config {
                 location: Zellij(
                     PluginTag(
                         "context-menu",
+                    ),
+                ),
+                configuration: PluginUserConfiguration(
+                    {},
+                ),
+                initial_cwd: None,
+            },
+            "devtools": RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: Zellij(
+                    PluginTag(
+                        "devtools",
                     ),
                 ),
                 configuration: PluginUserConfiguration(
@@ -5511,6 +5525,7 @@ Config {
         font_size: None,
         system_fonts: None,
         ligatures: None,
+        bidi: None,
         cursor_style: None,
         cursor_blink: None,
         paste_keys: None,

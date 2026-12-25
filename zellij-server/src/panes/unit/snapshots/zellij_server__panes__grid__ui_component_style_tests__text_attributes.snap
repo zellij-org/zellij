@@ -1,0 +1,129 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: "render_cases(&attribute_cases(), 20, false)"
+---
+== rgb / dim keep color keeps the colour
+ 0 │abcdef              │
+   │aabbbb..............│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold dim
+b: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+
+== rgb / dim keep color over an emphasis
+ 0 │abcdef              │
+   │aabbbb..............│
+
+a: fg=rgb(255,145,70) bg=rgb(11,11,11) bold dim
+b: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+
+== rgb / dim and unbold together
+ 0 │abcdef              │
+   │aabbcc..............│
+
+a: bg=rgb(11,11,11) dim
+b: fg=rgb(215,215,215) bg=rgb(11,11,11) dim
+c: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+
+== rgb / default colour
+ 0 │abcdef              │
+   │aaabbb..............│
+
+a: bold
+b: fg=rgb(215,215,215) bold
+
+== rgb / separator colour
+ 0 │abcdef              │
+   │abaaaa..............│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(11,11,11) bold
+
+== rgb / selected characters
+ 0 │abcdef              │
+   │aabbaa..............│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+
+== rgb / player colours
+ 0 │abcdef              │
+   │abcccc..............│
+
+a: fg=idx(16) bg=rgb(255,130,200) bold
+b: fg=idx(16) bg=rgb(70,175,255) bold
+c: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+
+== rgb / an unknown attribute is ignored
+ 0 │abcdef              │
+   │aaaaaa..............│
+
+a: fg=rgb(215,215,215) bold
+
+== rgb / disabled text drops attributes
+ 0 │abcdef              │
+   │aaaaaa..............│
+
+a: fg=rgb(215,215,215) italic
+
+== eight_bit / dim keep color keeps the colour
+ 0 │abcdef              │
+   │aabbbb..............│
+
+a: fg=idx(231) bg=idx(16) bold dim
+b: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / dim keep color over an emphasis
+ 0 │abcdef              │
+   │aabbbb..............│
+
+a: fg=idx(215) bg=idx(16) bold dim
+b: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / dim and unbold together
+ 0 │abcdef              │
+   │aabbcc..............│
+
+a: bg=idx(16) dim
+b: fg=idx(231) bg=idx(16) dim
+c: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / default colour
+ 0 │abcdef              │
+   │aaabbb..............│
+
+a: bold
+b: fg=idx(231) bold
+
+== eight_bit / separator colour
+ 0 │abcdef              │
+   │abaaaa..............│
+
+a: fg=idx(231) bg=idx(16) bold
+b: fg=idx(16) bg=idx(16) bold
+
+== eight_bit / selected characters
+ 0 │abcdef              │
+   │aabbaa..............│
+
+a: fg=idx(231) bg=idx(16) bold
+b: fg=idx(16) bg=idx(156) bold
+
+== eight_bit / player colours
+ 0 │abcdef              │
+   │abcccc..............│
+
+a: fg=idx(16) bg=idx(218) bold
+b: fg=idx(16) bg=idx(81) bold
+c: fg=idx(231) bg=idx(16) bold
+
+== eight_bit / an unknown attribute is ignored
+ 0 │abcdef              │
+   │aaaaaa..............│
+
+a: fg=idx(231) bold
+
+== eight_bit / disabled text drops attributes
+ 0 │abcdef              │
+   │aaaaaa..............│
+
+a: fg=idx(231) italic

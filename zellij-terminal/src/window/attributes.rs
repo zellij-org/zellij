@@ -15,6 +15,7 @@ pub struct WindowOptions {
     pub settings: Settings,
     pub detacher: Detacher,
     pub startup: Startup,
+    pub title: Option<String>,
 }
 
 pub(super) fn popup_attributes(

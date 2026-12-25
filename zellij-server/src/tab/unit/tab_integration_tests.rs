@@ -5219,6 +5219,91 @@ fn no_frame_style_with_split_row_of_ui_panes_at_top() {
 }
 
 #[test]
+fn no_frame_style_with_stacked_ui_panes_at_bottom_after_resize() {
+    // https://github.com/zellij-org/zellij/issues/6072
+    // the inner bottom bar has a lower pane id than the outer one: it must still be offset
+    // out of the viewport, or a boundary is drawn over the last row of the panes above it
+    let layout = r#"
+        layout {
+            pane size=1
+            pane split_direction="vertical" {
+                pane
+                pane
+            }
+            pane size=1
+            pane size=1
+        }
+    "#;
+    let size = Size {
+        cols: 100,
+        rows: 12,
+    };
+    let client_id = 1;
+    let mut tab = create_new_tab_with_layout(size, ModeInfo::default(), layout);
+    tab.set_pane_frames(PaneFrameStyle::None);
+    let mut panes_by_position: Vec<(usize, usize, u32)> = tab
+        .tiled_panes
+        .get_panes()
+        .filter_map(|(pane_id, pane)| match pane_id {
+            PaneId::Terminal(terminal_id) => Some((pane.y(), pane.x(), *terminal_id)),
+            PaneId::Plugin(_) => None,
+        })
+        .collect();
+    panes_by_position.sort_unstable();
+    let [(_, _, top_bar_id), (_, _, left_pane_id), (_, _, right_pane_id), (_, _, inner_bottom_bar_id), (_, _, outer_bottom_bar_id)] =
+        panes_by_position[..]
+    else {
+        panic!("unexpected panes: {:?}", panes_by_position);
+    };
+    assert!(
+        inner_bottom_bar_id < outer_bottom_bar_id,
+        "the inner bottom bar should come first in pane id order"
+    );
+    for bar_id in [top_bar_id, inner_bottom_bar_id, outer_bottom_bar_id] {
+        tab.set_pane_selectable(PaneId::Terminal(bar_id), false);
+    }
+    tab.handle_pty_bytes(top_bar_id, Vec::from("I am the top bar".as_bytes()))
+        .unwrap();
+    tab.handle_pty_bytes(
+        inner_bottom_bar_id,
+        Vec::from("I am the inner bottom bar".as_bytes()),
+    )
+    .unwrap();
+    tab.handle_pty_bytes(
+        outer_bottom_bar_id,
+        Vec::from("I am the outer bottom bar".as_bytes()),
+    )
+    .unwrap();
+    for pane_id in [left_pane_id, right_pane_id] {
+        tab.handle_pty_bytes(pane_id, Vec::from("\u{1b}[999;1HLAST-ROW".as_bytes()))
+            .unwrap();
+    }
+    let resized = Size {
+        cols: 102,
+        rows: 12,
+    };
+    tab.resize_whole_tab(resized).unwrap();
+    assert_eq!(
+        *tab.viewport.borrow(),
+        zellij_utils::pane_size::Viewport {
+            x: 0,
+            y: 1,
+            rows: 9,
+            cols: 102,
+        }
+    );
+    let mut output = Output::default();
+    tab.render(&mut output, None).unwrap();
+    let snapshot = take_snapshot(
+        output.serialize().unwrap().get(&client_id).unwrap().ansi(),
+        resized.rows,
+        resized.cols,
+        Palette::default(),
+    );
+    assert_snapshot!(snapshot);
+}
+
+#[test]
 fn tab_with_nested_layout() {
     let layout = r#"
         layout {

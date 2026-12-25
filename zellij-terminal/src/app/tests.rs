@@ -179,6 +179,13 @@ fn the_tray_menu_turns_into_intents_and_pause_dims_the_icon() {
         }]
     );
     assert_eq!(
+        background.on_tray(TrayEvent::Menu(MenuAction::Reopen), now),
+        vec![Intent::Open {
+            request: OpenWindowRequest::default(),
+            token: None
+        }]
+    );
+    assert_eq!(
         background.on_tray(TrayEvent::Menu(MenuAction::QuitAll), now),
         vec![Intent::ConfirmQuitAll]
     );
@@ -253,6 +260,32 @@ fn a_second_launch_naming_a_session_routes_and_a_plain_one_opens() {
     assert!(matches!(intents[..], [Intent::Open { .. }]));
     let (_, intents) = request_intents(AppRequest::OpenWindow(Default::default()));
     assert!(matches!(intents[..], [Intent::Open { .. }]));
+    let (_, intents) = request_intents(AppRequest::OpenWindow(OpenWindowRequest {
+        session: Some("api".to_owned()),
+        create: true,
+        ..Default::default()
+    }));
+    assert!(matches!(intents[..], [Intent::Open { .. }]));
+    let (_, intents) = request_intents(AppRequest::OpenWindow(OpenWindowRequest {
+        session: Some("api".to_owned()),
+        command: vec!["htop".to_owned()],
+        ..Default::default()
+    }));
+    assert!(matches!(intents[..], [Intent::Open { .. }]));
+    let configured = OpenWindowRequest {
+        session: Some("main".to_owned()),
+        create: true,
+        configured_attach: Some(true),
+        ..Default::default()
+    };
+    let (_, intents) = request_intents(AppRequest::OpenWindow(configured.clone()));
+    assert_eq!(
+        intents,
+        vec![Intent::RouteRequest {
+            request: configured,
+            token: None
+        }]
+    );
     let (_, intents) = request_intents(AppRequest::Ping);
     assert!(intents.is_empty());
     assert_eq!(

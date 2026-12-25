@@ -1,6 +1,5 @@
 ---
 source: zellij-server/src/plugins/./unit/plugin_tests.rs
-assertion_line: 7256
 expression: "format!(\"{:#?}\", switch_session_event)"
 ---
 Some(
@@ -20,6 +19,7 @@ Some(
                 "/foo/bar",
             ),
             switch_context: None,
+            remote_url: None,
         },
         1,
         Some(

@@ -1,11 +1,15 @@
 use super::super::actions::Action;
 use super::super::config::Config;
+use super::super::config_blocks::{
+    config_blocks, replace_config_blocks, set_slot_colour, styling_colours, themes_kdl,
+};
 use super::super::config_file_edit::*;
 use super::super::config_settings::config_settings_test::every_setting_set;
-use super::super::config_settings::{settings_set_in_file, unset_setting};
+use super::super::config_settings::{differing_settings, settings_set_in_file, unset_setting};
 use super::super::keybind_presets::KeybindChanges;
 use super::super::layout::{PluginUserConfiguration, RunPluginLocation, RunPluginOrAlias};
-use crate::data::{InputMode, KeyWithModifier, SettingKey};
+use super::super::theme::TerminalColors;
+use crate::data::{InputMode, KeyWithModifier, PaletteColor, SettingKey};
 use std::str::FromStr;
 
 fn defaults() -> Config {
@@ -978,6 +982,308 @@ fn an_overwrite_save_keeps_a_plugin_loaded_outside() {
         std::fs::read_to_string(&path).unwrap(),
         "load_plugins {\n    \"zellij:strider\"\n    \"zellij:bars\"\n    \"zellij:about\"\n}\n"
     );
+}
+
+fn written_and_saved(outcome: SaveOutcome) -> (String, Config) {
+    match outcome {
+        SaveOutcome::Written {
+            file_contents,
+            saved_config,
+            ..
+        } => (file_contents.unwrap(), saved_config),
+        other => panic!("unexpected outcome {:?}", other),
+    }
+}
+
+fn with_colour(config: &Config, style: &str, component: &str, colour: PaletteColor) -> Config {
+    let mut config = config.clone();
+    let mut theme = config.themes.get_theme("mine").unwrap().clone();
+    set_slot_colour(&mut theme.palette, style, component, colour);
+    config.themes.insert("mine".to_owned(), theme);
+    config
+}
+
+fn unsaved_colours(saved: &Config, runtime: &Config) -> Vec<(&'static str, &'static str)> {
+    edits_between(saved, runtime)
+        .into_iter()
+        .flat_map(|edit| match edit {
+            ConfigEdit::ThemeColours { slots, .. } => slots,
+            other => panic!("unexpected edit {:?}", other),
+        })
+        .collect()
+}
+
+#[test]
+fn saving_one_key_while_another_is_unsaved_writes_and_saves_only_that_key() {
+    let file = "mouse_mode false\n";
+    let (_dir, path) = temp_config(Some(file));
+    let saved = load(file);
+    let before = rebind(&saved, &[], &[(InputMode::Normal, "Alt u", new_tab())]);
+    let after = rebind(&before, &[], &[(InputMode::Normal, "Alt y", new_tab())]);
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(file),
+        &saved,
+        &before,
+        &after,
+        false,
+    ));
+    assert!(contents.contains("Alt y"), "{}", contents);
+    assert!(!contents.contains("Alt u"), "{}", contents);
+    assert_eq!(
+        edits_between(&saved_config, &after),
+        edits_between(&saved, &before)
+    );
+}
+
+#[test]
+fn a_saved_key_reset_to_the_preset_leaves_nothing_unsaved() {
+    let file = "keybinds {\n    normal {\n        unbind \"Alt n\"\n    }\n}\n";
+    let (_dir, path) = temp_config(Some(file));
+    let saved = load(file);
+    let mut runtime = saved.clone();
+    runtime
+        .keybinds_layers
+        .user
+        .changes
+        .modes
+        .remove(&InputMode::Normal);
+    runtime.resolve_keybinds();
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(file),
+        &saved,
+        &saved,
+        &runtime,
+        false,
+    ));
+    assert!(!contents.contains("Alt n"), "{}", contents);
+    assert_eq!(differing_settings(&saved_config, &runtime), vec![]);
+}
+
+#[test]
+fn saving_one_theme_colour_while_another_is_unsaved_writes_and_saves_only_that_colour() {
+    let (_dir, path) = temp_config(Some(THEME_FILE));
+    let saved = load(THEME_FILE);
+    let before = with_colour(
+        &saved,
+        "text_unselected",
+        "emphasis_0",
+        PaletteColor::EightBit(40),
+    );
+    let after = with_colour(
+        &before,
+        "text_unselected",
+        "base",
+        PaletteColor::Rgb((9, 8, 7)),
+    );
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(THEME_FILE),
+        &saved,
+        &before,
+        &after,
+        false,
+    ));
+    assert_eq!(
+        contents,
+        THEME_FILE.replace("base 1 2 3 // fg", "base 9 8 7 // fg")
+    );
+    assert_eq!(
+        unsaved_colours(&saved_config, &after),
+        vec![("text_unselected", "emphasis_0")]
+    );
+}
+
+#[test]
+fn saving_a_colour_of_a_style_the_file_lacks_writes_and_saves_that_whole_style() {
+    let (_dir, path) = temp_config(Some(THEME_FILE));
+    let saved = load(THEME_FILE);
+    let before = with_colour(
+        &saved,
+        "text_unselected",
+        "emphasis_0",
+        PaletteColor::EightBit(40),
+    );
+    let before = with_colour(
+        &before,
+        "text_selected",
+        "emphasis_1",
+        PaletteColor::EightBit(41),
+    );
+    let after = with_colour(&before, "text_selected", "base", PaletteColor::EightBit(42));
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(THEME_FILE),
+        &saved,
+        &before,
+        &after,
+        false,
+    ));
+    let read_back = load(&contents).themes.get_theme("mine").unwrap().palette;
+    assert_eq!(
+        read_back.text_unselected.emphasis_0,
+        PaletteColor::EightBit(4)
+    );
+    assert_eq!(read_back.text_selected.base, PaletteColor::EightBit(42));
+    assert_eq!(
+        read_back.text_selected.emphasis_1,
+        PaletteColor::EightBit(41)
+    );
+    assert_eq!(
+        unsaved_colours(&saved_config, &after),
+        vec![("text_unselected", "emphasis_0")]
+    );
+}
+
+#[test]
+fn a_theme_colour_saved_by_a_plugin_unaware_of_terminal_colours_keeps_them_and_leaves_nothing_unsaved(
+) {
+    let file = theme_file_with_terminal_colours();
+    let (_dir, path) = temp_config(Some(&file));
+    let saved = load(&file);
+    let mut themes = config_blocks(&saved, false, None).themes;
+    let mine = themes
+        .iter_mut()
+        .find(|theme| theme.name == "mine")
+        .unwrap();
+    mine.colours[0] = "#0a0b0c".to_owned();
+    mine.terminal_colors = vec![];
+    let mut runtime = saved.clone();
+    replace_config_blocks(&mut runtime, &themes_kdl(&themes)).unwrap();
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(&file),
+        &saved,
+        &saved,
+        &runtime,
+        false,
+    ));
+    assert!(contents.contains("base 10 11 12 // fg"), "{}", contents);
+    assert!(contents.contains("red 1 2 3 // mine"), "{}", contents);
+    assert_eq!(differing_settings(&saved_config, &runtime), vec![]);
+}
+
+fn theme_file_with_terminal_colours() -> String {
+    THEME_FILE.replace(
+        "        }\n    }\n}\n",
+        "        }\n        terminal_colors {\n            red 1 2 3 // mine\n            green 4 5 6\n        }\n    }\n}\n",
+    )
+}
+
+fn with_terminal_colours(config: &Config, change: impl Fn(&mut TerminalColors)) -> Config {
+    let mut config = config.clone();
+    let mut theme = config.themes.get_theme("mine").unwrap().clone();
+    let mut table = theme.terminal_colors.unwrap_or_default();
+    change(&mut table);
+    theme.terminal_colors = (table.declared() > 0).then_some(table);
+    config.themes.insert("mine".to_owned(), theme);
+    config
+}
+
+#[test]
+fn a_renamed_theme_keeps_its_terminal_colours_in_the_file() {
+    let file = theme_file_with_terminal_colours();
+    let text = saved_text_after(&file, |saved| {
+        let mut runtime = saved.clone();
+        let theme = runtime.themes.remove("mine").unwrap();
+        runtime.themes.insert("renamed".to_owned(), theme);
+        runtime
+    });
+    assert_eq!(
+        load(&text)
+            .themes
+            .get_theme("renamed")
+            .unwrap()
+            .terminal_colors,
+        load(&file)
+            .themes
+            .get_theme("mine")
+            .unwrap()
+            .terminal_colors
+    );
+}
+
+#[test]
+fn terminal_colours_are_changed_added_and_removed_in_place() {
+    let file = theme_file_with_terminal_colours();
+    let text = saved_text_after(&file, |saved| {
+        with_terminal_colours(saved, |table| {
+            table.set(1, PaletteColor::Rgb((9, 8, 7)));
+            table.unset(2);
+            table.set(4, PaletteColor::Rgb((10, 11, 12)));
+        })
+    });
+    assert_eq!(
+        text,
+        file.replace("red 1 2 3 // mine", "red 9 8 7 // mine")
+            .replace("green 4 5 6", "blue 10 11 12")
+    );
+}
+
+#[test]
+fn a_terminal_colors_block_is_added_with_a_first_colour_and_removed_with_the_last() {
+    let added = saved_text_after(THEME_FILE, |saved| {
+        with_terminal_colours(saved, |table| table.set(1, PaletteColor::Rgb((1, 2, 3))))
+    });
+    assert!(
+        added.contains(
+            "        }\n        terminal_colors {\n            red 1 2 3\n        }\n    }\n"
+        ),
+        "{}",
+        added
+    );
+    let removed = saved_text_after(&added, |saved| {
+        with_terminal_colours(saved, |table| table.unset(1))
+    });
+    assert_eq!(removed, THEME_FILE);
+}
+
+#[test]
+fn saving_a_theme_colour_while_a_terminal_colour_is_unsaved_leaves_that_one_unsaved() {
+    let file = theme_file_with_terminal_colours();
+    let (_dir, path) = temp_config(Some(&file));
+    let saved = load(&file);
+    let before = with_terminal_colours(&saved, |table| table.set(1, PaletteColor::Rgb((9, 9, 9))));
+    let after = with_colour(&before, "text_selected", "base", PaletteColor::EightBit(42));
+    let (contents, saved_config) = written_and_saved(save_config_in_place(
+        &path,
+        Some(&file),
+        &saved,
+        &before,
+        &after,
+        false,
+    ));
+    assert!(contents.contains("red 1 2 3 // mine"), "{}", contents);
+    assert_eq!(
+        unsaved_colours(&saved_config, &after),
+        vec![("terminal_colors", "red")]
+    );
+}
+
+#[test]
+fn a_palette_theme_with_terminal_colours_is_rewritten_whole_when_a_colour_changes() {
+    let file = "themes {\n    mine {\n        fg 1\n        bg 2\n        red 3\n        green 4\n        blue 5\n        yellow 6\n        magenta 7\n        orange 8\n        cyan 9\n        black 10\n        white 11\n        terminal_colors {\n            red 10 11 12\n        }\n    }\n}\n";
+    let saved = load(file);
+    let text = saved_text_after(file, |saved| {
+        with_colour(
+            saved,
+            "text_unselected",
+            "base",
+            PaletteColor::Rgb((9, 9, 9)),
+        )
+    });
+    let expected = with_colour(
+        &saved,
+        "text_unselected",
+        "base",
+        PaletteColor::Rgb((9, 9, 9)),
+    );
+    let colours = |config: &Config| {
+        let theme = config.themes.get_theme("mine").unwrap();
+        (styling_colours(&theme.palette), theme.terminal_colors)
+    };
+    assert_eq!(colours(&load(&text)), colours(&expected));
 }
 
 #[test]

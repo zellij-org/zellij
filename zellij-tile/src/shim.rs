@@ -1145,6 +1145,10 @@ pub fn request_desktop_integration(request: &zellij_utils::desktop_integration::
     run_plugin_command(PluginCommand::DesktopIntegration(request.to_json()));
 }
 
+pub fn remote_connections(command: zellij_utils::remote::RemoteCommand) {
+    run_plugin_command(PluginCommand::RemoteConnections(command));
+}
+
 /// List this plugin in the settings screen. Selecting it sends an [`OPEN_PLUGIN_SETTINGS_MESSAGE`]
 /// pipe message, with the selecting client in [`OPEN_PLUGIN_SETTINGS_CLIENT_ID_ARG`].
 ///
@@ -1158,6 +1162,30 @@ pub fn register_settings_entry(title: &str) {
 /// * `ChangeApplicationState`
 pub fn unregister_settings_entry() {
     run_plugin_command(PluginCommand::UnregisterSettingsEntry);
+}
+
+/// Ask for a diagnostics report about this session. It arrives as an
+/// [`Event::Diagnostics`] sent only to this plugin, which must be subscribed
+/// to [`EventType::Diagnostics`]. Pass no sections to get all of them.
+///
+/// Sections the server doesn't know come back in the report's
+/// `unsupported_sections` instead of being filled in. Servers that predate
+/// this command don't answer at all, so gate it on [`get_zellij_version`].
+///
+/// # Permissions Required
+/// * `ReadDiagnostics`
+pub fn request_diagnostics(sections: &[zellij_utils::diagnostics::DiagnosticsSection]) {
+    request_diagnostics_with(zellij_utils::diagnostics::DiagnosticsRequest::new(sections));
+}
+
+/// [`request_diagnostics`], with the request's options: such as a cap on
+/// each plugin's error rows, for a reader that needs only the latest. A
+/// report with every plugin's whole log can be large.
+///
+/// # Permissions Required
+/// * `ReadDiagnostics`
+pub fn request_diagnostics_with(request: zellij_utils::diagnostics::DiagnosticsRequest) {
+    run_plugin_command(PluginCommand::RequestDiagnostics(request));
 }
 
 pub fn hide_self() {
@@ -1368,6 +1396,15 @@ pub fn go_to_previous_tab() {
     let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
     object_to_stdout(&protobuf_plugin_command.encode_to_vec());
     unsafe { host_run_plugin_command() };
+}
+
+pub fn install_panic_hook() {
+    static INSTALLED: std::sync::Once = std::sync::Once::new();
+    INSTALLED.call_once(|| {
+        std::panic::set_hook(Box::new(|info| {
+            report_panic(info);
+        }));
+    });
 }
 
 pub fn report_panic(info: &std::panic::PanicHookInfo) {
@@ -3525,12 +3562,22 @@ pub fn post_message_to_plugin(plugin_message: PluginMessage) {
     unsafe { host_run_plugin_command() };
 }
 
-pub fn run_action(action: Action, context: BTreeMap<String, String>) {
+/// Run `action` as the user would, as the client of the current call. Zellij reports it done
+/// with an `ActionComplete` event carrying `context`.
+///
+/// Returns an error, and sends nothing, for an action a plugin can't run: one with no plugin
+/// form (`ListClients`, `DumpLayout`, `SetPaneColor`, …), or the CLI-only forms that name a pane
+/// or a tab (`--pane-id`, `--tab-id`). No `ActionComplete` comes for it.
+pub fn run_action(action: Action, context: BTreeMap<String, String>) -> Result<(), String> {
     // TODO: also accept reference
+    let name = action.to_string();
     let plugin_command = PluginCommand::RunAction(action, context);
-    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command.try_into().unwrap();
+    let protobuf_plugin_command: ProtobufPluginCommand = plugin_command
+        .try_into()
+        .map_err(|reason| format!("zellij can't run {name} from a plugin: {reason}"))?;
     object_to_stdout(&protobuf_plugin_command.encode_to_vec());
     unsafe { host_run_plugin_command() };
+    Ok(())
 }
 
 /// Show all floating panes in the specified tab, or the active tab if `tab_id` is `None`.
@@ -3663,8 +3710,35 @@ unsafe fn host_run_plugin_command() {}
 
 #[cfg(test)]
 mod tests {
-    use super::read_json_byte_array_line;
+    use super::{read_json_byte_array_line, run_action};
+    use std::collections::BTreeMap;
     use std::io::{BufRead, BufReader, Cursor};
+    use zellij_utils::data::{Direction, PaneId};
+    use zellij_utils::input::actions::Action;
+
+    #[test]
+    fn an_action_a_plugin_cant_run_is_an_error_naming_it() {
+        assert_eq!(
+            run_action(Action::ListClients, BTreeMap::new()),
+            Err("zellij can't run ListClients from a plugin: Unsupported action".to_owned())
+        );
+        let by_pane_id = Action::ScrollUpByPaneId {
+            pane_id: PaneId::Terminal(1),
+        };
+        let error = run_action(by_pane_id, BTreeMap::new()).unwrap_err();
+        assert!(
+            error.starts_with("zellij can't run ScrollUpByPaneId from a plugin: "),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn an_action_a_plugin_can_run_is_sent() {
+        let action = Action::MoveFocus {
+            direction: Direction::Left,
+        };
+        assert_eq!(run_action(action, BTreeMap::new()), Ok(()));
+    }
 
     fn read_all(input: &str, capacity: usize) -> Vec<Result<Vec<u8>, String>> {
         let mut reader = BufReader::with_capacity(capacity, Cursor::new(input.as_bytes().to_vec()));

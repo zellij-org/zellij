@@ -370,6 +370,8 @@ impl TryFrom<GlobalAttention> for GlobalAttentionUpdatePayload {
                     Ok(ProtobufGlobalSessionAttention {
                         name: s.name,
                         attention: Some(s.attention.try_into()?),
+                        host_url: s.host.as_ref().map(|h| h.url.clone()),
+                        host_name: s.host.map(|h| h.name),
                     })
                 })
                 .collect::<Result<Vec<_>, &'static str>>()?,
@@ -382,6 +384,7 @@ impl TryFrom<GlobalAttention> for GlobalAttentionUpdatePayload {
                 })
                 .collect(),
             attention_disabled: global.attention_disabled,
+            remote_problems: global.remote_problems,
         })
     }
 }
@@ -389,20 +392,25 @@ impl TryFrom<GlobalAttention> for GlobalAttentionUpdatePayload {
 impl TryFrom<GlobalAttentionUpdatePayload> for GlobalAttention {
     type Error = &'static str;
     fn try_from(payload: GlobalAttentionUpdatePayload) -> Result<Self, &'static str> {
-        let sessions = payload
-            .sessions
-            .into_iter()
-            .map(|s| {
-                Ok((
+        let mut sessions: Vec<(String, SessionAttention)> = vec![];
+        let mut remote: Vec<(crate::remote::RemoteHost, String, SessionAttention)> = vec![];
+        for s in payload.sessions {
+            let attention: SessionAttention = s
+                .attention
+                .map(|a| a.try_into())
+                .transpose()?
+                .unwrap_or_default();
+            match s.host_url {
+                Some(url) => remote.push((
+                    crate::remote::RemoteHost::new(url, s.host_name.unwrap_or_default()),
                     s.name,
-                    s.attention
-                        .map(|a| a.try_into())
-                        .transpose()?
-                        .unwrap_or_default(),
-                ))
-            })
-            .collect::<Result<Vec<(String, SessionAttention)>, &'static str>>()?;
-        let mut global = GlobalAttention::build(&payload.current_session, sessions);
+                    attention,
+                )),
+                None => sessions.push((s.name, attention)),
+            }
+        }
+        let mut global =
+            GlobalAttention::build_with_remote(&payload.current_session, sessions, remote);
         global.badge_colors = payload
             .badge_colors
             .iter()
@@ -413,6 +421,7 @@ impl TryFrom<GlobalAttentionUpdatePayload> for GlobalAttention {
             })
             .collect();
         global.attention_disabled = payload.attention_disabled;
+        global.remote_problems = payload.remote_problems;
         Ok(global)
     }
 }
@@ -468,6 +477,7 @@ impl From<SessionHistoryInfo> for SessionHistoryUpdatePayload {
             arrived_from: info.arrived_from,
             arrival: info.arrival.and_then(|a| a.try_into().ok()),
             arrived_at_ms: info.arrived_at_ms,
+            home: info.home,
         }
     }
 }
@@ -482,6 +492,7 @@ impl From<SessionHistoryUpdatePayload> for SessionHistoryInfo {
             arrived_from: payload.arrived_from,
             arrival: payload.arrival.and_then(|a| a.try_into().ok()),
             arrived_at_ms: payload.arrived_at_ms,
+            home: payload.home,
         }
     }
 }
@@ -532,6 +543,7 @@ mod tests {
             arrived_from: Some("api".to_owned()),
             arrival: Some(SessionArrival::Back),
             arrived_at_ms: 9,
+            home: Some("A-laptop on laptop".to_owned()),
         };
         let payload: SessionHistoryUpdatePayload = info.clone().into();
         assert_eq!(SessionHistoryInfo::from(payload), info);

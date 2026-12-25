@@ -118,6 +118,9 @@ pub enum WebServerToWebClientControlMessage {
     Exit {
         reason: ExitReason,
     },
+    NestedSessionFrame {
+        payload_bytes: Vec<u8>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use zellij_client::os_input_output::{ClientOsApi, SignalEvent};
+use zellij_client::os_input_output::{AsyncSignals, AsyncStdin, ClientOsApi, SignalEvent};
 use zellij_utils::data::Palette;
 use zellij_utils::errors::ErrorContext;
 use zellij_utils::input::terminal::TerminalSettings;
@@ -41,7 +41,6 @@ fn server_message_name(msg: &ServerToClientMsg) -> String {
         ServerToClientMsg::CliPipeOutput { .. } => "CliPipeOutput",
         ServerToClientMsg::QueryTerminalSize => "QueryTerminalSize",
         ServerToClientMsg::SetSoftKeyboard { .. } => "SetSoftKeyboard",
-        ServerToClientMsg::StartWebServer => "StartWebServer",
         ServerToClientMsg::RenamedSession { .. } => "RenamedSession",
         ServerToClientMsg::ConfigFileUpdated => "ConfigFileUpdated",
         ServerToClientMsg::TerminalSettingsChanged { .. } => "TerminalSettingsChanged",
@@ -206,7 +205,56 @@ impl FakeClientOsApi {
     }
 }
 
+struct ForwardedStdin {
+    receiver: tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>,
+}
+
+#[async_trait::async_trait]
+impl AsyncStdin for ForwardedStdin {
+    async fn read(&mut self) -> std::io::Result<Vec<u8>> {
+        Ok(self.receiver.recv().await.unwrap_or_default())
+    }
+}
+
+struct ForwardedSignals {
+    receiver: tokio::sync::mpsc::UnboundedReceiver<SignalEvent>,
+}
+
+#[async_trait::async_trait]
+impl AsyncSignals for ForwardedSignals {
+    async fn recv(&mut self) -> Option<SignalEvent> {
+        self.receiver.recv().await
+    }
+}
+
+fn forward<T: Send + 'static>(
+    source: crossbeam::channel::Receiver<T>,
+) -> tokio::sync::mpsc::UnboundedReceiver<T> {
+    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+    std::thread::Builder::new()
+        .name("fake_client_async_forwarder".to_string())
+        .spawn(move || {
+            while let Ok(item) = source.recv() {
+                if sender.send(item).is_err() {
+                    break;
+                }
+            }
+        })
+        .unwrap();
+    receiver
+}
+
 impl ClientOsApi for FakeClientOsApi {
+    fn get_async_stdin_reader(&self) -> Box<dyn AsyncStdin> {
+        Box::new(ForwardedStdin {
+            receiver: forward(self.stdin_rx.clone()),
+        })
+    }
+    fn get_async_signal_listener(&self) -> std::io::Result<Box<dyn AsyncSignals>> {
+        Ok(Box::new(ForwardedSignals {
+            receiver: forward(self.signal_rx.clone()),
+        }))
+    }
     fn get_terminal_size(&self) -> Size {
         *self.size.lock().unwrap()
     }

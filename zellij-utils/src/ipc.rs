@@ -210,12 +210,6 @@ pub enum ClientToServerMsg {
     ClientExited,
     KillSession,
     ConnStatus,
-    WebServerStarted {
-        base_url: String,
-    },
-    FailedToStartWebServer {
-        error: String,
-    },
     SubscribeToPaneRenders {
         pane_ids: Vec<PaneId>,
         scrollback: Option<usize>,
@@ -255,6 +249,9 @@ pub enum ClientToServerMsg {
     },
     RequestSessionAttention {
         include_command_text: bool,
+    },
+    SetWebSharing {
+        share: bool,
     },
     PeerAttentionChanged {
         session_name: String,
@@ -330,7 +327,6 @@ pub enum ServerToClientMsg {
     PasteFromClipboard {
         pane_id: Option<PaneId>,
     },
-    StartWebServer,
     RenamedSession {
         name: String,
     },
