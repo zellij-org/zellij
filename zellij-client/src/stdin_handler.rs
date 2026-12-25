@@ -425,6 +425,7 @@ fn build_startup_query_string(
     // <ESC>]11;?<ESC>\ => get background color
     // <ESC>]10;?<ESC>\ => get foreground color
     // <ESC>[?2026$p => get synchronised output mode
+    // <ESC>[?1016$p => get SGR-Pixels mouse mode support
     // <ESC>_Ga=q,...<ESC>\ => probe kitty graphics support (omitted when the
     // protocol is disabled), answered by capable terminals only; the trailing
     // Primary DA is the barrier that resolves the probe negatively when it
@@ -440,7 +441,7 @@ fn build_startup_query_string(
         ""
     };
     format!(
-        "{}{}\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p{}{}{}\u{1b}[?2027$p\u{1b}[c",
+        "{}{}\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p\u{1b}[?1016$p{}{}{}\u{1b}[?2027$p\u{1b}[c",
         host_theme_query,
         PIXEL_SIZE_QUERY,
         if query_terminal_name {
@@ -516,7 +517,7 @@ mod tests {
         let query = build_startup_query_string(true, false, true);
         assert_eq!(
             query,
-            "\u{1b}[14t\u{1b}[16t\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p\u{1b}[>q\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}\u{1b}]7501;?\u{1b}\u{5c}\u{1b}[?2027$p\u{1b}[c"
+            "\u{1b}[14t\u{1b}[16t\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p\u{1b}[?1016$p\u{1b}[>q\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}\u{1b}]7501;?\u{1b}\u{5c}\u{1b}[?2027$p\u{1b}[c"
         );
         assert!(
             !query.contains("\u{1b}]4;"),

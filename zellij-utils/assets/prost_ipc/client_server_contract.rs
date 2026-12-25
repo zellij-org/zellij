@@ -1870,6 +1870,8 @@ pub struct MouseEvent {
     pub wheel_right: bool,
     #[prost(uint32, tag = "13")]
     pub wheel_lines: u32,
+    #[prost(message, optional, tag = "14")]
+    pub pixel_position: ::core::option::Option<Position>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PaneId {

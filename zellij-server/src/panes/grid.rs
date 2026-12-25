@@ -1226,11 +1226,12 @@ impl Click {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MouseMode {
     NoEncoding,
     Utf8,
     Sgr,
+    SgrPixel,
 }
 
 impl Default for MouseMode {
@@ -4735,6 +4736,30 @@ impl Grid {
         }
         value
     }
+    fn sgr_mouse_coordinates(
+        &self,
+        position: &Position,
+        pixel_position: Option<&Position>,
+    ) -> (usize, isize) {
+        if matches!(self.mouse_mode, MouseMode::SgrPixel) {
+            if let Some(pixel_position) = pixel_position {
+                return (
+                    pixel_position.column().saturating_add(1),
+                    pixel_position.line().max(0) as isize + 1,
+                );
+            }
+            if let Some(cell) = *self.character_cell_size.borrow() {
+                return (
+                    position
+                        .column()
+                        .saturating_mul(cell.width)
+                        .saturating_add(1),
+                    position.line().max(0) as isize * cell.height as isize + 1,
+                );
+            }
+        }
+        (position.column() + 1, position.line() + 1)
+    }
     pub fn mouse_event_signal(&self, event: &MouseEvent) -> Option<String> {
         let emit = match (&self.mouse_tracking, event.event_type) {
             (MouseTracking::Off, _) => false,
@@ -4751,6 +4776,7 @@ impl Grid {
             },
             (_, _) => false,
         };
+        let (x, y) = self.sgr_mouse_coordinates(&event.position, event.pixel_position.as_ref());
 
         match (emit, &self.mouse_mode) {
             (true, MouseMode::NoEncoding | MouseMode::Utf8) => {
@@ -4761,11 +4787,11 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (true, MouseMode::Sgr) => Some(format!(
+            (true, MouseMode::Sgr | MouseMode::SgrPixel) => Some(format!(
                 "\u{1b}[<{:?};{:?};{:?}{}",
                 self.mouse_buttons_value_sgr(event),
-                event.position.column() + 1,
-                event.position.line() + 1,
+                x,
+                y,
                 match event.event_type {
                     MouseEventType::Press | MouseEventType::Motion => 'M',
                     _ => 'm',
@@ -4784,13 +4810,12 @@ impl Grid {
             ));
             Some(String::from_utf8_lossy(&msg).into())
         };
+        let (sgr_x, sgr_y) = self.sgr_mouse_coordinates(position, None);
         let sgr_event = || -> Option<String> {
             let button_code = if is_held { 32 } else { 0 };
             Some(format!(
                 "\u{1b}[<{:?};{:?};{:?}M",
-                button_code,
-                position.column() + 1,
-                position.line() + 1
+                button_code, sgr_x, sgr_y
             ))
         };
         match (&self.mouse_mode, &self.mouse_tracking) {
@@ -4803,10 +4828,12 @@ impl Grid {
                 MouseTracking::ButtonEventTracking | MouseTracking::AnyEventTracking,
             ) => utf8_event(),
             (
-                MouseMode::Sgr,
+                MouseMode::Sgr | MouseMode::SgrPixel,
                 MouseTracking::ButtonEventTracking | MouseTracking::AnyEventTracking,
             ) => sgr_event(),
-            (MouseMode::Sgr, MouseTracking::Normal) if !is_held => sgr_event(),
+            (MouseMode::Sgr | MouseMode::SgrPixel, MouseTracking::Normal) if !is_held => {
+                sgr_event()
+            },
             _ => None,
         }
     }
@@ -4821,12 +4848,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                let mouse_event = format!(
-                    "\u{1b}[<0;{:?};{:?}m",
-                    position.column() + 1,
-                    position.line() + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<0;{:?};{:?}m", x, y);
                 Some(mouse_event)
             },
         }
@@ -4841,13 +4865,12 @@ impl Grid {
             ));
             Some(String::from_utf8_lossy(&msg).into())
         };
+        let (sgr_x, sgr_y) = self.sgr_mouse_coordinates(position, None);
         let sgr_event = || -> Option<String> {
             let button_code = if is_held { 34 } else { 2 };
             Some(format!(
                 "\u{1b}[<{:?};{:?};{:?}M",
-                button_code,
-                position.column() + 1,
-                position.line() + 1
+                button_code, sgr_x, sgr_y
             ))
         };
         match (&self.mouse_mode, &self.mouse_tracking) {
@@ -4860,10 +4883,12 @@ impl Grid {
                 MouseTracking::ButtonEventTracking | MouseTracking::AnyEventTracking,
             ) => utf8_event(),
             (
-                MouseMode::Sgr,
+                MouseMode::Sgr | MouseMode::SgrPixel,
                 MouseTracking::ButtonEventTracking | MouseTracking::AnyEventTracking,
             ) => sgr_event(),
-            (MouseMode::Sgr, MouseTracking::Normal) if !is_held => sgr_event(),
+            (MouseMode::Sgr | MouseMode::SgrPixel, MouseTracking::Normal) if !is_held => {
+                sgr_event()
+            },
             _ => None,
         }
     }
@@ -4878,12 +4903,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                let mouse_event = format!(
-                    "\u{1b}[<2;{:?};{:?}m",
-                    position.column() + 1,
-                    position.line() + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<2;{:?};{:?}m", x, y);
                 Some(mouse_event)
             },
         }
@@ -4898,13 +4920,12 @@ impl Grid {
             ));
             Some(String::from_utf8_lossy(&msg).into())
         };
+        let (sgr_x, sgr_y) = self.sgr_mouse_coordinates(position, None);
         let sgr_event = || -> Option<String> {
             let button_code = if is_held { 33 } else { 1 };
             Some(format!(
                 "\u{1b}[<{:?};{:?};{:?}M",
-                button_code,
-                position.column() + 1,
-                position.line() + 1
+                button_code, sgr_x, sgr_y
             ))
         };
         match (&self.mouse_mode, &self.mouse_tracking) {
@@ -4917,10 +4938,12 @@ impl Grid {
                 MouseTracking::ButtonEventTracking | MouseTracking::AnyEventTracking,
             ) => utf8_event(),
             (
-                MouseMode::Sgr,
+                MouseMode::Sgr | MouseMode::SgrPixel,
                 MouseTracking::ButtonEventTracking | MouseTracking::AnyEventTracking,
             ) => sgr_event(),
-            (MouseMode::Sgr, MouseTracking::Normal) if !is_held => sgr_event(),
+            (MouseMode::Sgr | MouseMode::SgrPixel, MouseTracking::Normal) if !is_held => {
+                sgr_event()
+            },
             _ => None,
         }
     }
@@ -4935,14 +4958,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                // TODO: these don't add a +1 because it's done outside, we should change it to
-                // happen here for consistency
-                let mouse_event = format!(
-                    "\u{1b}[<1;{:?};{:?}m",
-                    position.column() + 1,
-                    position.line() + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<1;{:?};{:?}m", x, y);
                 Some(mouse_event)
             },
         }
@@ -4958,12 +4976,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                let mouse_event = format!(
-                    "\u{1b}[<64;{:?};{:?}M",
-                    position.column.0 + 1,
-                    position.line.0 + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<64;{:?};{:?}M", x, y);
                 Some(mouse_event)
             },
         }
@@ -4979,12 +4994,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                let mouse_event = format!(
-                    "\u{1b}[<65;{:?};{:?}M",
-                    position.column.0 + 1,
-                    position.line.0 + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<65;{:?};{:?}M", x, y);
                 Some(mouse_event)
             },
         }
@@ -5000,12 +5012,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                let mouse_event = format!(
-                    "\u{1b}[<66;{:?};{:?}M",
-                    position.column.0 + 1,
-                    position.line.0 + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<66;{:?};{:?}M", x, y);
                 Some(mouse_event)
             },
         }
@@ -5022,12 +5031,9 @@ impl Grid {
                 ));
                 Some(String::from_utf8_lossy(&msg).into())
             },
-            (MouseMode::Sgr, _) => {
-                let mouse_event = format!(
-                    "\u{1b}[<67;{:?};{:?}M",
-                    position.column.0 + 1,
-                    position.line.0 + 1
-                );
+            (MouseMode::Sgr | MouseMode::SgrPixel, _) => {
+                let (x, y) = self.sgr_mouse_coordinates(position, None);
+                let mouse_event = format!("\u{1b}[<67;{:?};{:?}M", x, y);
                 Some(mouse_event)
             },
         }
@@ -6229,7 +6235,14 @@ impl Handler for Grid {
                             self.mouse_mode = MouseMode::NoEncoding;
                         },
                         1006 => {
-                            self.mouse_mode = MouseMode::NoEncoding;
+                            if self.mouse_mode != MouseMode::SgrPixel {
+                                self.mouse_mode = MouseMode::NoEncoding;
+                            }
+                        },
+                        1016 => {
+                            if self.mouse_mode == MouseMode::SgrPixel {
+                                self.mouse_mode = MouseMode::Sgr;
+                            }
                         },
                         2031 => {
                             self.color_palette_notification_enabled = false;
@@ -6348,7 +6361,12 @@ impl Handler for Grid {
                             self.mouse_mode = MouseMode::Utf8;
                         },
                         1006 => {
-                            self.mouse_mode = MouseMode::Sgr;
+                            if self.mouse_mode != MouseMode::SgrPixel {
+                                self.mouse_mode = MouseMode::Sgr;
+                            }
+                        },
+                        1016 => {
+                            self.mouse_mode = MouseMode::SgrPixel;
                         },
                         2031 => {
                             self.color_palette_notification_enabled = true;
@@ -6386,6 +6404,15 @@ impl Handler for Grid {
                         2027 => {
                             let value = if self.grapheme_mode { 1 } else { 2 };
                             let response = format!("\u{1b}[?2027;{}$y", value);
+                            self.pending_messages_to_pty.push(response.into_bytes());
+                        },
+                        1016 => {
+                            let value = if self.mouse_mode == MouseMode::SgrPixel {
+                                1
+                            } else {
+                                2
+                            };
+                            let response = format!("\u{1b}[?1016;{}$y", value);
                             self.pending_messages_to_pty.push(response.into_bytes());
                         },
                         2031 => {

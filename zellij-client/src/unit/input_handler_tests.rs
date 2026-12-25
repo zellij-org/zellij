@@ -1,4 +1,4 @@
-use crate::input_handler::{from_termwiz, input_loop};
+use crate::input_handler::{from_termwiz, from_termwiz_with_cell_size, input_loop};
 use crate::nested_reannounce::NestedReannounce;
 use crate::os_input_output::ClientOsApi;
 use crate::{ClientInstruction, CommandIsExecuting, InputInstruction};
@@ -12,7 +12,7 @@ use zellij_utils::input::config::Config;
 use zellij_utils::input::mouse::MouseEvent;
 use zellij_utils::input::options::{OnForceClose, Options};
 use zellij_utils::ipc::{ClientToServerMsg, ExitReason, ServerToClientMsg};
-use zellij_utils::pane_size::Size;
+use zellij_utils::pane_size::{Size, SizeInPixels};
 use zellij_utils::position::Position;
 use zellij_utils::vendored::termwiz::input::{InputEvent, InputParser};
 
@@ -171,4 +171,25 @@ fn horizontal_scroll_right_from_host_terminal_is_read_as_right() {
     assert!(!event.wheel_left);
     assert!(!event.wheel_up && !event.wheel_down);
     assert_eq!(event.position, Position::new(11, 41));
+}
+
+#[test]
+fn a_pixel_mouse_report_is_converted_to_cells_and_keeps_pixel_coordinates() {
+    let mut events = InputParser::new().parse_as_vec(b"\x1b[<0;101;51M", false);
+    assert_eq!(events.len(), 1, "expected a single event, got {:?}", events);
+    let termwiz_event = match events.remove(0) {
+        InputEvent::Mouse(event) => event,
+        other => panic!("expected a mouse event, got {:?}", other),
+    };
+    let event = from_termwiz_with_cell_size(
+        &mut MouseEvent::new(),
+        termwiz_event,
+        Some(SizeInPixels {
+            width: 10,
+            height: 20,
+        }),
+    );
+    assert!(event.left);
+    assert_eq!(event.position, Position::new(2, 10));
+    assert_eq!(event.pixel_position, Some(Position::new(50, 100)));
 }

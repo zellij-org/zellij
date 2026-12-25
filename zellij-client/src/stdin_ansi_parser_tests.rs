@@ -2253,3 +2253,23 @@ fn a_terminal_name_reply_prefix_is_held_while_startup_replies_are_expected() {
         out.replies
     );
 }
+
+#[test]
+fn decrpm_1016_reports_sgr_pixel_mouse_support() {
+    assert!(matches!(
+        HostReply::from_csi_report(b"\x1b[?1016;1$y"),
+        Some(HostReply::PixelMouseSupport(true))
+    ));
+    assert!(matches!(
+        HostReply::from_csi_report(b"\x1b[?1016;2$y"),
+        Some(HostReply::PixelMouseSupport(true))
+    ));
+    assert!(matches!(
+        HostReply::from_csi_report(b"\x1b[?1016;0$y"),
+        Some(HostReply::PixelMouseSupport(false))
+    ));
+    assert!(matches!(
+        HostReply::from_csi_report(b"\x1b[?1016;3$y"),
+        Some(HostReply::PixelMouseSupport(false))
+    ));
+}

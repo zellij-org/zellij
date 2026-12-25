@@ -2714,6 +2714,7 @@ fn test_client_messages() {
                 alt: true,
                 ctrl: true,
                 position: Position::new(-10, 0),
+                pixel_position: Some(Position::new(30, 40)),
             }
         },
         terminal_id: Some(1),
@@ -2736,6 +2737,7 @@ fn test_client_messages() {
                 alt: true,
                 ctrl: true,
                 position: Position::new(-10, 0),
+                pixel_position: None,
             }
         },
         terminal_id: Some(1),
@@ -2758,6 +2760,7 @@ fn test_client_messages() {
                 alt: true,
                 ctrl: true,
                 position: Position::new(10, 0),
+                pixel_position: None,
             }
         },
         terminal_id: Some(1),

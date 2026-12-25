@@ -4886,6 +4886,10 @@ impl From<crate::input::mouse::MouseEvent>
             line: event.position.line.0 as i32,
             column: event.position.column.0 as u64,
         };
+        let pixel_position = event.pixel_position.map(|pixel| Position {
+            line: pixel.line.0 as i32,
+            column: pixel.column.0 as u64,
+        });
 
         let event_type = match event.event_type {
             crate::input::mouse::MouseEventType::Press => ProtoMouseEventType::Press as i32,
@@ -4907,6 +4911,7 @@ impl From<crate::input::mouse::MouseEvent>
             alt: event.alt,
             ctrl: event.ctrl,
             position: Some(position),
+            pixel_position,
         }
     }
 }
@@ -5493,6 +5498,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::MouseEvent>
             .position
             .ok_or_else(|| anyhow!("MouseEvent missing position"))?
             .try_into()?;
+        let pixel_position = event.pixel_position.map(TryInto::try_into).transpose()?;
 
         Ok(crate::input::mouse::MouseEvent {
             event_type,
@@ -5508,6 +5514,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::MouseEvent>
             alt: event.alt,
             ctrl: event.ctrl,
             position,
+            pixel_position,
         })
     }
 }

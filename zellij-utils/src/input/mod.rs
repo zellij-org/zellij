@@ -340,6 +340,7 @@ mod not_wasm {
             alt,
             ctrl,
             position,
+            pixel_position: None,
         }
     }
 

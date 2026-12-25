@@ -2817,6 +2817,7 @@ impl TryFrom<ProtobufMouseEventPayload> for MouseEvent {
             alt: protobuf_event.alt as bool,
             ctrl: protobuf_event.ctrl as bool,
             position: Position::new(protobuf_event.line as i32, protobuf_event.column as u16),
+            pixel_position: None,
         })
     }
 }
