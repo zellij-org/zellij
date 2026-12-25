@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
+* fix: previewing an exited session with a large saved scrollback crashed the session manager plugin (https://github.com/zellij-org/zellij/pull/6094)
 * feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
 * feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
 
