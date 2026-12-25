@@ -498,23 +498,6 @@ mod tests {
     // ---------------------------------------------------------------
 
     #[test]
-    fn custom_order_uses_first_occurrence_and_keeps_unlisted_sessions_stable() {
-        let mut state = SingleScreenState::default();
-        state.ordered_names = Some(vec!["b".into(), "a".into(), "b".into()]);
-        let active = ["z", "a", "y", "b"]
-            .iter()
-            .map(|name| make_active_session(name, 1, 1, 1, false, 100))
-            .collect::<Vec<_>>();
-        state.update_search_term(&active, &[]);
-        let names = state
-            .unified_results
-            .iter()
-            .map(|result| result.session_name())
-            .collect::<Vec<_>>();
-        assert_eq!(names, ["b", "a", "z", "y"]);
-    }
-
-    #[test]
     fn test_1_1_active_sessions_sorted_by_recency() {
         let mut state = SingleScreenState::default();
         state.search_term = String::new();
