@@ -1,3 +1,4 @@
+use crate::graphemes::char_width;
 use crate::home::default_layout_dir;
 use crate::input::actions::{Action, RunCommandAction};
 use crate::input::config::{ConversionError, KdlError};
@@ -22,7 +23,6 @@ use std::path::{Path, PathBuf};
 use std::str::{self, FromStr};
 use std::time::Duration;
 use strum_macros::{Display, EnumDiscriminants, EnumIter, EnumString};
-use unicode_width::UnicodeWidthChar;
 
 #[cfg(not(target_family = "wasm"))]
 use crate::vendored::termwiz::input::{KeyCode, KeyCodeEncodeModes, KeyboardEncoding, Modifiers};
@@ -3737,8 +3737,8 @@ fn extract_text_by_columns(line: &str, start_col: usize, end_col: usize) -> Stri
     let mut result = String::new();
     let mut capturing_current = false;
     for ch in line.chars() {
-        let char_width = ch.width().unwrap_or(0);
-        if char_width == 0 {
+        let width = char_width(ch);
+        if width == 0 {
             if capturing_current {
                 result.push(ch);
             }
@@ -3751,7 +3751,7 @@ fn extract_text_by_columns(line: &str, start_col: usize, end_col: usize) -> Stri
         if capturing_current {
             result.push(ch);
         }
-        current_col += char_width;
+        current_col += width;
     }
     result
 }

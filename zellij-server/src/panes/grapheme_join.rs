@@ -28,6 +28,7 @@
 // - zellij-terminal's reference.rs: `group_end` and `prepare_unit` to mirror the server output.
 use unicode_segmentation::GraphemeCursor;
 use unicode_width::UnicodeWidthChar;
+use zellij_utils::graphemes::char_width;
 
 // Bit flags stored per code point range in JOIN_CLASS_TABLE and returned by `join_class`.
 // JOINS_RIGHT: may join whatever follows it (ZWJ, regional indicators, Indic viramas).
@@ -72,7 +73,7 @@ pub fn join_class(c: char) -> u8 {
 
 #[inline]
 fn is_wide_extend(c: char, class: u8) -> bool {
-    class & EXTEND != 0 && c.width().unwrap_or(0) != 0
+    class & EXTEND != 0 && char_width(c) != 0
 }
 
 // The fast pre-check: can `right_first` belong to the same cluster as a cell ending in
@@ -90,7 +91,7 @@ pub fn may_join(left_last: char, right_first: char) -> bool {
     if right & JOINS_LEFT != 0 || is_wide_extend(right_first, right) {
         return true;
     }
-    right & CONSONANT != 0 && (left & EXTEND != 0 || left_last.width() == Some(0))
+    right & CONSONANT != 0 && (left & EXTEND != 0 || char_width(left_last) == 0)
 }
 
 // Ranges of two-column characters (hiragana, katakana, CJK ideographs) that never join a
@@ -132,7 +133,7 @@ pub fn width_and_may_group(c: char) -> (usize, bool) {
     } else if is_plain_wide(c) {
         (2, false)
     } else {
-        match c.width().unwrap_or(0) {
+        match char_width(c) {
             0 => (0, false),
             width => (width, new_cell_may_join_a_neighbour(c)),
         }

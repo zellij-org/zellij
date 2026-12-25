@@ -1,6 +1,6 @@
 ---
 source: zellij-server/src/panes/./unit/grapheme_grid_tests.rs
-assertion_line: 663
+assertion_line: 776
 expression: "fixture_snapshot(\"grapheme_clusters_2027\")"
 ---
 00 (C): ascii       |Hello, 
@@ -55,7 +55,7 @@ cursor: (0, 24)
 18 groups=false widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1]
 19 groups=false widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1]
 20 groups=true widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1]
-21 groups=false widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+21 groups=false widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1]
 22 groups=false widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 23 groups=true widths=[1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 24 groups=false widths=[]

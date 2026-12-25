@@ -10255,12 +10255,20 @@ fn yijing_and_trigram_symbols_are_wide_under_the_new_width_tables() {
 }
 
 #[test]
-fn halfwidth_katakana_sound_marks_are_zero_width_under_the_new_width_tables() {
+fn halfwidth_katakana_sound_marks_take_their_own_column() {
+    let grid = create_grid_with_content("A\u{ff9e}B");
+
+    assert_eq!(rendered_row(&grid, 0), "A\u{ff9e}B");
+    assert_eq!(grid.viewport[0].columns.len(), 3);
+    assert_eq!(grid.viewport[0].width(), 3);
+    assert_eq!(cursor_position(&grid), Some((3, 0)));
+
     let grid = create_grid_with_content("\u{ff76}\u{ff9e}\u{ff8a}\u{ff9f}");
 
     assert_eq!(rendered_row(&grid, 0), "\u{ff76}\u{ff9e}\u{ff8a}\u{ff9f}");
-    assert_eq!(grid.viewport[0].width(), 2);
-    assert_eq!(cursor_position(&grid), Some((2, 0)));
+    assert_eq!(grid.viewport[0].columns.len(), 4);
+    assert_eq!(grid.viewport[0].width(), 4);
+    assert_eq!(cursor_position(&grid), Some((4, 0)));
 }
 
 #[test]

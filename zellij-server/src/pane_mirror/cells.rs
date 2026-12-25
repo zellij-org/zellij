@@ -4,7 +4,7 @@ use crate::panes::terminal_character::{
     AnsiCode, AnsiStyledUnderline, CharacterStyles, LinkAnchor, NamedColor, TerminalCharacter,
     EMPTY_TERMINAL_CHARACTER, RESET_STYLES,
 };
-use unicode_width::UnicodeWidthChar;
+use zellij_utils::graphemes::char_width;
 use zellij_utils::pane_mirror::{MirrorCell, MirrorScreen};
 use zellij_utils::structured_render::{
     WireCell, WireColor, ATTR_BOLD, ATTR_DIM, ATTR_FAST_BLINK, ATTR_GROUP_CONTINUE, ATTR_HIDDEN,
@@ -293,7 +293,7 @@ fn truncate_to_width(text: &str, width: usize) -> (String, usize) {
     let mut out = String::new();
     let mut used = 0;
     for character in text.chars() {
-        let character_width = character.width().unwrap_or(0);
+        let character_width = char_width(character);
         if used + character_width > width {
             break;
         }
@@ -327,7 +327,7 @@ pub fn placeholder_chunks(lines: &[String], area: &LiveViewRect) -> Vec<Characte
             let styles: crate::panes::terminal_character::RcCharacterStyles = styles.into();
             let mut characters: Vec<TerminalCharacter> = blank_characters(left).collect();
             for character in text.chars() {
-                let width = character.width().unwrap_or(0);
+                let width = char_width(character);
                 if width == 0 {
                     continue;
                 }

@@ -1,5 +1,5 @@
-use unicode_width::UnicodeWidthChar;
 use winit::event::Ime;
+use zellij_utils::graphemes::char_width;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Preedit {
@@ -25,7 +25,7 @@ impl Preedit {
         for (cluster, _) in zellij_utils::graphemes::clusters(&self.text) {
             let mut first_of_cluster = true;
             for character in cluster.chars() {
-                let width = character.width().unwrap_or(0);
+                let width = char_width(character);
                 if width == 0 {
                     if let Some(previous) = columns.last_mut() {
                         previous.text.push(character);
@@ -51,7 +51,7 @@ impl Preedit {
             if offset >= end {
                 break;
             }
-            column += character.width().unwrap_or(0);
+            column += char_width(character);
         }
         Some(column)
     }

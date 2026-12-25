@@ -2984,6 +2984,19 @@ fn a_row_without_the_group_flag_never_groups() {
 }
 
 #[test]
+fn a_halfwidth_sound_mark_is_written_as_a_complex_unit() {
+    // Hosts disagree about U+FF9E: some draw it one column wide, others attach it zero-width
+    // to the cell before it. It must be written with an erase and an absolute column move so
+    // the rest of the row lands at the column the grid reserved, whether or not the row is
+    // flagged as possibly containing groups.
+    let cells = cells_of(&[("A", 1), ("\u{FF9E}", 1), ("B", 1)]);
+    let grouped = ansi_for(grouped_chunk(cells.clone(), 0, 0), None);
+    assert_eq!(grouped, "\u{1b}[1;1H\u{1b}[m\u{1b}[2XA\u{FF9E}\u{1b}[3GB");
+    let ungrouped = ansi_for(CharacterChunk::new(cells, 0, 0), None);
+    assert_eq!(ungrouped, "\u{1b}[1;1H\u{1b}[mA\u{1b}[1X\u{FF9E}\u{1b}[3GB");
+}
+
+#[test]
 fn cells_with_different_styles_are_not_grouped() {
     let mut cells = family_cells();
     cells[1]

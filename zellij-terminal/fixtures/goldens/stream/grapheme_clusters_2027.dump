@@ -20,7 +20,7 @@ grid:
 |kaa         |का |                                                                                                        |
 |thai        |ก้ำ |                                                                                                        |
 |jamo LVT    |각 |                                                                                                        |
-|halfwidth   |ｶﾞ|                                                                                                         |
+|halfwidth   |ｶﾞ |                                                                                                        |
 |soft hyphen |a­b|                                                                                                        |
 |a zwj b     |a‍b|                                                                                                        |
 |                                                                                                                        |
@@ -78,4 +78,6 @@ row 17: cols 13-13 fg=Foreground bg=Background flags=WIDE_CHAR
 row 17: cols 14-14 fg=Foreground bg=Background flags=WIDE_CHAR_SPACER
 row 18: cols 13-13 fg=Foreground bg=Background flags=WIDE_CHAR
 row 18: cols 14-14 fg=Foreground bg=Background flags=WIDE_CHAR_SPACER
+row 19: cols 13-13 fg=Foreground bg=Background flags=WIDE_CHAR
+row 19: cols 14-14 fg=Foreground bg=Background flags=WIDE_CHAR_SPACER
 images:

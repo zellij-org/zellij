@@ -134,7 +134,11 @@ fn every_category_in_default_mode() {
     check(KAA, false, &[("\u{0915}", 1), ("\u{093E}", 1)]);
     check(THAI, false, &[("\u{0E01}\u{0E49}", 1), ("\u{0E33}", 1)]);
     check(JAMO_LVT, false, &[(JAMO_LVT, 2)]);
-    check("\u{FF76}\u{FF9E}", false, &[("\u{FF76}\u{FF9E}", 1)]);
+    check(
+        "\u{FF76}\u{FF9E}",
+        false,
+        &[("\u{FF76}", 1), ("\u{FF9E}", 1)],
+    );
     check("a\u{00AD}b", false, &[("a\u{00AD}", 1), ("b", 1)]);
     check("a\u{200D}b", false, &[("a\u{200D}", 1), ("b", 1)]);
     check("\u{17D8}", false, &[("\u{17D8}", 3)]);
@@ -167,7 +171,7 @@ fn every_category_in_grapheme_mode() {
     check(KAA, true, &[(KAA, 2)]);
     check(THAI, true, &[(THAI, 2)]);
     check(JAMO_LVT, true, &[(JAMO_LVT, 2)]);
-    check("\u{FF76}\u{FF9E}", true, &[("\u{FF76}\u{FF9E}", 1)]);
+    check("\u{FF76}\u{FF9E}", true, &[("\u{FF76}\u{FF9E}", 2)]);
     check("a\u{00AD}b", true, &[("a\u{00AD}", 1), ("b", 1)]);
     check("a\u{200D}b", true, &[("a\u{200D}", 1), ("b", 1)]);
     check("\u{17D8}", true, &[("\u{17D8}", 3)]);
@@ -827,7 +831,7 @@ fn the_print_shortcuts_agree_with_the_general_width_and_join_rules() {
         let Some(c) = char::from_u32(value) else {
             continue;
         };
-        let width = c.width().unwrap_or(0);
+        let width = zellij_utils::graphemes::char_width(c);
         assert_eq!(
             grapheme_join::width_and_may_group(c),
             (
