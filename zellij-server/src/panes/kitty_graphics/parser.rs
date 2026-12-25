@@ -4,7 +4,10 @@ use base64::engine::{DecodePaddingMode, Engine as _};
 
 const BASE64_DECODER: GeneralPurpose = GeneralPurpose::new(
     &BASE64_STANDARD_ALPHABET,
-    GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
+    GeneralPurposeConfig::new()
+        .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+        // older chafa versions leave garbage in the unused bits before the padding
+        .with_decode_allow_trailing_bits(true),
 );
 
 use std::io::{Read, Seek};
@@ -576,18 +579,22 @@ fn read_file_range(
     read(path).map_err(|_| echo.error(KittyErrorCode::Ebadf, "could not read file"))
 }
 
+// some programs pad every chunk of an upload rather than just the last one, so padding can also
+// appear in the middle of the payload, where it ends one base64 string and starts the next
+fn decode_payload(payload_b64: &[u8]) -> Result<Vec<u8>, base64::DecodeError> {
+    let mut decoded = Vec::with_capacity(payload_b64.len() / 4 * 3 + 3);
+    for segment in payload_b64.split(|b| *b == b'=') {
+        BASE64_DECODER.decode_vec(segment, &mut decoded)?;
+    }
+    Ok(decoded)
+}
+
 fn run_payload_pipeline(
     mut command: KittyCommand,
     payload_b64: &[u8],
 ) -> Result<KittyCommand, KittyError> {
     let echo = EchoFields::from_command(&command);
-    let trimmed_len = payload_b64
-        .iter()
-        .rposition(|b| *b != b'=')
-        .map(|pos| pos + 1)
-        .unwrap_or(0);
-    let decoded = BASE64_DECODER
-        .decode(&payload_b64[..trimmed_len])
+    let decoded = decode_payload(payload_b64)
         .map_err(|_| echo.error(KittyErrorCode::Einval, "invalid base64 payload"))?;
     let data = match command.medium {
         KittyMedium::Direct => decoded,
