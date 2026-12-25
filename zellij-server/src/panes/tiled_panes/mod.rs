@@ -1223,6 +1223,8 @@ impl TiledPanes {
             pane.render_full_viewport();
         }
         self.reset_boundaries();
+        // Another tab may have updated the outer terminal title since this tab last emitted it.
+        self.window_title = None;
     }
     pub fn has_active_panes(&self) -> bool {
         !self.active_panes.is_empty()
