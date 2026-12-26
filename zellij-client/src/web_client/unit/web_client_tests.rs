@@ -2944,6 +2944,10 @@ mod web_client_tests {
             "manifest link must point at manifest.webmanifest"
         );
         assert!(
+            body.contains("crossorigin=\"use-credentials\""),
+            "manifest link must send credentials so it loads behind authenticating proxies"
+        );
+        assert!(
             body.contains("apple-touch-icon"),
             "index.html must declare an apple-touch-icon for iOS"
         );
