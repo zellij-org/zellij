@@ -140,7 +140,7 @@ impl Clipboard {
                         what,
                         e
                     );
-                },
+                }
                 result => return Some(result),
             }
         }
@@ -172,7 +172,7 @@ impl Clipboard {
             None => match &self.backend {
                 Backend::Memory { clipboard, .. } => {
                     (!clipboard.is_empty()).then(|| clipboard.clone())
-                },
+                }
                 Backend::System(_) => None,
             },
         }
@@ -191,7 +191,7 @@ impl Clipboard {
             Backend::Memory { primary, .. } => {
                 primary.clear();
                 primary.push_str(text);
-            },
+            }
         }
     }
 }
@@ -244,11 +244,11 @@ fn reported(read: Result<String, arboard::Error>, announce_empty: bool) -> Optio
                 report!("the clipboard holds no text; nothing to paste");
             }
             None
-        },
+        }
         Err(e) => {
             report!("failed to read the clipboard: {}", e);
             None
-        },
+        }
     }
 }
 
@@ -272,6 +272,17 @@ fn parse_osc52_query(bytes: &[u8]) -> Option<(char, &[u8])> {
     }
 }
 
+/// Many apps treat `\r\n` in a paste as two line breaks, which adds a blank line between every
+/// pasted line. Clipboard owners on Windows hand out CRLF, so normalize newlines before pasting.
+/// Explicit pastes such as `zellij action paste` keep their bytes as given.
+pub fn normalize_pasted_newlines(text: String) -> String {
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text
+    }
+}
+
 pub fn paste_message(chars: String) -> ClientToServerMsg {
     paste_message_into(chars, None)
 }
@@ -280,6 +291,7 @@ pub fn paste_message_into(
     chars: String,
     pane_id: Option<zellij_utils::data::PaneId>,
 ) -> ClientToServerMsg {
+    let chars = normalize_pasted_newlines(chars);
     ClientToServerMsg::Action {
         action: Action::Paste { chars, pane_id },
         terminal_id: None,
@@ -302,6 +314,16 @@ mod tests {
             cell_width: 10,
             cell_height: 20,
         }
+    }
+
+    #[test]
+    fn pasted_clipboard_newlines_are_normalized_to_line_feeds() {
+        assert_eq!(
+            normalize_pasted_newlines("one\r\ntwo\r\n".to_owned()),
+            "one\ntwo\n"
+        );
+        assert_eq!(normalize_pasted_newlines("one\rtwo".to_owned()), "one\ntwo");
+        assert_eq!(normalize_pasted_newlines("one\ntwo".to_owned()), "one\ntwo");
     }
 
     #[test]
