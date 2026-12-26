@@ -84,6 +84,58 @@ fn three_chunk_upload_concatenates_payloads_and_completes_on_m0() {
     assert!(!parser.has_pending());
 }
 
+fn upload_in_chunks(first_control: &str, chunks: &[&str]) -> Result<KittyCommand, KittyError> {
+    let mut parser = KittyCommandParser::new();
+    assert!(parser.parse(first_control.as_bytes()).is_none());
+    for chunk in chunks {
+        assert!(parser.parse(format!("m=1;{}", chunk).as_bytes()).is_none());
+    }
+    parse_one(&mut parser, b"m=0;")
+}
+
+#[test]
+fn chunks_with_their_own_padding_are_decoded_separately() {
+    // this is how chafa sends images: no payload in the first and last chunks, and padding in
+    // each of the others
+    let raster = raster_12_bytes();
+    for chunk_size in [1, 2, 4, 5, 7] {
+        let chunks: Vec<String> = raster.chunks(chunk_size).map(b64).collect();
+        assert!(chunks[0].ends_with('='));
+        let chunks: Vec<&str> = chunks.iter().map(|chunk| chunk.as_str()).collect();
+        let command = upload_in_chunks("a=T,f=24,s=2,v=2,c=2,r=1,m=1", &chunks).unwrap();
+        assert_eq!(command.image.unwrap().bytes, raster);
+    }
+}
+
+#[test]
+fn unused_bits_before_the_padding_are_ignored() {
+    // "AQI=" with the two unused bits of the "I" set
+    let chunks = ["AQL=", "AwQFBgcICQoLDA=="];
+    let command = upload_in_chunks("a=T,f=24,s=2,v=2,m=1", &chunks).unwrap();
+    assert_eq!(command.image.unwrap().bytes, raster_12_bytes());
+}
+
+#[test]
+fn unpadded_chunks_can_be_split_anywhere() {
+    let raster: Vec<u8> = (1..=16).collect();
+    let full_b64 = b64(&raster);
+    assert!(full_b64.ends_with("=="));
+    for split_at in 1..full_b64.len() {
+        let (chunk_one, chunk_two) = full_b64.split_at(split_at);
+        let command = upload_in_chunks("a=T,f=32,s=2,v=2,m=1", &[chunk_one, chunk_two]).unwrap();
+        assert_eq!(command.image.unwrap().bytes, raster);
+    }
+}
+
+#[test]
+fn invalid_base64_in_a_padded_chunk_is_einval() {
+    for chunk in ["AQ=A", "A*==", "A==="] {
+        let err = upload_in_chunks("a=T,f=24,s=2,v=2,m=1", &["AQ==", chunk]).unwrap_err();
+        assert_eq!(err.code, KittyErrorCode::Einval);
+        assert_eq!(err.message, "invalid base64 payload");
+    }
+}
+
 #[test]
 fn delete_between_chunks_aborts_upload_and_returns_the_delete() {
     let raster = raster_12_bytes();
