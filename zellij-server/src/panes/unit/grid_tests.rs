@@ -6675,6 +6675,26 @@ fn csi_2031_dollar_p_when_enabled_replies_set() {
 }
 
 #[test]
+fn saving_and_restoring_only_the_icon_name_leaves_the_title_alone() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]2;shell\x07\x1b[22;2t\x1b]2;editor\x07");
+    parser.feed(&mut grid, b"\x1b[23;1t\x1b[22;1t");
+    assert_eq!(grid.title.as_deref(), Some("editor"));
+    parser.feed(&mut grid, b"\x1b[23;2t");
+    assert_eq!(grid.title.as_deref(), Some("shell"));
+}
+
+#[test]
+fn saving_and_restoring_without_a_second_parameter_includes_the_title() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]2;shell\x07\x1b[22t\x1b]2;editor\x07");
+    parser.feed(&mut grid, b"\x1b[23t");
+    assert_eq!(grid.title.as_deref(), Some("shell"));
+}
+
+#[test]
 fn csi_22t_and_23t_stay_local() {
     // CSI 22t / 23t manipulate the pane's title stack — Zellij owns
     // that state, so forwarding would route an app's push/pop to the
