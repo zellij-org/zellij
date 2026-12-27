@@ -6713,6 +6713,28 @@ fn csi_22t_and_23t_stay_local() {
 }
 
 #[test]
+fn restoring_a_title_saved_while_unset_unsets_it() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b[22;2t\x1b]2;temporary\x07");
+    assert_eq!(grid.title.as_deref(), Some("temporary"));
+    parser.feed(&mut grid, b"\x1b[23;2t");
+    assert_eq!(grid.title, None);
+}
+
+#[test]
+fn each_title_restore_matches_its_own_save_when_an_inner_title_is_unset() {
+    let mut parser = vt_parser::Parser::new();
+    let mut grid = new_grid_for_forwarding_test();
+    parser.feed(&mut grid, b"\x1b]2;outer\x07\x1b[22;2t\x1b]2;\x07");
+    parser.feed(&mut grid, b"\x1b[22;2t\x1b]2;inner\x07");
+    parser.feed(&mut grid, b"\x1b[23;2t");
+    assert_eq!(grid.title, None);
+    parser.feed(&mut grid, b"\x1b[23;2t");
+    assert_eq!(grid.title.as_deref(), Some("outer"));
+}
+
+#[test]
 fn an_empty_osc_title_clears_the_title_instead_of_setting_an_empty_one() {
     let mut parser = vt_parser::Parser::new();
     let mut grid = new_grid_for_forwarding_test();
