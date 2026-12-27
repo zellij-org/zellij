@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 * feat: allow connecting inbox/session-manager to remote machines through the web client (https://github.com/zellij-org/zellij/pull/6035)
 * feat: DevTools plugin and `zellij action dump-diagnostics` (https://github.com/zellij-org/zellij/pull/6052)
+* fix: send an empty paste when the clipboard holds an image on macOS, so programs like Claude Code can paste it (https://github.com/zellij-org/zellij/pull/5996)
 
 ## [0.46.2] - 2026-12-23
 * fix: render after toggling pane pin mode (https://github.com/zellij-org/zellij/pull/5978)
