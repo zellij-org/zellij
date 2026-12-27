@@ -727,6 +727,15 @@ pub struct TerminalArgs {
     pub execute: Vec<String>,
 
     #[clap(
+        short = 'T',
+        long,
+        value_name = "TITLE",
+        conflicts_with_all = &["watch", "inbox", "sessions", "headless", "background"],
+        help = "Give the window this title, and keep it instead of the session name or the titles programs set"
+    )]
+    pub title: Option<String>,
+
+    #[clap(
         long,
         value_name = "DIR",
         help = "Start in this folder instead of the current one"

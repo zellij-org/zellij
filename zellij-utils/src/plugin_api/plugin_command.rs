@@ -6454,7 +6454,7 @@ mod tests {
     }
 
     #[test]
-    fn theme_entries_keep_their_file_path_through_protobuf() {
+    fn theme_entries_keep_their_file_path_and_terminal_colors_through_protobuf() {
         use crate::data::{ConfigBlocks, ThemeEntry, ThemeSource};
         let blocks = ConfigBlocks {
             themes: vec![
@@ -6463,12 +6463,14 @@ mod tests {
                     source: ThemeSource::ThemeFolder,
                     colours: vec!["#102030".to_owned()],
                     file_path: Some("/themes/ocean.kdl".to_owned()),
+                    terminal_colors: vec!["".to_owned(), "#c94922".to_owned()],
                 },
                 ThemeEntry {
                     name: "dracula".to_owned(),
                     source: ThemeSource::BuiltIn,
                     colours: vec![],
                     file_path: None,
+                    terminal_colors: vec![],
                 },
             ],
             ..Default::default()
@@ -6982,6 +6984,7 @@ impl From<ConfigBlocks> for ProtobufConfigBlocks {
                     } as i32,
                     colours: theme.colours,
                     file_path: theme.file_path,
+                    terminal_colors: theme.terminal_colors,
                 })
                 .collect(),
         }
@@ -7043,6 +7046,7 @@ impl From<ProtobufConfigBlocks> for ConfigBlocks {
                     },
                     colours: theme.colours,
                     file_path: theme.file_path,
+                    terminal_colors: theme.terminal_colors,
                 })
                 .collect(),
         }

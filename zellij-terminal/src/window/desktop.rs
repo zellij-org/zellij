@@ -32,6 +32,7 @@ pub(crate) struct PreparedWindow {
     pub options: Options,
     pub settings: crate::config::settings::Settings,
     pub border: Option<crate::emulation::color::Srgb>,
+    pub title: Option<String>,
 }
 
 pub(crate) type Connector =
