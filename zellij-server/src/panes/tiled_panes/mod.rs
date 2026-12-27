@@ -1551,7 +1551,10 @@ impl TiledPanes {
         }
         self.panes_with_logged_render_errors = panes_that_failed_to_render;
         // render boundaries if needed
-        for (client_id, boundaries) in client_id_to_boundaries {
+        for (client_id, mut boundaries) in client_id_to_boundaries {
+            if self.style.border_style.focus_corners {
+                self.bend_boundaries_towards_pane(&mut boundaries, active_panes.get(&client_id));
+            }
             let mut boundaries_to_render = match boundaries
                 .render(self.client_id_to_boundaries.get(&client_id))
                 .with_context(err_context)
@@ -1576,6 +1579,11 @@ impl TiledPanes {
             self.window_title = None;
         }
         Ok(())
+    }
+    fn bend_boundaries_towards_pane(&self, boundaries: &mut Boundaries, pane_id: Option<&PaneId>) {
+        if let Some(pane) = pane_id.and_then(|pane_id| self.panes.get(pane_id)) {
+            boundaries.bend_ends_towards(pane.as_ref(), self.style.border_style.rounded_corners);
+        }
     }
     pub fn get_panes(&self) -> impl Iterator<Item = (&PaneId, &Box<dyn Pane>)> {
         self.panes.iter()

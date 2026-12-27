@@ -231,6 +231,9 @@ context_menu {
 //         rounded_corners true
 //         // hide the session name that is shown in the frame of the focused pane
 //         hide_session_name false
+//         // bend the ends of the lines between panes towards the focused pane
+//         // (has no effect when pane_frame_style is "full")
+//         focus_corners false
 //         // line style for all four sides of tiled pane frames
 //         // one of: single, double, heavy, dashed, heavy_dashed
 //         border_style "single"

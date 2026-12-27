@@ -445,6 +445,7 @@ fn ui_values(ui: &UiConfig, values: &mut BTreeMap<SettingKey, Option<String>>) {
     let FrameConfig {
         rounded_corners,
         hide_session_name,
+        focus_corners,
         border_style,
         floating_border_style,
     } = pane_frames;
@@ -455,6 +456,10 @@ fn ui_values(ui: &UiConfig, values: &mut BTreeMap<SettingKey, Option<String>>) {
     values.insert(
         SettingKey::FrameHideSessionName,
         Some(hide_session_name.to_string()),
+    );
+    values.insert(
+        SettingKey::FrameFocusCorners,
+        Some(focus_corners.to_string()),
     );
     border_override_values(border_style, BORDER_KEYS, values);
     border_override_values(floating_border_style, FLOATING_BORDER_KEYS, values);
@@ -1058,6 +1063,7 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
         SettingKey::FrameHideSessionName => {
             frames.hide_session_name = from_frames.hide_session_name
         },
+        SettingKey::FrameFocusCorners => frames.focus_corners = from_frames.focus_corners,
         SettingKey::FrameBorderStyle => {
             copy_border_override(&mut frames.border_style, &from_frames.border_style, 0)
         },

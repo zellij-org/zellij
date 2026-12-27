@@ -95,6 +95,7 @@ impl From<ProtobufBorderStyle> for BorderStyle {
             bottom: line_style_from_i32(protobuf_border_style.bottom),
             left: line_style_from_i32(protobuf_border_style.left),
             rounded_corners: protobuf_border_style.rounded_corners,
+            focus_corners: false,
         }
     }
 }
@@ -495,6 +496,7 @@ mod tests {
             bottom: LineStyle::Dashed,
             left: LineStyle::HeavyDashed,
             rounded_corners: true,
+            focus_corners: false,
         }
     }
 

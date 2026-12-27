@@ -18354,6 +18354,7 @@ fn uniform_border_style(line_style: LineStyle) -> BorderStyle {
         bottom: line_style,
         left: line_style,
         rounded_corners: false,
+        focus_corners: false,
     }
 }
 
@@ -18537,6 +18538,51 @@ fn mismatched_neighbours_fall_back_to_single_when_the_ambient_style_is_mixed() {
     tab.set_pane_border_style(PaneId::Terminal(2), border_style_override(LineStyle::Heavy));
     let snapshot = render_tab(&mut tab, size, client_id);
     assert!(snapshot.contains('│'), "{}", snapshot);
+}
+
+fn corners_in(snapshot: &str) -> String {
+    snapshot
+        .chars()
+        .filter(|c| "┌┐└┘╭╮╰╯".contains(*c))
+        .collect()
+}
+
+#[test]
+fn focus_corners_bend_line_ends_towards_the_focused_pane() {
+    let size = Size { cols: 60, rows: 10 };
+    let client_id = 1;
+    let square = BorderStyle {
+        focus_corners: true,
+        ..Default::default()
+    };
+    let rounded = BorderStyle {
+        rounded_corners: true,
+        ..square
+    };
+
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.set_pane_frames(PaneFrameStyle::None);
+    tab.horizontal_split(PaneId::Terminal(2), None, client_id, None, None)
+        .unwrap();
+    let snapshot = render_tab(&mut tab, size, client_id);
+    assert_eq!(corners_in(&snapshot), "", "{}", snapshot);
+    tab.update_border_styles(square, square);
+    let snapshot = render_tab(&mut tab, size, client_id);
+    assert_eq!(corners_in(&snapshot), "┌┐", "{}", snapshot);
+    tab.move_focus_up(client_id).unwrap();
+    let snapshot = render_tab(&mut tab, size, client_id);
+    assert_eq!(corners_in(&snapshot), "└┘", "{}", snapshot);
+
+    let mut tab = create_new_tab(size, ModeInfo::default());
+    tab.set_pane_frames(PaneFrameStyle::None);
+    tab.vertical_split(PaneId::Terminal(2), None, client_id, None, None)
+        .unwrap();
+    tab.update_border_styles(rounded, rounded);
+    let snapshot = render_tab(&mut tab, size, client_id);
+    assert_eq!(corners_in(&snapshot), "╭╰", "{}", snapshot);
+    tab.move_focus_left(client_id).unwrap();
+    let snapshot = render_tab(&mut tab, size, client_id);
+    assert_eq!(corners_in(&snapshot), "╮╯", "{}", snapshot);
 }
 
 #[test]

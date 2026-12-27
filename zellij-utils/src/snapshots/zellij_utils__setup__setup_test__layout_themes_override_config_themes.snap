@@ -9185,6 +9185,7 @@ Config {
         pane_frames: FrameConfig {
             rounded_corners: false,
             hide_session_name: false,
+            focus_corners: false,
             border_style: BorderStyleOverride {
                 all: None,
                 top: None,
