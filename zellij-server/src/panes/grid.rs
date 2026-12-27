@@ -6729,11 +6729,17 @@ impl Handler for Grid {
                     self.pending_messages_to_pty
                         .push(text_area_report.as_bytes().to_vec());
                 },
+                // The second parameter selects the icon name and title (0), only the icon name (1)
+                // or only the title (2). Zellij does not track icon names.
                 22 => {
-                    self.push_current_title_to_stack();
+                    if matches!(next_param_or(0), 0 | 2) {
+                        self.push_current_title_to_stack();
+                    }
                 },
                 23 => {
-                    self.pop_title_from_stack();
+                    if matches!(next_param_or(0), 0 | 2) {
+                        self.pop_title_from_stack();
+                    }
                 },
                 _ => {},
             }
