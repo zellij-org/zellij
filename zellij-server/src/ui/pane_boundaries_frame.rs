@@ -1907,6 +1907,7 @@ mod tests {
             bottom: LineStyle::Double,
             left: LineStyle::Double,
             rounded_corners: true,
+            focus_corners: false,
         });
         assert!(rows[0].starts_with('╔'), "{}", rows[0]);
         assert!(rows[0].ends_with('╗'), "{}", rows[0]);
@@ -1922,6 +1923,7 @@ mod tests {
             bottom: LineStyle::Heavy,
             left: LineStyle::Heavy,
             rounded_corners: false,
+            focus_corners: false,
         });
         assert!(rows[0].starts_with('╔'), "{}", rows[0]);
         assert!(rows[0].ends_with('╗'), "{}", rows[0]);
@@ -1937,6 +1939,7 @@ mod tests {
             bottom: LineStyle::Dashed,
             left: LineStyle::Dashed,
             rounded_corners: false,
+            focus_corners: false,
         });
         assert!(rows[0].starts_with('┌'), "{}", rows[0]);
         assert_eq!(rows[1], "┆┆");

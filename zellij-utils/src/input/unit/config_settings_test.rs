@@ -254,6 +254,7 @@ pub(crate) fn every_setting_set() -> Config {
             pane_frames: FrameConfig {
                 rounded_corners: true,
                 hide_session_name: true,
+                focus_corners: true,
                 border_style: every_border_override_set(LineStyle::Heavy),
                 floating_border_style: every_border_override_set(LineStyle::Double),
             },

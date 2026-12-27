@@ -3,7 +3,7 @@ use zellij_utils::pane_size::{Offset, Viewport};
 use crate::output::CharacterChunk;
 use crate::panes::terminal_character::{TerminalCharacter, EMPTY_TERMINAL_CHARACTER, RESET_STYLES};
 use crate::tab::Pane;
-use crate::ui::border_glyphs::remap_light_glyph;
+use crate::ui::border_glyphs::{corner as corner_glyph, remap_light_glyph, Corner};
 use std::collections::HashMap;
 use zellij_utils::errors::prelude::*;
 use zellij_utils::{
@@ -658,6 +658,36 @@ impl Boundaries {
                     .and_then(|current_symbol| combine_symbols(current_symbol, symbol_to_add))
                     .unwrap_or(symbol_to_add);
                 self.boundary_characters.insert(coordinates, next_symbol);
+            }
+        }
+    }
+    pub fn bend_ends_towards(&mut self, rect: &dyn Pane, rounded: bool) {
+        let left = rect.x().saturating_sub(1).max(self.viewport.x);
+        let top = rect.y().saturating_sub(1).max(self.viewport.y);
+        let right = rect.right_boundary_x_coords().saturating_sub(1);
+        let bottom = rect.bottom_boundary_y_coords().saturating_sub(1);
+        for (x, y, corner) in [
+            (left, top, Corner::TopLeft),
+            (right, top, Corner::TopRight),
+            (left, bottom, Corner::BottomLeft),
+            (right, bottom, Corner::BottomRight),
+        ] {
+            let glyph = corner_glyph(corner, LineStyle::Single, LineStyle::Single, rounded);
+            self.bend_end(x, y, glyph);
+        }
+    }
+    fn bend_end(&mut self, x: usize, y: usize, corner: BoundaryType) {
+        let viewport = self.viewport;
+        let is_at_side = x == viewport.x || x + 1 == viewport.x + viewport.cols;
+        let is_at_top_or_bottom = y == viewport.y || y + 1 == viewport.y + viewport.rows;
+        if let Some(symbol) = self.boundary_characters.get_mut(&Coordinates::new(x, y)) {
+            let line_ends_here = match symbol.boundary_type {
+                boundary_type::HORIZONTAL => is_at_side,
+                boundary_type::VERTICAL => is_at_top_or_bottom,
+                _ => false,
+            };
+            if line_ends_here {
+                symbol.boundary_type = corner;
             }
         }
     }

@@ -2326,6 +2326,8 @@ pub struct BorderStyle {
     pub bottom: LineStyle,
     pub left: LineStyle,
     pub rounded_corners: bool,
+    #[serde(default)]
+    pub focus_corners: bool,
 }
 
 impl BorderStyle {
@@ -2450,6 +2452,7 @@ impl BorderStyleOverride {
             bottom: self.bottom.or(all).unwrap_or(base.bottom),
             left: self.left.or(all).unwrap_or(base.left),
             rounded_corners: self.rounded_corners.unwrap_or(base.rounded_corners),
+            focus_corners: base.focus_corners,
         }
     }
     pub fn merge(&self, other: &BorderStyleOverride) -> BorderStyleOverride {
@@ -5695,6 +5698,7 @@ setting_keys! {
     ModeHintsWhenBarsHidden => (TopLevel, "mode_hints_when_bars_hidden", false, Flag),
     FrameRoundedCorners => (PaneFrames, "rounded_corners", false, Flag),
     FrameHideSessionName => (PaneFrames, "hide_session_name", false, Flag),
+    FrameFocusCorners => (PaneFrames, "focus_corners", false, Flag),
     FrameBorderStyle => (PaneFrames, "border_style", false, Text),
     FrameBorderTop => (PaneFrames, "border_top", false, Text),
     FrameBorderRight => (PaneFrames, "border_right", false, Text),
@@ -6272,6 +6276,7 @@ fn border_style_override_applies_per_side_over_the_shorthand() {
             bottom: LineStyle::Double,
             left: LineStyle::Double,
             rounded_corners: true,
+            focus_corners: false,
         }
     );
 }
@@ -6284,6 +6289,7 @@ fn an_empty_border_style_override_leaves_the_base_untouched() {
         bottom: LineStyle::Dashed,
         left: LineStyle::Single,
         rounded_corners: true,
+        focus_corners: false,
     };
     assert!(BorderStyleOverride::default().is_empty());
     assert_eq!(BorderStyleOverride::default().apply_to(base), base);
@@ -6321,6 +6327,7 @@ fn a_uniform_border_style_reports_its_line_style() {
             bottom: LineStyle::Double,
             left: LineStyle::Double,
             rounded_corners: false,
+            focus_corners: false,
         }
         .uniform_style(),
         Some(LineStyle::Double)

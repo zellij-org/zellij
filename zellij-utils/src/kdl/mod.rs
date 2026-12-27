@@ -7938,6 +7938,8 @@ impl UiConfig {
             let hide_session_name =
                 kdl_get_child_entry_bool_value!(pane_frames, "hide_session_name")
                     .unwrap_or(base_frames.hide_session_name);
+            let focus_corners = kdl_get_child_entry_bool_value!(pane_frames, "focus_corners")
+                .unwrap_or(base_frames.focus_corners);
             let border_style =
                 base_frames
                     .border_style
@@ -7955,6 +7957,7 @@ impl UiConfig {
             let frame_config = FrameConfig {
                 rounded_corners,
                 hide_session_name,
+                focus_corners,
                 border_style,
                 floating_border_style,
             };
@@ -7979,6 +7982,12 @@ impl UiConfig {
             let mut hide_session_name = KdlNode::new("hide_session_name");
             hide_session_name.push(KdlValue::Bool(true));
             frame_config_children.nodes_mut().push(hide_session_name);
+        }
+        if self.pane_frames.focus_corners {
+            has_ui_config = true;
+            let mut focus_corners = KdlNode::new("focus_corners");
+            focus_corners.push(KdlValue::Bool(true));
+            frame_config_children.nodes_mut().push(focus_corners);
         }
         if border_style_override_to_kdl_children(
             &self.pane_frames.border_style,
@@ -10319,6 +10328,7 @@ fn ui_config_with_border_styles_to_string() {
         ui {
             pane_frames {
                 rounded_corners true
+                focus_corners true
                 border_style "single"
                 border_top "double"
                 floating_border_style "heavy"
@@ -10347,6 +10357,7 @@ fn ui_config_with_border_styles_to_string() {
     assert_eq!(resolved.top, LineStyle::Double);
     assert_eq!(resolved.bottom, LineStyle::Single);
     assert!(resolved.rounded_corners);
+    assert!(resolved.focus_corners);
     let resolved_floating = deserialized.pane_frames.resolved_floating_border_style();
     assert_eq!(resolved_floating.top, LineStyle::Heavy);
     assert!(!resolved_floating.rounded_corners);
