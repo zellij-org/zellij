@@ -132,6 +132,9 @@ impl TerminalColors {
     pub fn set(&mut self, slot: usize, color: PaletteColor) {
         self.0[slot] = Some(color);
     }
+    pub fn unset(&mut self, slot: usize) {
+        self.0[slot] = None;
+    }
     pub fn iter(&self) -> impl Iterator<Item = Option<PaletteColor>> + '_ {
         self.0.iter().copied()
     }

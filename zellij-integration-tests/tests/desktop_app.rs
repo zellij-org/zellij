@@ -1075,11 +1075,13 @@ fn two_socket_folders_keep_two_apps_apart() {
     };
     let first_session = first.start_app();
     let second_session = second.start_app();
-    let first_state = first.state().unwrap();
-    let second_state = second.state().unwrap();
-    assert_eq!(first_state.live_sessions, vec![first_session.clone()]);
-    assert_eq!(second_state.live_sessions, vec![second_session.clone()]);
     assert_ne!(first_session, second_session);
+    first.wait_for_state("the first app to see only its own session", |state| {
+        state.live_sessions == vec![first_session.clone()]
+    });
+    second.wait_for_state("the second app to see only its own session", |state| {
+        state.live_sessions == vec![second_session.clone()]
+    });
 }
 
 #[test]
@@ -2347,5 +2349,207 @@ fn a_file_dropped_on_the_window_is_pasted_into_the_pane_as_its_escaped_path() {
         prompt_holds_just_the_path(&screen),
         "the prompt line changed after the drop:\n{}",
         screen
+    );
+}
+
+mod window_titles {
+    use anyhow::Result;
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _, MapState, Window};
+    use x11rb::rust_connection::RustConnection;
+
+    x11rb::atom_manager! {
+        Atoms: AtomsCookie {
+            _NET_WM_NAME,
+            UTF8_STRING,
+        }
+    }
+
+    pub fn shown(display: &str) -> Result<Vec<String>> {
+        let (conn, screen) = x11rb::connect(Some(display))?;
+        let root = conn.setup().roots[screen].root;
+        let atoms = Atoms::new(&conn)?.reply()?;
+        let mut titles = vec![];
+        for window in conn.query_tree(root)?.reply()?.children {
+            if conn.get_window_attributes(window)?.reply()?.map_state != MapState::VIEWABLE {
+                continue;
+            }
+            if let Some(title) = title_of(&conn, &atoms, window)? {
+                titles.push(title);
+            }
+        }
+        Ok(titles)
+    }
+
+    fn title_of(conn: &RustConnection, atoms: &Atoms, window: Window) -> Result<Option<String>> {
+        let utf8 = conn
+            .get_property(
+                false,
+                window,
+                atoms._NET_WM_NAME,
+                atoms.UTF8_STRING,
+                0,
+                1024,
+            )?
+            .reply()?;
+        if !utf8.value.is_empty() {
+            return Ok(Some(String::from_utf8_lossy(&utf8.value).into_owned()));
+        }
+        let plain = conn
+            .get_property(false, window, AtomEnum::WM_NAME, AtomEnum::STRING, 0, 1024)?
+            .reply()?;
+        Ok((!plain.value.is_empty()).then(|| String::from_utf8_lossy(&plain.value).into_owned()))
+    }
+}
+
+const SETS_ITS_OWN_TITLE: &str = "printf '\\033]0;set-by-program\\007'; sleep 60";
+
+impl Desktop {
+    fn without_first_run_screens(&self) {
+        let state = self.root.path().join("data/zellij").join(STATE_FILE_NAME);
+        update_at(&state, |state| {
+            state.set(Flag::SetupNeverShow);
+            state.set(Flag::WelcomeCardShown);
+            state.set(Flag::MissingServicesShown);
+        })
+        .unwrap();
+    }
+
+    fn window_titles(&self) -> Vec<String> {
+        window_titles::shown(&self.display).unwrap_or_default()
+    }
+
+    fn wait_for_title(&self, what: &str, check: impl Fn(&[String]) -> bool) {
+        let deadline = Instant::now() + LIMIT;
+        loop {
+            let titles = self.window_titles();
+            if check(&titles) {
+                return;
+            }
+            if Instant::now() >= deadline {
+                panic!(
+                    "timed out waiting for {}\nwindow titles: {:?}\n{}",
+                    what,
+                    titles,
+                    self.logs()
+                );
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+fn contains_title(titles: &[String], title: &str) -> bool {
+    titles.iter().any(|shown| shown == title)
+}
+
+#[test]
+fn without_a_title_option_a_program_can_set_the_window_title() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.without_first_run_screens();
+    desktop.start_app();
+    desktop.launch(&["-e", "sh", "-c", SETS_ITS_OWN_TITLE]);
+    desktop.wait_for_title("the program's own title on a window", |titles| {
+        titles.iter().any(|title| title.contains("set-by-program"))
+    });
+}
+
+#[test]
+fn a_title_option_handed_to_the_running_app_names_the_window_and_outlasts_the_program() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.without_first_run_screens();
+    desktop.start_app();
+    desktop.launch(&["-T", "Fixed Title", "-e", "sh", "-c", SETS_ITS_OWN_TITLE]);
+    desktop.wait_for_title("the window titled by -T", |titles| {
+        contains_title(titles, "Fixed Title")
+    });
+    std::thread::sleep(QUIET);
+    let titles = desktop.window_titles();
+    assert!(contains_title(&titles, "Fixed Title"), "{:?}", titles);
+    assert!(
+        !titles.iter().any(|title| title.contains("set-by-program")),
+        "{:?}",
+        titles
+    );
+}
+
+#[test]
+fn a_title_option_names_a_standalone_window_and_outlasts_the_program() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.without_first_run_screens();
+    desktop.launch(&[
+        "--standalone",
+        "--title",
+        "Standalone Title",
+        "-e",
+        "sh",
+        "-c",
+        SETS_ITS_OWN_TITLE,
+    ]);
+    desktop.wait_for_title("the standalone window titled by --title", |titles| {
+        contains_title(titles, "Standalone Title")
+    });
+    std::thread::sleep(QUIET);
+    let titles = desktop.window_titles();
+    assert!(contains_title(&titles, "Standalone Title"), "{:?}", titles);
+    assert!(
+        !titles.iter().any(|title| title.contains("set-by-program")),
+        "{:?}",
+        titles
+    );
+}
+
+#[test]
+fn a_title_option_outlasts_renaming_the_session() {
+    let Some(mut desktop) = Desktop::start() else {
+        return;
+    };
+    desktop.without_first_run_screens();
+    desktop.start_app();
+    desktop.launch(&["-T", "Kept Title", "--create", "named-first"]);
+    desktop.wait_for_title("the window titled by -T", |titles| {
+        contains_title(titles, "Kept Title")
+    });
+    desktop.wait_for_state("the app to see the session", |state| {
+        state.live_sessions.iter().any(|live| live == "named-first")
+    });
+    let deadline = Instant::now() + LIMIT;
+    while !desktop
+        .listed_sessions()
+        .iter()
+        .any(|name| name == "named-second")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the session was never renamed\n{}",
+            desktop.logs()
+        );
+        desktop.act_on(
+            "named-first",
+            vec![Action::RenameSession {
+                name: "named-second".to_owned(),
+            }],
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    desktop.wait_for_state("a window on the renamed session", |state| {
+        state
+            .windows
+            .iter()
+            .any(|window| window.session.as_deref() == Some("named-second"))
+    });
+    std::thread::sleep(QUIET);
+    let titles = desktop.window_titles();
+    assert!(contains_title(&titles, "Kept Title"), "{:?}", titles);
+    assert!(
+        !titles.iter().any(|title| title.contains("named-second")),
+        "{:?}",
+        titles
     );
 }

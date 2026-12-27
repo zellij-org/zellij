@@ -114,6 +114,9 @@ impl App {
     }
 
     pub(in crate::window) fn set_title(&mut self, title: String) {
+        if self.fixed_title {
+            return;
+        }
         self.title = title;
         if let Some(surfaces) = &self.surfaces {
             surfaces.window.set_title(&self.title);
@@ -130,6 +133,9 @@ impl App {
         let Some(title) = self.state.take_title() else {
             return;
         };
+        if self.fixed_title {
+            return;
+        }
         self.program_title = title.is_some();
         let title = title.unwrap_or_else(|| self.title.clone());
         if let Some(surfaces) = &self.surfaces {
@@ -141,8 +147,11 @@ impl App {
         if name.is_empty() || name == self.session_name {
             return;
         }
-        self.title = window_title(&name);
         self.session_name = name;
+        if self.fixed_title {
+            return;
+        }
+        self.title = window_title(&self.session_name);
         if self.program_title {
             return;
         }
