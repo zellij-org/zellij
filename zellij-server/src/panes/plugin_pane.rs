@@ -542,8 +542,18 @@ impl Pane for PluginPane {
         }
     }
     fn grid_count(&self) -> usize {
-        // One per client that has seen this pane; entries are never removed.
+        // One per connected client that has seen this pane.
         self.grids.len()
+    }
+    fn remove_client(&mut self, client_id: ClientId) {
+        self.grids.remove(&client_id);
+        self.vte_parsers.remove(&client_id);
+        self.should_render.remove(&client_id);
+        self.cursor_visibility.remove(&client_id);
+        self.frame.remove(&client_id);
+        if let Some(loading_clients) = self.loading_only_for.as_mut() {
+            loading_clients.remove(&client_id);
+        }
     }
     fn pid(&self) -> PaneId {
         PaneId::Plugin(self.pid)
@@ -1278,5 +1288,18 @@ mod loading_indication_tests {
         pane.start_loading_indication(LoadingIndication::new("plugin".to_owned()));
         assert!(!shown_to(&pane, 1).contains("first"));
         assert!(!shown_to(&pane, 2).contains("second"));
+    }
+
+    #[test]
+    fn removing_a_client_drops_its_grid_and_keeps_other_clients() {
+        let mut pane = plugin_pane(vec![1, 2]);
+        pane.handle_plugin_bytes(1, b"first".to_vec());
+        pane.handle_plugin_bytes(2, b"second".to_vec());
+        assert_eq!(pane.grid_count(), 2);
+        pane.remove_client(1);
+        assert_eq!(pane.grid_count(), 1);
+        assert!(!pane.vte_parsers.contains_key(&1));
+        assert!(!pane.should_render.contains_key(&1));
+        assert!(shown_to(&pane, 2).contains("second"));
     }
 }
