@@ -190,6 +190,10 @@ sixel-image-500px.six grapheme=false size=20x80 ebc20c870a0f2b00
 sixel-image-500px.six grapheme=false size=7x13 011c47260118c25d
 sixel-image-500px.six grapheme=true size=20x80 ebc20c870a0f2b00
 sixel-image-500px.six grapheme=true size=7x13 011c47260118c25d
+sixel-image-near-the-bottom grapheme=false size=20x80 8ad6495b5aef4eb6
+sixel-image-near-the-bottom grapheme=false size=7x13 1142d72ec3c50907
+sixel-image-near-the-bottom grapheme=true size=20x80 8ad6495b5aef4eb6
+sixel-image-near-the-bottom grapheme=true size=7x13 1142d72ec3c50907
 tab_characters grapheme=false size=20x80 b20a3f26c82bd3c5
 tab_characters grapheme=false size=7x13 f2718777889e840c
 tab_characters grapheme=true size=20x80 b20a3f26c82bd3c5

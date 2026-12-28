@@ -1,5 +1,5 @@
 size: 40x120
-cursor: row=26 col=0 visible shape=Default
+cursor: row=25 col=0 visible shape=Default
 grid:
 |                                                                                                                        |
 |                                                                                                                        |
@@ -43,4 +43,4 @@ grid:
 |                                                                                                                        |
 styles:
 images:
-sixel 1: cell 0,0 500x504 rgba 1008000 bytes digest=d03a22cdd56d467f
+sixel 1: cell 0,0 500x500 rgba 1000000 bytes digest=71189b030b0ccdff
