@@ -109,6 +109,18 @@ impl std::fmt::Display for SessionIndexError {
 
 impl std::error::Error for SessionIndexError {}
 
+impl SessionIndexError {
+    fn is_corruption(&self) -> bool {
+        match self {
+            SessionIndexError::Database(e) => matches!(
+                e.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::NotADatabase | rusqlite::ErrorCode::DatabaseCorrupt)
+            ),
+            SessionIndexError::Io(_) => false,
+        }
+    }
+}
+
 impl From<rusqlite::Error> for SessionIndexError {
     fn from(e: rusqlite::Error) -> Self {
         SessionIndexError::Database(e)
@@ -166,6 +178,27 @@ pub fn default_index_path() -> PathBuf {
         .map(|p| p.to_path_buf())
         .unwrap_or_else(|| ZELLIJ_SESSION_INFO_CACHE_DIR.clone())
         .join(index_file_name(&ZELLIJ_SOCK_DIR, sock_dir_overridden))
+}
+
+// Renames a corrupted index out of the way, together with its WAL and shared memory files so that
+// they are not applied to the new index created in its place. The WAL and shared memory files go
+// first: if renaming them fails, the index is left where it was.
+fn move_corrupted_index_aside(path: &Path) -> Result<PathBuf> {
+    let with_suffix = |path: &Path, suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+    };
+    let moved_to = with_suffix(path, &format!(".corrupt-{}", now_secs()));
+    for suffix in ["-wal", "-shm"] {
+        match std::fs::rename(with_suffix(path, suffix), with_suffix(&moved_to, suffix)) {
+            Ok(()) => {},
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+            Err(e) => return Err(e.into()),
+        }
+    }
+    std::fs::rename(path, &moved_to)?;
+    Ok(moved_to)
 }
 
 pub fn hostname() -> Option<String> {
@@ -375,6 +408,22 @@ impl SessionIndex {
     }
 
     pub fn open(path: &Path, sock_dir: PathBuf, cache_dir: PathBuf) -> Result<Self> {
+        match Self::open_existing_or_new(path, sock_dir.clone(), cache_dir.clone()) {
+            Err(e) if e.is_corruption() => {
+                let moved_to = move_corrupted_index_aside(path)?;
+                log::warn!(
+                    "Moved the corrupted session index {} to {} ({}), creating a new one",
+                    path.display(),
+                    moved_to.display(),
+                    e
+                );
+                Self::open_existing_or_new(path, sock_dir, cache_dir)
+            },
+            result => result,
+        }
+    }
+
+    fn open_existing_or_new(path: &Path, sock_dir: PathBuf, cache_dir: PathBuf) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -384,7 +433,10 @@ impl SessionIndex {
         let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
         let integrity: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
         if integrity != "ok" {
-            return Err(SessionIndexError::Database(rusqlite::Error::InvalidQuery));
+            return Err(SessionIndexError::Database(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CORRUPT),
+                Some(integrity),
+            )));
         }
         let had_table: bool = conn
             .query_row(
@@ -1860,6 +1912,98 @@ mod tests {
         drop(index);
         let reopened = SessionIndex::open(&path, sock_dir, cache_dir).unwrap();
         assert_eq!(reopened.session_id("new").unwrap(), Some(id));
+    }
+
+    fn files_starting_with(dir: &Path, prefix: &str) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|entry| entry.unwrap().file_name().into_string().ok())
+            .filter(|name| name.starts_with(prefix))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn an_index_file_that_is_not_a_database_is_moved_aside_and_rebuilt() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("index.sqlite");
+        let sock_dir = root.path().join("sock");
+        let cache_dir = root.path().join("cache");
+        let saved = cache_dir.join("saved");
+        std::fs::create_dir_all(&saved).unwrap();
+        std::fs::write(saved.join(SESSION_LAYOUT_FILE_NAME), "layout {\n}\n").unwrap();
+        let garbage = b"\x1b[I\x1b[O".repeat(1024);
+        std::fs::write(&path, &garbage).unwrap();
+
+        let index = SessionIndex::open(&path, sock_dir, cache_dir).unwrap();
+        assert!(index.get("saved").unwrap().is_some());
+        let id = index.register("new", 2).unwrap();
+        assert_eq!(index.session_name(&id).unwrap(), Some("new".to_owned()));
+
+        let moved = files_starting_with(root.path(), "index.sqlite.corrupt-");
+        assert_eq!(moved.len(), 1, "{:?}", moved);
+        assert_eq!(std::fs::read(root.path().join(&moved[0])).unwrap(), garbage);
+    }
+
+    #[test]
+    fn a_corrupted_index_is_moved_aside_with_its_wal_and_shared_memory_files() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("index.sqlite");
+        std::fs::write(&path, b"index").unwrap();
+        std::fs::write(root.path().join("index.sqlite-wal"), b"wal").unwrap();
+        std::fs::write(root.path().join("index.sqlite-shm"), b"shm").unwrap();
+
+        let moved_to = move_corrupted_index_aside(&path).unwrap();
+        let moved_name = moved_to.file_name().unwrap().to_str().unwrap().to_owned();
+        assert!(moved_name.starts_with("index.sqlite.corrupt-"));
+        assert_eq!(
+            files_starting_with(root.path(), "index.sqlite"),
+            vec![
+                moved_name.clone(),
+                format!("{}-shm", moved_name),
+                format!("{}-wal", moved_name),
+            ]
+        );
+        assert_eq!(std::fs::read(&moved_to).unwrap(), b"index");
+        assert_eq!(
+            std::fs::read(root.path().join(format!("{}-wal", moved_name))).unwrap(),
+            b"wal"
+        );
+    }
+
+    #[test]
+    fn an_index_with_corrupted_pages_is_moved_aside_and_rebuilt() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("index.sqlite");
+        let sock_dir = root.path().join("sock");
+        let cache_dir = root.path().join("cache");
+        let index = SessionIndex::open(&path, sock_dir.clone(), cache_dir.clone()).unwrap();
+        index.register("old", 1).unwrap();
+        drop(index);
+        let mut bytes = std::fs::read(&path).unwrap();
+        let page_size = u16::from_be_bytes([bytes[16], bytes[17]]) as usize;
+        bytes[page_size..].fill(0xff);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let index = SessionIndex::open(&path, sock_dir, cache_dir).unwrap();
+        assert_eq!(index.session_id("old").unwrap(), None);
+        index.register("new", 2).unwrap();
+        let moved = files_starting_with(root.path(), "index.sqlite.corrupt-");
+        assert_eq!(moved.len(), 1, "{:?}", moved);
+        assert_eq!(std::fs::read(root.path().join(&moved[0])).unwrap(), bytes);
+    }
+
+    #[test]
+    fn an_index_that_cannot_be_opened_for_another_reason_is_left_in_place() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("index.sqlite");
+        std::fs::create_dir_all(&path).unwrap();
+        assert!(
+            SessionIndex::open(&path, root.path().join("sock"), root.path().join("cache")).is_err()
+        );
+        assert!(path.is_dir());
+        assert!(files_starting_with(root.path(), "index.sqlite.corrupt-").is_empty());
     }
 
     #[test]
