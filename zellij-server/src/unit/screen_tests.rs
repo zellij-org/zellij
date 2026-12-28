@@ -4802,6 +4802,83 @@ pub fn send_cli_query_tab_names_action() {
 }
 
 #[test]
+pub fn tab_names_are_listed_in_the_tab_bar_order() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut screen = create_new_screen(size, true, true);
+    for (pid, index) in [(1, 0), (2, 1), (3, 2)] {
+        new_tab(&mut screen, pid, index);
+    }
+    assert!(screen.move_tab_to_position(2, 0));
+    assert_eq!(
+        screen.tab_names_in_position_order(),
+        vec!["Tab #3", "Tab #1", "Tab #2"]
+    );
+}
+
+#[test]
+pub fn start_or_reload_plugin_uses_the_tab_of_the_client_that_asked() {
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+    let mut mock_screen = MockScreen::new(size);
+    mock_screen.new_tab(TiledPaneLayout::default());
+    let plugin_receiver = mock_screen.plugin_receiver.take().unwrap();
+    let screen_thread = mock_screen.run(Some(TiledPaneLayout::default()), vec![]);
+    let received_plugin_instructions = Arc::new(Mutex::new(vec![]));
+    let plugin_thread = log_actions_in_thread!(
+        received_plugin_instructions,
+        PluginInstruction::Exit,
+        plugin_receiver
+    );
+    // the main client is in the second tab, this one goes to the first
+    let other_client_id = 2;
+    let _ = mock_screen.to_screen.send(ScreenInstruction::AddClient(
+        other_client_id,
+        false,
+        size,
+        Some(1),
+        None,
+    ));
+    let run_plugin =
+        RunPluginOrAlias::from_url("file:/path/to/fake/plugin", &None, None, None).unwrap();
+    let client_not_in_the_session = 10;
+    for client_id in [
+        other_client_id,
+        mock_screen.main_client_id,
+        client_not_in_the_session,
+    ] {
+        let _ = mock_screen
+            .to_screen
+            .send(ScreenInstruction::StartOrReloadPluginPane(
+                run_plugin.clone(),
+                None,
+                client_id,
+                None,
+            ));
+    }
+    // the screen handles its instructions in order: once it has stopped, all it sent to the
+    // plugin thread is there
+    let _ = mock_screen.to_screen.send(ScreenInstruction::Exit);
+    let _ = screen_thread.join();
+    mock_screen.teardown(vec![plugin_thread]);
+    let reloaded_in_tabs: Vec<usize> = received_plugin_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|instruction| match instruction {
+            PluginInstruction::Reload(_, _, _, tab_index, _, _) => Some(*tab_index),
+            _ => None,
+        })
+        .collect();
+    // a client that isn't in the session falls back to the first client's tab
+    assert_eq!(reloaded_in_tabs, vec![0, 1, 1]);
+}
+
+#[test]
 pub fn send_cli_launch_or_focus_plugin_action() {
     let size = Size {
         cols: 121,
@@ -9604,6 +9681,7 @@ fn palette_query(index: u8) -> HostQuery {
     HostQuery::PaletteRegister {
         index,
         terminator: OscTerminator::St,
+        pane_color: None,
     }
 }
 
@@ -10279,6 +10357,107 @@ fn empty_reply_falls_back_to_cached_palette_register() {
         std::str::from_utf8(&writes[0].0).unwrap(),
         "\u{1b}]4;42;rgb:abab/cdcd/efef\u{1b}\\",
     );
+}
+
+fn pane_palette_query(index: u8, terminator: OscTerminator, rgb: (u8, u8, u8)) -> HostQuery {
+    HostQuery::PaletteRegister {
+        index,
+        terminator,
+        pane_color: Some(rgb),
+    }
+}
+
+#[test]
+fn pane_color_wins_over_a_conflicting_host_reply() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+    let pane = PaneId::Terminal(1);
+    screen.update_terminal_color_registers(vec![(1, "rgb:0000/ffff/0000".to_string())]);
+    let token = screen.forward_host_query(
+        pane,
+        pane_palette_query(1, OscTerminator::Bel, (0xff, 0x00, 0x00)),
+    );
+    let forwards = capture.drain_forward_queries();
+    assert_eq!(
+        forwards[0].1, b"\x1b]4;1;?\x07",
+        "the host gets a plain query"
+    );
+
+    screen
+        .handle_forwarded_reply_from_host(token, b"\x1b]4;1;rgb:0000/ffff/0000\x07".to_vec())
+        .expect("ok");
+
+    let writes = capture.drain_pty_writes();
+    assert_eq!(
+        writes,
+        vec![(b"\x1b]4;1;rgb:ffff/0000/0000\x07".to_vec(), 1)]
+    );
+    assert_eq!(
+        screen
+            .terminal_emulator_color_codes
+            .borrow()
+            .get(&1)
+            .map(String::as_str),
+        Some("rgb:0000/ffff/0000"),
+        "the host palette cache keeps the host's color"
+    );
+}
+
+#[test]
+fn pane_color_wins_over_an_empty_timeout_reply() {
+    let size = Size { cols: 80, rows: 20 };
+    let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+    let pane = PaneId::Terminal(1);
+    screen.update_terminal_color_registers(vec![(1, "rgb:0000/ffff/0000".to_string())]);
+    let token = screen.forward_host_query(
+        pane,
+        pane_palette_query(1, OscTerminator::St, (0xff, 0x00, 0x00)),
+    );
+    let _ = capture.drain_forward_queries();
+
+    screen
+        .handle_forwarded_reply_from_host(token, Vec::new())
+        .expect("ok");
+
+    let writes = capture.drain_pty_writes();
+    assert_eq!(
+        writes,
+        vec![(b"\x1b]4;1;rgb:ffff/0000/0000\x1b\\".to_vec(), 1)]
+    );
+}
+
+#[test]
+fn mixed_pane_and_host_palette_replies_keep_the_order_asked() {
+    // (query, what the host answers, what the pane gets)
+    let pane_set = (
+        pane_palette_query(1, OscTerminator::St, (0xff, 0x00, 0x00)),
+        b"\x1b]4;1;rgb:0000/0000/ffff\x1b\\".to_vec(),
+        b"\x1b]4;1;rgb:ffff/0000/0000\x1b\\".to_vec(),
+    );
+    let host_set = (
+        palette_query(2),
+        b"\x1b]4;2;rgb:0000/ffff/0000\x1b\\".to_vec(),
+        b"\x1b]4;2;rgb:0000/ffff/0000\x1b\\".to_vec(),
+    );
+    for order in [
+        [pane_set.clone(), host_set.clone()],
+        [host_set.clone(), pane_set.clone()],
+    ] {
+        let size = Size { cols: 80, rows: 20 };
+        let (mut screen, capture) = create_new_screen_with_forward_capture(size);
+        let pane = PaneId::Terminal(1);
+        let tokens: Vec<u32> = order
+            .iter()
+            .map(|(query, ..)| screen.forward_host_query(pane, query.clone()))
+            .collect();
+        for (token, (_, host_answer, _)) in tokens.into_iter().zip(&order) {
+            screen
+                .handle_forwarded_reply_from_host(token, host_answer.clone())
+                .expect("ok");
+        }
+        let expected: Vec<_> = order.iter().map(|(.., write)| (write.clone(), 1)).collect();
+        assert_eq!(capture.drain_pty_writes(), expected);
+    }
 }
 
 #[test]
@@ -21388,12 +21567,12 @@ fn ctrl_c_written_to_a_held_pane_closes_it_and_reports() {
 }
 
 #[test]
-fn pasting_into_a_held_pane_reports_its_closing() {
+fn typing_ctrl_c_into_a_held_pane_reports_its_closing() {
     let run = run_with_event_listener(
         2,
         vec![
             ScreenInstruction::HoldPane(PaneId::Terminal(0), Some(1), RunCommand::default()),
-            ScreenInstruction::Paste(vec![3], Some(PaneId::Terminal(0)), 1, None),
+            ScreenInstruction::WriteToPaneId(vec![3], PaneId::Terminal(0), None),
         ],
     );
     let names = event_names(&run.events);

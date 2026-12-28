@@ -8,8 +8,9 @@ use strum::IntoEnumIterator;
 use super::actions::Action;
 use super::config::Config;
 use super::config_blocks::{
-    config_blocks, config_value, env_node, load_plugin_entry, load_plugin_node, menu_entries,
-    menu_item_node, plugin_alias_node, styling_colours, theme_node, theme_slots,
+    config_blocks, config_value, copy_style, env_node, load_plugin_entry, load_plugin_node,
+    menu_entries, menu_item_node, plugin_alias_node, set_slot_colour, slot_colour, styling_colours,
+    terminal_colour_slots, terminal_colour_texts, theme_node, theme_slots, TERMINAL_COLOURS,
 };
 use super::config_settings::{
     copy_setting, default_config, differing_settings, setting_is_default, setting_kdl_values,
@@ -22,6 +23,7 @@ use super::keybind_presets::{KeybindChanges, KeybindsSelection, LEADER_PLACEHOLD
 use super::keybinds::Keybinds;
 use super::layout::{PluginUserConfiguration, RunPluginLocation};
 use super::options::Options;
+use super::theme::Theme;
 use crate::data::{
     ConfigBlocks, InputMode, KeyWithModifier, MenuItemEntry, PluginAliasEntry, PluginEntry,
     SettingKey, ThemeEntry,
@@ -471,23 +473,35 @@ fn env_edits(saved: &ConfigBlocks, runtime: &ConfigBlocks) -> Vec<ConfigEdit> {
         .collect()
 }
 
+fn changed_slots(
+    slots: Vec<(&'static str, &'static str)>,
+    saved: &[String],
+    runtime: &[String],
+) -> Vec<(&'static str, &'static str)> {
+    let colour = |colours: &[String], index: usize| colours.get(index).cloned().unwrap_or_default();
+    slots
+        .into_iter()
+        .enumerate()
+        .filter(|(index, _)| colour(saved, *index) != colour(runtime, *index))
+        .map(|(_, slot)| slot)
+        .collect()
+}
+
 fn theme_edits(saved: &ConfigBlocks, runtime: &ConfigBlocks) -> Vec<ConfigEdit> {
     let saved = named(&saved.themes, |theme| &theme.name);
     let runtime = named(&runtime.themes, |theme| &theme.name);
     let names: BTreeSet<&String> = saved.keys().chain(runtime.keys()).collect();
-    let slots = theme_slots();
     let mut edits = vec![];
     for name in names {
         match (saved.get(name), runtime.get(name)) {
             (Some(saved_theme), Some(runtime_theme)) if saved_theme != runtime_theme => {
-                let changed: Vec<(&'static str, &'static str)> = slots
-                    .iter()
-                    .enumerate()
-                    .filter(|(index, _)| {
-                        saved_theme.colours.get(*index) != runtime_theme.colours.get(*index)
-                    })
-                    .map(|(_, slot)| *slot)
-                    .collect();
+                let mut changed =
+                    changed_slots(theme_slots(), &saved_theme.colours, &runtime_theme.colours);
+                changed.extend(changed_slots(
+                    terminal_colour_slots(),
+                    &saved_theme.terminal_colors,
+                    &runtime_theme.terminal_colors,
+                ));
                 edits.push(ConfigEdit::ThemeColours {
                     name: name.clone(),
                     theme: runtime_theme.clone(),
@@ -2106,13 +2120,20 @@ fn apply_context_menu_defaults(
     }
 }
 
+// As the parser reads a theme: its `terminal_colors` block says nothing of its format.
 fn is_palette_theme(node: &KdlNode) -> bool {
     node.children()
         .map(|children| {
-            children
+            let declarations: Vec<&KdlNode> = children
                 .nodes()
                 .iter()
-                .all(|child| PALETTE_COLOURS.contains(&node_name(child)))
+                .filter(|child| node_name(child) != TERMINAL_COLOURS)
+                .collect();
+            children.nodes().is_empty()
+                || (!declarations.is_empty()
+                    && declarations
+                        .iter()
+                        .all(|child| PALETTE_COLOURS.contains(&node_name(child))))
         })
         .unwrap_or(false)
 }
@@ -2136,30 +2157,54 @@ fn colour_node(theme: &ThemeEntry, style: &str, component: &str) -> Option<KdlNo
         .cloned()
 }
 
+// The theme's node in the file and where it is, when a colour edit changes
+// colours inside it rather than writing the whole theme.
+fn theme_for_colours<'a>(
+    document: &'a KdlDocument,
+    name: &str,
+) -> Option<(&'a KdlNode, usize, usize)> {
+    let (theme, block, position) =
+        document
+            .nodes()
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(block, node)| {
+                if node_name(node) != THEMES {
+                    return None;
+                }
+                let themes = node.children()?.nodes();
+                let position = themes.iter().rposition(|n| node_name(n) == name)?;
+                Some((&themes[position], block, position))
+            })?;
+    (!is_palette_theme(theme) && theme.children().is_some()).then_some((theme, block, position))
+}
+
+fn theme_styles_in_file(document: &KdlDocument, name: &str) -> Option<BTreeSet<String>> {
+    let (theme, _, _) = theme_for_colours(document, name)?;
+    let styles = theme.children()?.nodes();
+    Some(
+        styles
+            .iter()
+            .map(|style| node_name(style).to_owned())
+            .collect(),
+    )
+}
+
 fn apply_theme_colours(
     document: &mut KdlDocument,
     name: &str,
     theme: &ThemeEntry,
     slots: &[(&'static str, &'static str)],
 ) {
-    let found = document.nodes_mut().iter_mut().rev().find_map(|block| {
-        if node_name(block) != THEMES {
-            return None;
-        }
-        block.children_mut().as_mut().and_then(|children| {
-            children
-                .nodes_mut()
-                .iter_mut()
-                .rfind(|n| node_name(n) == name)
-        })
-    });
-    let theme_node_in_file = match found {
-        Some(node) if !is_palette_theme(node) && node.children().is_some() => node,
-        _ => {
-            set_named_node(document, THEMES, name, Some(theme_node(theme)));
-            return;
-        },
+    let Some((_, block, position)) = theme_for_colours(document, name) else {
+        set_named_node(document, THEMES, name, Some(theme_node(theme)));
+        return;
     };
+    let Some(themes) = document.nodes_mut()[block].children_mut().as_mut() else {
+        return;
+    };
+    let theme_node_in_file = &mut themes.nodes_mut()[position];
     let theme_indent = indent_of_leading(theme_node_in_file.leading()).unwrap_or_default();
     let Some(styles) = theme_node_in_file.children_mut().as_mut() else {
         return;
@@ -2190,14 +2235,18 @@ fn apply_theme_colours(
                 let Some(components) = style_node.children_mut().as_mut() else {
                     continue;
                 };
+                let existing_position = components
+                    .nodes()
+                    .iter()
+                    .position(|n| node_name(n) == *component);
+                // Only a terminal colour can be unset on its own; a style sets all its colours.
                 let Some(new_colour) = colour_node(theme, style, component) else {
+                    if let Some(position) = existing_position {
+                        remove_node_at(components, position);
+                    }
                     continue;
                 };
-                match components
-                    .nodes_mut()
-                    .iter_mut()
-                    .find(|n| node_name(n) == *component)
-                {
+                match existing_position.map(|position| &mut components.nodes_mut()[position]) {
                     Some(existing) => {
                         let first_entry = existing.entries().first().cloned();
                         existing.clear_entries();
@@ -2439,12 +2488,17 @@ pub fn written_file_matches(
     Ok(())
 }
 
-fn config_file_theme<'a>(config: &'a Config, name: &str) -> Option<&'a crate::data::Styling> {
+fn config_file_theme_colours(config: &Config, name: &str) -> Option<(Vec<String>, Vec<String>)> {
     config
         .themes
         .get_theme(name)
         .filter(|theme| !theme.sourced_from_external_file)
-        .map(|theme| &theme.palette)
+        .map(|theme| {
+            (
+                styling_colours(&theme.palette),
+                terminal_colour_texts(theme.terminal_colors.as_ref()),
+            )
+        })
 }
 
 fn block_edit_reads_back(
@@ -2469,8 +2523,7 @@ fn block_edit_reads_back(
                 == menu_section(&runtime.context_menu, section)
         },
         ConfigEdit::Theme { name, .. } | ConfigEdit::ThemeColours { name, .. } => {
-            config_file_theme(parsed, name).map(styling_colours)
-                == config_file_theme(runtime, name).map(styling_colours)
+            config_file_theme_colours(parsed, name) == config_file_theme_colours(runtime, name)
         },
         ConfigEdit::MousebindsBlock(_) => {
             parsed.keybinds_layers.user_mouse == runtime.keybinds_layers.user_mouse
@@ -2681,7 +2734,72 @@ fn menu_entry_from_item(
         .cloned()
 }
 
-pub fn rebased_expected_config(current: &Config, runtime: &Config, edits: &[ConfigEdit]) -> Config {
+// The session's theme with the colours the file holds once a colour edit is
+// written. The edit writes single colours inside the styles the file's theme
+// declares, and a whole style it lacks; the file keeps its other colours. The
+// `terminal_colors` block is edited the same way.
+fn rebased_theme(
+    current: &Config,
+    runtime: &Config,
+    name: &str,
+    theme: &ThemeEntry,
+    slots: &[(&'static str, &'static str)],
+    styles_in_file: &BTreeSet<String>,
+) -> Option<Theme> {
+    let theme_in_file = current.themes.get_theme(name)?;
+    let in_file = &theme_in_file.palette;
+    let mut rebased = runtime.themes.get_theme(name)?.clone();
+    let whole_styles: BTreeSet<&str> = slots
+        .iter()
+        .map(|(style, _)| *style)
+        .filter(|style| {
+            !styles_in_file.contains(*style) || style_declaration_node(theme, style).is_none()
+        })
+        .collect();
+    for (style, component) in theme_slots() {
+        if whole_styles.contains(style) || slots.contains(&(style, component)) {
+            continue;
+        }
+        let colour = slot_colour(in_file, style, component);
+        if colour != slot_colour(&rebased.palette, style, component) {
+            match colour {
+                Some(colour) => set_slot_colour(&mut rebased.palette, style, component, colour),
+                None => copy_style(&mut rebased.palette, in_file, style),
+            }
+        }
+    }
+    let edited_terminal_colours: Vec<usize> = terminal_colour_slots()
+        .iter()
+        .enumerate()
+        .filter(|(_, slot)| slots.contains(slot))
+        .map(|(index, _)| index)
+        .collect();
+    if edited_terminal_colours.is_empty() {
+        rebased.terminal_colors = theme_in_file.terminal_colors;
+    } else if !whole_styles.contains(TERMINAL_COLOURS) {
+        let mut table = theme_in_file.terminal_colors.unwrap_or_default();
+        let from_session = rebased.terminal_colors.unwrap_or_default();
+        for index in edited_terminal_colours {
+            match from_session.get(index) {
+                Some(colour) => table.set(index, colour),
+                None => table.unset(index),
+            }
+        }
+        rebased.terminal_colors = Some(table);
+    }
+    Some(rebased)
+}
+
+// The config the file should read as once these edits are written to it.
+pub fn rebased_expected_config(
+    file_contents: &str,
+    runtime: &Config,
+    edits: &[ConfigEdit],
+) -> Result<Config, String> {
+    let current = parse_saved_file(file_contents, runtime)?;
+    let document: KdlDocument = file_contents
+        .parse()
+        .map_err(|e: kdl::KdlError| e.to_string())?;
     let mut expected = current.clone();
     for key in edited_settings(edits) {
         if !key.is_block() {
@@ -2699,7 +2817,7 @@ pub fn rebased_expected_config(current: &Config, runtime: &Config, edits: &[Conf
     if whole_keybinds {
         copy_setting(&mut expected, runtime, SettingKey::Keybinds);
     }
-    let sources = [runtime, current];
+    let sources = [runtime, &current];
     for edit in edits {
         match edit {
             ConfigEdit::Key { mode, key, .. } => {
@@ -2714,12 +2832,15 @@ pub fn rebased_expected_config(current: &Config, runtime: &Config, edits: &[Conf
                         if let Some(mode_changes) = changes.modes.get_mut(mode) {
                             mode_changes.bind.remove(key);
                             mode_changes.unbind.remove(key);
+                            if mode_changes.is_empty() {
+                                changes.modes.remove(mode);
+                            }
                         }
                     },
                 }
             },
             ConfigEdit::LoadPlugins { base, edits } => {
-                let current_entries = config_blocks(current, false, None).load_plugins;
+                let current_entries = config_blocks(&current, false, None).load_plugins;
                 let entries = rebased_list(base, edits, &current_entries, |entry: &PluginEntry| {
                     entry.location.clone()
                 });
@@ -2743,10 +2864,19 @@ pub fn rebased_expected_config(current: &Config, runtime: &Config, edits: &[Conf
                     *target = entries;
                 }
             },
+            ConfigEdit::ThemeColours { name, theme, slots } => {
+                let rebased = theme_styles_in_file(&document, name).and_then(|styles| {
+                    rebased_theme(&current, runtime, name, theme, slots, &styles)
+                });
+                match rebased {
+                    Some(rebased) => expected.themes.insert(name.clone(), rebased),
+                    None => copy_block_edit(&mut expected, runtime, edit),
+                }
+            },
             other => copy_block_edit(&mut expected, runtime, other),
         }
     }
-    expected
+    Ok(expected)
 }
 
 pub fn save_config_in_place(
@@ -2783,19 +2913,12 @@ pub fn save_config_in_place(
             return SaveOutcome::Failed(None);
         },
     };
-    let expected = if changed_outside {
-        match parse_saved_file(current.as_deref().unwrap_or(""), target) {
-            Ok(current_config) => rebased_expected_config(&current_config, target, &edits),
-            Err(e) => {
-                log::error!(
-                    "The config file changed outside and could not be read: {}",
-                    e
-                );
-                target.clone()
-            },
-        }
-    } else {
-        target.clone()
+    let expected = match rebased_expected_config(current.as_deref().unwrap_or(""), target, &edits) {
+        Ok(expected) => expected,
+        Err(e) => {
+            log::error!("{} could not be read as a config: {}", path.display(), e);
+            target.clone()
+        },
     };
     let mut legacy_backup = None;
     if let Some(current) = current.as_deref() {

@@ -478,15 +478,7 @@ fn daemonize_web_server(
         cmd.arg("--key").arg(key);
     }
 
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
-    }
-
-    match cmd.spawn() {
+    match crate::server_launch::spawn_detached(&mut cmd) {
         Ok(_child) => {
             let timeout_secs = startup_timeout.unwrap_or(DEFAULT_SERVER_STARTUP_TIMEOUT_SECS);
             let deadline = Instant::now() + Duration::from_secs(timeout_secs);

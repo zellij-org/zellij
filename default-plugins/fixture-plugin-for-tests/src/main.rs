@@ -950,7 +950,8 @@ impl ZellijPlugin for State {
                             direction: Direction::Left,
                         },
                         context,
-                    );
+                    )
+                    .unwrap();
                 },
                 BareKey::Char('e') if key.has_only_modifiers(&[KeyModifier::Super]) => {
                     // Test send_sigint_to_pane_id

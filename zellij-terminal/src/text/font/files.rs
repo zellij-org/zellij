@@ -1,4 +1,5 @@
 use crate::text::font::WEIGHT_AXIS;
+#[cfg(any(test, not(feature = "system_fonts")))]
 use anyhow::{anyhow, Result};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -87,6 +88,7 @@ pub(super) fn is_color_capable(font: &FontRef<'static>) -> bool {
     font.color_palettes().count() > 0 || font.color_strikes().count() > 0
 }
 
+#[cfg(any(test, not(feature = "system_fonts")))]
 pub(super) fn face(data: &'static [u8], name: &str) -> Result<FontRef<'static>> {
     FontRef::from_index(data, 0).ok_or_else(|| anyhow!("embedded face {} failed to parse", name))
 }

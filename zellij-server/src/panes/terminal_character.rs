@@ -114,6 +114,28 @@ pub enum NamedColor {
 }
 
 impl NamedColor {
+    /// The palette index this color draws from (`\e[31m` is index 1).
+    pub fn palette_index(self) -> u8 {
+        match self {
+            NamedColor::Black => 0,
+            NamedColor::Red => 1,
+            NamedColor::Green => 2,
+            NamedColor::Yellow => 3,
+            NamedColor::Blue => 4,
+            NamedColor::Magenta => 5,
+            NamedColor::Cyan => 6,
+            NamedColor::White => 7,
+            NamedColor::BrightBlack => 8,
+            NamedColor::BrightRed => 9,
+            NamedColor::BrightGreen => 10,
+            NamedColor::BrightYellow => 11,
+            NamedColor::BrightBlue => 12,
+            NamedColor::BrightMagenta => 13,
+            NamedColor::BrightCyan => 14,
+            NamedColor::BrightWhite => 15,
+        }
+    }
+
     fn to_foreground_ansi_code(self) -> String {
         let v = match self {
             NamedColor::Black => 30,
@@ -541,12 +563,22 @@ impl CharacterStyles {
         self.italic = None;
         self.link_anchor = None;
     }
+    /// Looks palette colors up in the colors a pane set with OSC 4.
+    pub fn with_palette(mut self, changed_colors: Option<&[Option<AnsiCode>; 256]>) -> Self {
+        let Some(changed_colors) = changed_colors else {
+            return self;
+        };
+        self.foreground = substitute_changed_color(self.foreground, changed_colors);
+        self.background = substitute_changed_color(self.background, changed_colors);
+        self.underline_color = substitute_changed_color(self.underline_color, changed_colors);
+        self
+    }
+
     pub fn update_and_return_diff(
         &mut self,
         new_styles: &CharacterStyles,
-        changed_colors: Option<[Option<AnsiCode>; 256]>,
     ) -> Option<CharacterStyles> {
-        if self == new_styles && changed_colors.is_none() {
+        if self == new_styles {
             return None;
         }
 
@@ -601,18 +633,6 @@ impl CharacterStyles {
         // apply new styles
         *self = new_styles.enable_styled_underlines(self.styled_underlines_enabled);
 
-        if let Some(changed_colors) = changed_colors {
-            if let Some(AnsiCode::ColorIndex(color_index)) = diff.foreground {
-                if let Some(changed_color) = changed_colors[color_index as usize] {
-                    diff.foreground = Some(changed_color);
-                }
-            }
-            if let Some(AnsiCode::ColorIndex(color_index)) = diff.background {
-                if let Some(changed_color) = changed_colors[color_index as usize] {
-                    diff.background = Some(changed_color);
-                }
-            }
-        }
         Some(diff)
     }
     fn reset_ansi(&mut self) {
@@ -785,6 +805,18 @@ impl CharacterStyles {
             }
         }
     }
+}
+
+fn substitute_changed_color(
+    code: Option<AnsiCode>,
+    changed_colors: &[Option<AnsiCode>; 256],
+) -> Option<AnsiCode> {
+    let index = match code {
+        Some(AnsiCode::ColorIndex(index)) => index,
+        Some(AnsiCode::NamedColor(named)) => named.palette_index(),
+        _ => return code,
+    };
+    changed_colors[index as usize].or(code)
 }
 
 impl Display for CharacterStyles {

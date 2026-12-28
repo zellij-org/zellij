@@ -24,6 +24,9 @@ Notes for packagers:
   menu shows two "Zellij" entries.
 - `Exec=zellij terminal` and `TryExec=zellij` find the binary through `PATH`, so
   `zellij` must be on `PATH` (for example `/usr/bin/zellij`).
+- The "New Window" action runs `zellij terminal --new-session`, so it opens a new
+  session even when the user's configuration names one with `session_name`. The
+  main entry opens that configured session instead.
 - The app ID is `dev.zellij.Zellij`. The window's Wayland app ID and X11 class,
   the icon name and the notification sender all use it, so keep the file names.
 - The launcher carries the keys `xdg-terminal-exec` reads (`X-TerminalArgExec`,

@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use zellij_utils::cli::{CliArgs, Command};
+use zellij_utils::cli::{CliArgs, Command, TerminalArgs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Platform {
@@ -121,7 +121,8 @@ fn window_opts() -> Option<CliArgs> {
     if let Some(Command::Terminal(terminal_args)) = opts.command.as_mut() {
         let current = std::env::current_dir().ok()?;
         let program = std::env::current_exe().ok();
-        terminal_args.working_directory = starting_folder(
+        mark_double_click(
+            terminal_args,
             &current,
             program.as_deref().and_then(Path::parent),
             std::env::home_dir().as_deref(),
@@ -132,6 +133,16 @@ fn window_opts() -> Option<CliArgs> {
         }
     }
     Some(opts)
+}
+
+fn mark_double_click(
+    terminal_args: &mut TerminalArgs,
+    current: &Path,
+    program_dir: Option<&Path>,
+    home: Option<&Path>,
+) {
+    terminal_args.working_directory = starting_folder(current, program_dir, home);
+    terminal_args.from_double_click = true;
 }
 
 pub(crate) fn reroute(opts: CliArgs) -> CliArgs {
@@ -241,5 +252,29 @@ mod tests {
             None
         );
         assert_eq!(starting_folder(program_dir, Some(program_dir), None), None);
+    }
+
+    #[test]
+    fn a_double_click_keeps_its_starting_folder_and_is_marked_as_one() {
+        let program_dir = Path::new("/opt/zellij/bin");
+        let home = Path::new("/home/me");
+        let mut from_root = TerminalArgs::default();
+        mark_double_click(
+            &mut from_root,
+            Path::new("/"),
+            Some(program_dir),
+            Some(home),
+        );
+        assert_eq!(from_root.working_directory, Some(home.to_path_buf()));
+        assert!(from_root.from_double_click);
+        let mut from_project = TerminalArgs::default();
+        mark_double_click(
+            &mut from_project,
+            Path::new("/home/me/project"),
+            Some(program_dir),
+            Some(home),
+        );
+        assert_eq!(from_project.working_directory, None);
+        assert!(from_project.from_double_click);
     }
 }

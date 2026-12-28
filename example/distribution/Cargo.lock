@@ -108,15 +108,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ansi_term"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d52a9bb7ec0cf484c551830a7ce27bd20d67eac647e1befb56b0be4ee39a55d2"
-dependencies = [
- "winapi",
-]
-
-[[package]]
 name = "anstream"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -769,9 +760,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.1"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ddef33a339a91ea89fb53151bd0a4689cfce27055c291dfa69945475d22c747"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "percent-encoding",
  "time",
@@ -5764,7 +5755,7 @@ dependencies = [
 
 [[package]]
 name = "zellij"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -5786,7 +5777,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-client"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5828,9 +5819,8 @@ dependencies = [
 
 [[package]]
 name = "zellij-server"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
- "ansi_term",
  "anyhow",
  "arrayvec",
  "async-trait",
@@ -5871,6 +5861,7 @@ dependencies = [
  "url",
  "uuid",
  "wasmi",
+ "wasmi_core",
  "wasmi_wasi",
  "windows-sys 0.59.0",
  "zellij-utils",
@@ -5878,7 +5869,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-terminal"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -5894,6 +5885,7 @@ dependencies = [
  "glutin-winit",
  "humantime",
  "interprocess",
+ "kdl",
  "libc",
  "libloading",
  "log",
@@ -5924,7 +5916,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-tile"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "prost",
  "serde",
@@ -5937,7 +5929,7 @@ dependencies = [
 
 [[package]]
 name = "zellij-utils"
-version = "0.46.0"
+version = "0.47.0"
 dependencies = [
  "anyhow",
  "backtrace",
@@ -5952,6 +5944,7 @@ dependencies = [
  "curl-sys",
  "directories",
  "dunce",
+ "futures-util",
  "humantime",
  "include_dir",
  "interprocess",
@@ -5970,6 +5963,10 @@ dependencies = [
  "prost",
  "regex",
  "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pemfile",
+ "rustls-pki-types",
  "serde",
  "serde_json",
  "sha2",
@@ -5981,7 +5978,9 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.19",
  "tokio",
+ "tokio-rustls",
  "tokio-stream",
+ "tokio-tungstenite",
  "tokio-util",
  "unicode-segmentation",
  "unicode-width 0.2.2",

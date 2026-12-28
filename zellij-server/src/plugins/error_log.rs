@@ -393,6 +393,26 @@ impl LoadFailure for FailureAbout {
     }
 }
 
+/// An alias that names no plugin. Reports keep a plugin's alias
+/// (`redacted_plugin_location`), so the redacted reason names it too.
+pub struct UnresolvedAlias(pub String);
+
+/// As Zellij's log, the plugin's pane and a CLI pipe show it.
+impl std::fmt::Debug for UnresolvedAlias {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Failed to resolve plugin alias \"{}\"", self.0)
+    }
+}
+
+impl LoadFailure for UnresolvedAlias {
+    fn redacted_reason(&self) -> String {
+        format!(
+            "Failed to resolve plugin alias \"{}\"",
+            zellij_utils::diagnostics::redacted_plugin_location(&self.0)
+        )
+    }
+}
+
 /// A failed download, by what went wrong but not where: the URL can hold
 /// credentials.
 impl LoadFailure for DownloaderError {
@@ -805,6 +825,16 @@ mod tests {
         assert_eq!(
             format!("{unresolved:?}"),
             "Failed to resolve plugin: file:/home/me/secret.wasm"
+        );
+        // reports keep a plugin's alias, so both forms name it
+        let alias = UnresolvedAlias("my-alias".to_string());
+        assert_eq!(
+            alias.redacted_reason(),
+            "Failed to resolve plugin alias \"my-alias\""
+        );
+        assert_eq!(
+            format!("{alias:?}"),
+            "Failed to resolve plugin alias \"my-alias\""
         );
         let download = DownloaderError::NotFoundFileName("https://me:pw@x.y/".to_string());
         assert!(!download.redacted_reason().contains("pw"));

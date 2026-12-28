@@ -65,7 +65,11 @@ pub(crate) fn terminal_app(made: TerminalWindow, key: u64, proxy: EventLoopProxy
     let geometry = connection.geometry.clone();
     let role = connection.role;
     let sender = connection.sender.clone();
-    let title = window_title(&connection.session_name);
+    let fixed_title = window.title.is_some();
+    let title = window
+        .title
+        .clone()
+        .unwrap_or_else(|| window_title(&connection.session_name));
     let session_name = connection.session_name.clone();
     let remote = connection.remote;
     let state_path = (remember && loop_options.record_path.is_none()).then(window_state::path);
@@ -92,6 +96,7 @@ pub(crate) fn terminal_app(made: TerminalWindow, key: u64, proxy: EventLoopProxy
         Some(session),
     );
     app.key = key;
+    app.fixed_title = fixed_title;
     app.placement.state_path = state_path;
     app.session_name = session_name;
     app.set_remote_session(remote);
@@ -311,6 +316,7 @@ impl Rendering {
             remote_session: false,
             way_back: None,
             program_title: false,
+            fixed_title: false,
             notice: None,
             retained: RetainedScene::new(),
             surfaces: None,

@@ -5653,6 +5653,7 @@ setting_keys! {
     SupportKittyKeyboardProtocol => (TopLevel, "support_kitty_keyboard_protocol", true, Flag),
     SupportKittyGraphicsProtocol => (TopLevel, "support_kitty_graphics_protocol", true, Flag),
     GraphemeClusters => (TopLevel, "grapheme_clusters", false, Flag),
+    NestedSessionHostCheck => (TopLevel, "nested_session_host_check", false, Flag),
     MirrorResizesSourcePane => (TopLevel, "mirror_resizes_source_pane", false, Flag),
     LiveViewReleaseKey => (TopLevel, "live_view_release_key", false, Text),
     WebServer => (TopLevel, "web_server", true, Flag),
@@ -5721,6 +5722,7 @@ setting_keys! {
     TerminalFontWeight => (Terminal, "font_weight", false, Number),
     TerminalSystemFonts => (Terminal, "system_fonts", false, Flag),
     TerminalLigatures => (Terminal, "ligatures", false, Flag),
+    TerminalBidi => (Terminal, "bidi", false, Text),
     TerminalFontFeatures => (Terminal, "font_features", false, List),
     TerminalCursorStyle => (Terminal, "cursor_style", false, Text),
     TerminalCursorBlink => (Terminal, "cursor_blink", false, Flag),
@@ -6022,6 +6024,10 @@ pub struct ThemeEntry {
     pub source: ThemeSource,
     pub colours: Vec<String>,
     pub file_path: Option<String>,
+    /// The theme's `terminal_colors`, black to bright_white, each as in `colours` or "" when the
+    /// theme doesn't set it. Empty for a built-in theme, as `colours` is. A theme given back with
+    /// none set keeps the ones it has.
+    pub terminal_colors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

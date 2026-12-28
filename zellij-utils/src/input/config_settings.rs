@@ -142,6 +142,7 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         support_kitty_keyboard_protocol,
         support_kitty_graphics_protocol,
         grapheme_clusters,
+        nested_session_host_check,
         mirror_resizes_source_pane,
         live_view_release_key,
         web_server,
@@ -262,6 +263,10 @@ fn option_values(options: &Options, values: &mut BTreeMap<SettingKey, Option<Str
         (
             SettingKey::GraphemeClusters,
             display_text(grapheme_clusters),
+        ),
+        (
+            SettingKey::NestedSessionHostCheck,
+            display_text(nested_session_host_check),
         ),
         (
             SettingKey::MirrorResizesSourcePane,
@@ -974,6 +979,9 @@ pub fn copy_setting(target: &mut Config, source: &Config, key: SettingKey) {
             options.support_kitty_graphics_protocol = from.support_kitty_graphics_protocol
         },
         SettingKey::GraphemeClusters => options.grapheme_clusters = from.grapheme_clusters,
+        SettingKey::NestedSessionHostCheck => {
+            options.nested_session_host_check = from.nested_session_host_check
+        },
         SettingKey::MirrorResizesSourcePane => {
             options.mirror_resizes_source_pane = from.mirror_resizes_source_pane
         },

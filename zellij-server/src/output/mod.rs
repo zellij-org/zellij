@@ -11,7 +11,7 @@ use crate::{
     },
     panes::sixel::SixelImageStore,
     panes::terminal_character::{
-        AnsiCode, AnsiStyledUnderline, CharacterStyles, NamedColor, RcCharacterStyles,
+        AnsiCode, AnsiStyledUnderline, CharacterStyles, RcCharacterStyles,
     },
     panes::{
         grapheme_join, LinkHandler, PaneId, TerminalCharacter, DEFAULT_STYLES,
@@ -136,16 +136,13 @@ fn adjust_styles_for_custom_bg_fg(
 fn write_changed_styles(
     character_styles: &mut CharacterStyles,
     current_character_styles: CharacterStyles,
-    chunk_changed_colors: Option<[Option<AnsiCode>; 256]>,
     link_handler: Option<&std::cell::Ref<LinkHandler>>,
     osc8_hyperlinks: bool,
     vte_output: &mut String,
 ) -> Result<()> {
     let err_context = "failed to format changed styles to VTE string";
 
-    if let Some(new_styles) =
-        character_styles.update_and_return_diff(&current_character_styles, chunk_changed_colors)
-    {
+    if let Some(new_styles) = character_styles.update_and_return_diff(&current_character_styles) {
         if osc8_hyperlinks {
             if let Some(osc8_link) =
                 link_handler.and_then(|l_h| l_h.output_osc8(new_styles.link_anchor))
@@ -184,10 +181,6 @@ fn serialize_chunks_with_newlines(
                 continue; // Chunk starts outside visible area
             }
         }
-
-        let chunk_changed_colors = character_chunk.changed_colors();
-        let pane_default_fg = character_chunk.pane_default_fg;
-        let pane_default_bg = character_chunk.pane_default_bg;
         let mut character_styles = DEFAULT_STYLES.enable_styled_underlines(styled_underlines);
         if chunk_starts_a_line
             .get(chunk_index)
@@ -205,20 +198,11 @@ fn serialize_chunks_with_newlines(
                 }
             }
 
-            let current_character_styles = adjust_styles_for_custom_bg_fg(
-                adjust_styles_for_possible_selection(
-                    character_chunk.selection_and_colors(),
-                    *t_character.styles,
-                    character_chunk.y,
-                    chunk_width,
-                ),
-                pane_default_fg,
-                pane_default_bg,
-            );
+            let current_character_styles =
+                character_chunk.display_styles(*t_character.styles, chunk_width);
             write_changed_styles(
                 &mut character_styles,
                 current_character_styles,
-                chunk_changed_colors,
                 link_handler.as_ref(),
                 osc8_hyperlinks,
                 &mut vte_output,
@@ -498,43 +482,10 @@ fn flatten_kitty_frame(kitty_input: KittyFrameInput, out: &mut Vec<GraphicsRecor
 
 fn wire_color(code: Option<AnsiCode>) -> u32 {
     match code {
-        Some(AnsiCode::NamedColor(named)) => WireColor::Named(named_color_index(named)).pack(),
+        Some(AnsiCode::NamedColor(named)) => WireColor::Named(named.palette_index()).pack(),
         Some(AnsiCode::ColorIndex(index)) => WireColor::Indexed(index).pack(),
         Some(AnsiCode::RgbCode((r, g, b))) => WireColor::Rgb(r, g, b).pack(),
         _ => WireColor::Default.pack(),
-    }
-}
-
-fn named_color_index(named: NamedColor) -> u8 {
-    match named {
-        NamedColor::Black => 0,
-        NamedColor::Red => 1,
-        NamedColor::Green => 2,
-        NamedColor::Yellow => 3,
-        NamedColor::Blue => 4,
-        NamedColor::Magenta => 5,
-        NamedColor::Cyan => 6,
-        NamedColor::White => 7,
-        NamedColor::BrightBlack => 8,
-        NamedColor::BrightRed => 9,
-        NamedColor::BrightGreen => 10,
-        NamedColor::BrightYellow => 11,
-        NamedColor::BrightBlue => 12,
-        NamedColor::BrightMagenta => 13,
-        NamedColor::BrightCyan => 14,
-        NamedColor::BrightWhite => 15,
-    }
-}
-
-fn substitute_changed_color(
-    code: Option<AnsiCode>,
-    changed_colors: Option<&[Option<AnsiCode>; 256]>,
-) -> Option<AnsiCode> {
-    match (code, changed_colors) {
-        (Some(AnsiCode::ColorIndex(index)), Some(changed_colors)) => {
-            changed_colors[index as usize].or(code)
-        },
-        _ => code,
     }
 }
 
@@ -573,19 +524,12 @@ fn wire_attrs(styles: &CharacterStyles, styled_underlines: bool) -> u16 {
 fn wire_cell(
     t_character: &TerminalCharacter,
     styles: CharacterStyles,
-    chunk_changed_colors: Option<&[Option<AnsiCode>; 256]>,
     styled_underlines: bool,
 ) -> WireCell {
     WireCell {
         ch: t_character.character as u32,
-        fg: wire_color(substitute_changed_color(
-            styles.foreground,
-            chunk_changed_colors,
-        )),
-        bg: wire_color(substitute_changed_color(
-            styles.background,
-            chunk_changed_colors,
-        )),
+        fg: wire_color(styles.foreground),
+        bg: wire_color(styles.background),
         underline_color: if styled_underlines {
             wire_color(styles.underline_color)
         } else {
@@ -667,24 +611,12 @@ fn flatten_chunks(
                 continue;
             }
         }
-        let chunk_changed_colors = character_chunk.changed_colors.as_ref();
-        let pane_default_fg = character_chunk.pane_default_fg;
-        let pane_default_bg = character_chunk.pane_default_bg;
         let styles_vary_by_column = !character_chunk.selection_and_colors().is_empty();
         let mut last_styled: Option<(RcCharacterStyles, WireCell)> = None;
         run.clear();
         let cells = &character_chunk.terminal_characters;
         let styles_at = |cell: &TerminalCharacter, column: usize| {
-            adjust_styles_for_custom_bg_fg(
-                adjust_styles_for_possible_selection(
-                    character_chunk.selection_and_colors(),
-                    *cell.styles,
-                    character_chunk.y,
-                    column,
-                ),
-                pane_default_fg,
-                pane_default_bg,
-            )
+            character_chunk.display_styles(*cell.styles, column)
         };
         let column_starts: Vec<usize> = if character_chunk.may_have_groups {
             cells
@@ -724,7 +656,6 @@ fn flatten_chunks(
                         let cell = wire_cell(
                             t_character,
                             styles_at(t_character, chunk_width),
-                            chunk_changed_colors,
                             styled_underlines,
                         );
                         if !styles_vary_by_column {
@@ -771,12 +702,7 @@ fn flatten_chunks(
             let mut member_text = String::new();
             for (offset, member) in unit.iter().enumerate() {
                 let current_character_styles = styles_at(member, chunk_width);
-                let mut cell = wire_cell(
-                    member,
-                    current_character_styles,
-                    chunk_changed_colors,
-                    styled_underlines,
-                );
+                let mut cell = wire_cell(member, current_character_styles, styled_underlines);
                 if member.has_attached() {
                     member_text.clear();
                     member.push_text_to(&mut member_text);
@@ -944,10 +870,6 @@ fn serialize_chunks(
                 continue; // Chunk starts outside visible area
             }
         }
-
-        let chunk_changed_colors = character_chunk.changed_colors();
-        let pane_default_fg = character_chunk.pane_default_fg;
-        let pane_default_bg = character_chunk.pane_default_bg;
         let mut character_styles = DEFAULT_STYLES.enable_styled_underlines(styled_underlines);
         vte_goto_instruction(character_chunk.x, character_chunk.y, &mut vte_output)
             .with_context(err_context)?;
@@ -974,20 +896,11 @@ fn serialize_chunks(
                         break;
                     }
                 }
-                let current_character_styles = adjust_styles_for_custom_bg_fg(
-                    adjust_styles_for_possible_selection(
-                        character_chunk.selection_and_colors(),
-                        *t_character.styles,
-                        character_chunk.y,
-                        chunk_width,
-                    ),
-                    pane_default_fg,
-                    pane_default_bg,
-                );
+                let current_character_styles =
+                    character_chunk.display_styles(*t_character.styles, chunk_width);
                 write_changed_styles(
                     &mut character_styles,
                     current_character_styles,
-                    chunk_changed_colors,
                     link_handler.as_ref(),
                     osc8_hyperlinks,
                     &mut vte_output,
@@ -1009,16 +922,7 @@ fn serialize_chunks(
             continue;
         }
         let styles_at = |cell: &TerminalCharacter, column: usize| {
-            adjust_styles_for_custom_bg_fg(
-                adjust_styles_for_possible_selection(
-                    character_chunk.selection_and_colors(),
-                    *cell.styles,
-                    character_chunk.y,
-                    column,
-                ),
-                pane_default_fg,
-                pane_default_bg,
-            )
+            character_chunk.display_styles(*cell.styles, column)
         };
         let column_starts: Vec<usize> = cells
             .iter()
@@ -1047,7 +951,6 @@ fn serialize_chunks(
             write_changed_styles(
                 &mut character_styles,
                 current_character_styles,
-                chunk_changed_colors,
                 link_handler.as_ref(),
                 osc8_hyperlinks,
                 &mut vte_output,
@@ -3396,15 +3299,26 @@ impl CharacterChunk {
     pub fn selection_and_colors(&self) -> &[HighlightSelection] {
         &self.selection_and_colors
     }
+    /// The styles a cell is drawn with: the pane's OSC 4 palette, then Zellij's
+    /// highlights, then the pane's default colors.
+    fn display_styles(&self, styles: CharacterStyles, column: usize) -> CharacterStyles {
+        adjust_styles_for_custom_bg_fg(
+            adjust_styles_for_possible_selection(
+                &self.selection_and_colors,
+                styles.with_palette(self.changed_colors.as_ref()),
+                self.y,
+                column,
+            ),
+            self.pane_default_fg,
+            self.pane_default_bg,
+        )
+    }
     pub fn add_changed_colors(&mut self, changed_colors: Option<[Option<AnsiCode>; 256]>) {
         self.changed_colors = changed_colors;
     }
     pub fn add_pane_defaults(&mut self, fg: Option<AnsiCode>, bg: Option<AnsiCode>) {
         self.pane_default_fg = fg;
         self.pane_default_bg = bg;
-    }
-    pub fn changed_colors(&self) -> Option<[Option<AnsiCode>; 256]> {
-        self.changed_colors
     }
     pub fn width(&self) -> usize {
         let mut width = 0;
