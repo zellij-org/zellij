@@ -6024,6 +6024,10 @@ pub struct ThemeEntry {
     pub source: ThemeSource,
     pub colours: Vec<String>,
     pub file_path: Option<String>,
+    /// The theme's `terminal_colors`, black to bright_white, each as in `colours` or "" when the
+    /// theme doesn't set it. Empty for a built-in theme, as `colours` is. A theme given back with
+    /// none set keeps the ones it has.
+    pub terminal_colors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
