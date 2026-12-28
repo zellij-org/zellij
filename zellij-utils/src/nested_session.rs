@@ -50,8 +50,15 @@ pub fn max_unacked_announces() -> usize {
         .unwrap_or(MAX_UNACKED_ANNOUNCES)
 }
 
+pub const ZELLIJ_TERMINAL_NAME_PREFIX: &str = "Zellij(";
+
+pub fn is_zellij_terminal_name(name: &str) -> bool {
+    name.starts_with(ZELLIJ_TERMINAL_NAME_PREFIX)
+}
+
 pub struct ReannounceScheduler {
     last_heard_from_host: Instant,
+    host_is_zellij: bool,
     host_contacted: bool,
     announces_without_host_contact: usize,
     silence: Duration,
@@ -69,11 +76,24 @@ impl ReannounceScheduler {
     pub fn with_settings(now: Instant, silence: Duration, budget: usize) -> Self {
         ReannounceScheduler {
             last_heard_from_host: now,
+            host_is_zellij: false,
             host_contacted: false,
             announces_without_host_contact: 1,
             silence,
             budget,
         }
+    }
+    pub fn note_host_is_zellij(&mut self, now: Instant) -> bool {
+        if self.host_is_zellij {
+            return false;
+        }
+        self.host_is_zellij = true;
+        self.last_heard_from_host = now;
+        self.announces_without_host_contact = 1;
+        true
+    }
+    pub fn awaiting_host_identity(&self) -> bool {
+        !self.host_is_zellij
     }
     pub fn note_host_contact(&mut self, now: Instant) -> bool {
         self.last_heard_from_host = now;
@@ -82,7 +102,7 @@ impl ReannounceScheduler {
         first_contact
     }
     pub fn on_tick(&mut self, now: Instant) -> bool {
-        if self.budget_exhausted() {
+        if self.awaiting_host_identity() || self.budget_exhausted() {
             return false;
         }
         if now.duration_since(self.last_heard_from_host) < self.silence {
@@ -1045,7 +1065,29 @@ mod tests {
     }
 
     fn test_scheduler(now: Instant) -> ReannounceScheduler {
-        ReannounceScheduler::with_settings(now, Duration::from_millis(3000), 5)
+        let mut scheduler = ReannounceScheduler::with_settings(now, Duration::from_millis(3000), 5);
+        scheduler.note_host_is_zellij(now);
+        scheduler
+    }
+
+    #[test]
+    fn nothing_is_announced_before_the_host_identifies_as_zellij() {
+        let start = Instant::now();
+        let mut scheduler =
+            ReannounceScheduler::with_settings(start, Duration::from_millis(3000), 5);
+        for tick in 1..=30 {
+            assert!(!scheduler.on_tick(start + Duration::from_millis(tick * 1000)));
+        }
+        assert!(scheduler.awaiting_host_identity());
+        assert!(scheduler.note_host_is_zellij(start));
+        assert!(!scheduler.note_host_is_zellij(start));
+    }
+
+    #[test]
+    fn only_a_zellij_terminal_name_counts_as_a_zellij_host() {
+        assert!(is_zellij_terminal_name("Zellij(0.47.0)"));
+        assert!(!is_zellij_terminal_name("iTerm2 3.5.0"));
+        assert!(!is_zellij_terminal_name("xterm(390)"));
     }
 
     #[test]

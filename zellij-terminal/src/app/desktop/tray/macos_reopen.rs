@@ -51,7 +51,7 @@ extern "C-unwind" fn should_handle_reopen(
         .unwrap_or(false);
     if reopen_opens_a_window(has_visible_windows.as_bool(), any_minimized) {
         if let Some(events) = EVENTS.get() {
-            events(TrayEvent::Menu(MenuAction::NewWindow));
+            events(TrayEvent::Menu(MenuAction::Reopen));
         }
     }
     Bool::YES

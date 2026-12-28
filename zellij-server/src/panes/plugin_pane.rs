@@ -11,7 +11,7 @@ use crate::panes::{
 };
 use crate::plugins::PluginInstruction;
 use crate::pty::VteBytes;
-use crate::tab::{AdjustedInput, Pane};
+use crate::tab::{AdjustedInput, AdjustedPaste, Pane};
 use crate::ui::{
     loading_indication::LoadingIndication,
     painting::Paint,
@@ -253,6 +253,30 @@ impl Pane for PluginPane {
                 })
         } else {
             None
+        }
+    }
+    fn adjust_paste(
+        &mut self,
+        text: Vec<u8>,
+        client_id: Option<ClientId>,
+    ) -> Option<AdjustedPaste> {
+        let has_selection = client_id
+            .and_then(|c| self.grids.get(&c))
+            .map(|g| g.has_selection())
+            .unwrap_or(false);
+        if has_selection {
+            self.reset_selection(client_id);
+            return None;
+        }
+        if self.requesting_permissions.is_some() {
+            return None;
+        }
+        match String::from_utf8(text) {
+            Ok(text) => Some(AdjustedPaste::PasteToPlugin(text)),
+            Err(e) => {
+                log::error!("Failed to convert pasted bytes as utf8 {:?}", e);
+                None
+            },
         }
     }
     fn adjust_input_to_terminal(

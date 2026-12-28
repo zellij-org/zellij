@@ -770,7 +770,12 @@ pub enum ScreenInstruction {
         bool,
     ), // Option<String> is an
     // optional pane title, first bool is skip cache, second bool is close_replaced_pane
-    StartOrReloadPluginPane(RunPluginOrAlias, Option<String>, Option<NotificationEnd>),
+    StartOrReloadPluginPane(
+        RunPluginOrAlias,
+        Option<String>,
+        ClientId,
+        Option<NotificationEnd>,
+    ),
     AddPlugin(
         Option<bool>, // should_float
         bool,         // should be opened in place
@@ -4181,7 +4186,9 @@ impl Screen {
             let PendingForwardEntry { pane_id, query } = entry;
             match pane_id {
                 PaneId::Terminal(_) => {
-                    let payload = if reply_bytes.is_empty() {
+                    let payload = if let Some(pane_reply) = query.pane_reply_bytes() {
+                        pane_reply
+                    } else if reply_bytes.is_empty() {
                         self.synthesize_cached_reply(&query)
                     } else {
                         reply_bytes
@@ -5848,7 +5855,9 @@ impl Screen {
                     Vec::new()
                 }
             },
-            HostQuery::PaletteRegister { index, terminator } => {
+            HostQuery::PaletteRegister {
+                index, terminator, ..
+            } => {
                 let codes = self.terminal_emulator_color_codes.borrow();
                 if let Some(color) = codes.get(&(*index as usize)) {
                     let mut out = format!("\x1b]4;{};{}", index, color).into_bytes();
@@ -7441,6 +7450,12 @@ impl Screen {
         tab_infos.sort_by_key(|t| t.position);
 
         Ok(tab_infos)
+    }
+
+    fn tab_names_in_position_order(&self) -> Vec<String> {
+        let mut tabs: Vec<&Tab> = self.tabs.values().collect();
+        tabs.sort_by_key(|tab| tab.position);
+        tabs.into_iter().map(|tab| tab.name.clone()).collect()
     }
 
     fn get_current_tab_info(&self, client_id: ClientId) -> Result<Option<TabInfo>> {
@@ -14017,11 +14032,7 @@ pub(crate) fn screen_thread_main(
                 drop(completion_tx); // action ends here, notify the action initiator
             },
             ScreenInstruction::QueryTabNames(client_id, completion_tx) => {
-                let tab_names = screen
-                    .get_tabs_mut()
-                    .values()
-                    .map(|tab| tab.name.clone())
-                    .collect::<Vec<String>>();
+                let tab_names = screen.tab_names_in_position_order();
                 screen.bus.senders.send_to_server(ServerInstruction::Log(
                     tab_names,
                     client_id,
@@ -14156,8 +14167,17 @@ pub(crate) fn screen_thread_main(
                     },
                 }
             },
-            ScreenInstruction::StartOrReloadPluginPane(run_plugin, pane_title, completion_tx) => {
-                let tab_index = screen.active_tab_ids.values().next().unwrap_or(&1);
+            ScreenInstruction::StartOrReloadPluginPane(
+                run_plugin,
+                pane_title,
+                client_id,
+                completion_tx,
+            ) => {
+                let tab_index = screen
+                    .active_tab_ids
+                    .get(&client_id)
+                    .or_else(|| screen.active_tab_ids.values().next())
+                    .unwrap_or(&1);
                 let size = Size::default();
                 let should_float = Some(false);
 
@@ -15088,6 +15108,7 @@ pub(crate) fn screen_thread_main(
                                 should_update_ui = ui_update_needed(tab.paste_to_pane_id(
                                     bytes,
                                     pane_id,
+                                    None,
                                     _completion,
                                 ));
                                 break;
@@ -15095,18 +15116,56 @@ pub(crate) fn screen_thread_main(
                         }
                     },
                     None => {
-                        screen.release_live_view_if_unreachable(client_id);
-                        active_tab_and_connected_client_id!(
-                            screen,
-                            client_id,
-                            |tab: &mut Tab, _client_id: ClientId| {
-                                should_update_ui = ui_update_needed(tab.paste_to_active_terminal(
-                                    bytes,
+                        screen.record_client_input(client_id);
+                        if screen.paste_to_live_view(client_id, &bytes) {
+                            screen.render(None)?;
+                            continue;
+                        }
+                        match screen.get_client_input_mode(client_id) {
+                            Some(InputMode::RenameTab) => {
+                                screen.update_active_tab_name(bytes, client_id)?;
+                                should_update_ui = true;
+                            },
+                            Some(InputMode::RenameSession) => {
+                                screen.update_session_name_draft(bytes, client_id)?;
+                                should_update_ui = true;
+                            },
+                            Some(InputMode::RenamePane)
+                                if screen.rename_pane_targets.contains_key(&client_id) =>
+                            {
+                                screen.update_rename_target_pane_name(bytes, client_id);
+                                should_update_ui = true;
+                            },
+                            client_input_mode => {
+                                active_tab_and_connected_client_id!(
+                                    screen,
                                     client_id,
-                                    _completion,
-                                ));
-                            }
-                        );
+                                    |tab: &mut Tab, client_id: ClientId| {
+                                        match client_input_mode {
+                                            Some(InputMode::EnterSearch) => {
+                                                tab.update_search_term(bytes, client_id)
+                                                    .non_fatal();
+                                                should_update_ui = true;
+                                            },
+                                            Some(InputMode::RenamePane) => {
+                                                tab.update_active_pane_name(bytes, client_id)
+                                                    .non_fatal();
+                                                should_update_ui = true;
+                                            },
+                                            _ => {
+                                                should_update_ui =
+                                                    ui_update_needed(tab.paste_to_active_terminal(
+                                                        bytes,
+                                                        client_id,
+                                                        _completion,
+                                                    ));
+                                            },
+                                        }
+                                    }
+                                );
+                            },
+                        }
+                        screen.note_attention_input();
                     },
                 }
                 screen.render(None)?;

@@ -18,7 +18,7 @@ pub fn encode(image: &Image) -> Result<Vec<u8>> {
         let mut encoder = png::Encoder::new(writer, image.width, image.height);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_compression(png::Compression::Default);
+        encoder.set_compression(png::Compression::Balanced);
         let mut writer = encoder
             .write_header()
             .context("failed to write PNG header")?;
@@ -30,9 +30,12 @@ pub fn encode(image: &Image) -> Result<Vec<u8>> {
 }
 
 pub fn decode(encoded: &[u8]) -> Result<Image> {
-    let decoder = png::Decoder::new(encoded);
+    let decoder = png::Decoder::new(std::io::Cursor::new(encoded));
     let mut reader = decoder.read_info().context("failed to read PNG header")?;
-    let mut pixels = vec![0u8; reader.output_buffer_size()];
+    let size = reader
+        .output_buffer_size()
+        .context("PNG is too large to decode")?;
+    let mut pixels = vec![0u8; size];
     let info = reader
         .next_frame(&mut pixels)
         .context("failed to read PNG pixels")?;

@@ -14,7 +14,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use wasmi::{Engine, Instance, Linker, Module, Store, StoreLimits};
+use wasmi::{Engine, Extern, Instance, Linker, Module, Store, StoreLimits, TypedFunc};
 use wasmi_wasi::sync::WasiCtxBuilder;
 use wasmi_wasi::wasi_common::pipe::{ReadPipe, WritePipe};
 use wasmi_wasi::Dir;
@@ -202,12 +202,10 @@ impl<'a> PluginLoader<'a> {
     ) -> Result<Arc<Mutex<RunningPlugin>>> {
         let err_context = || format!("failed to load plugin from instance {instance:#?}");
         let main_user_instance = instance.clone();
-        let start_function = instance
-            .get_typed_func::<(), ()>(&mut store, "_start")
-            .with_context(err_context)?;
-        let load_function = instance
-            .get_typed_func::<(), ()>(&mut store, "load")
-            .with_context(err_context)?;
+        let start_function =
+            get_optional_void_func(instance, &store, "_start").with_context(err_context)?;
+        let load_function =
+            get_required_void_func(instance, &store, "load").with_context(err_context)?;
         let mut workers = HashMap::new();
         for function_name in instance
             .exports(&mut store)
@@ -216,12 +214,24 @@ impl<'a> PluginLoader<'a> {
             if function_name.ends_with("_worker") {
                 let (mut store, instance) =
                     self.create_plugin_instance_and_wasi_env_for_worker()?;
-                let start_function_for_worker = instance
-                    .get_typed_func::<(), ()>(&mut store, "_start")
-                    .with_context(err_context)?;
-                start_function_for_worker
-                    .call(&mut store, ())
-                    .with_context(err_context)?;
+                if let Some(start_function_for_worker) =
+                    get_optional_void_func(&instance, &store, "_start")
+                        .with_context(|| {
+                            format!(
+                        "failed to resolve exported function '_start' for worker '{function_name}'"
+                    )
+                        })
+                        .with_context(err_context)?
+                {
+                    start_function_for_worker
+                        .call(&mut store, ())
+                        .with_context(|| {
+                            format!(
+                                "failed to call exported function '_start' for worker '{function_name}'"
+                            )
+                        })
+                        .with_context(err_context)?;
+                }
 
                 self.plugin_map.register_linear_memory(
                     self.plugin_id,
@@ -267,9 +277,12 @@ impl<'a> PluginLoader<'a> {
             );
         }
 
-        start_function
-            .call(&mut plugin.lock().unwrap().store, ())
-            .with_context(err_context)?;
+        if let Some(start_function) = start_function {
+            start_function
+                .call(&mut plugin.lock().unwrap().store, ())
+                .with_context(|| "failed to call exported function '_start'")
+                .with_context(err_context)?;
+        }
 
         let protobuf_plugin_configuration: ProtobufPluginConfiguration = self
             .plugin_config
@@ -282,6 +295,7 @@ impl<'a> PluginLoader<'a> {
             .with_context(err_context)?;
         load_function
             .call(&mut plugin.lock().unwrap().store, ())
+            .with_context(|| "failed to call exported function 'load'")
             .with_context(err_context)?;
 
         Ok(plugin)
@@ -355,11 +369,7 @@ impl<'a> PluginLoader<'a> {
             .instantiate_and_start(&mut store, &module)
             .with_context(err_context)?;
 
-        if let Some(func) = instance.get_func(&mut store, "_initialize") {
-            if let Ok(typed_func) = func.typed::<(), ()>(&store) {
-                let _ = typed_func.call(&mut store, ());
-            }
-        }
+        initialize_reactor_instance(&instance, &mut store).with_context(err_context)?;
 
         self.plugin_cache
             .lock()
@@ -472,11 +482,7 @@ impl<'a> PluginLoader<'a> {
             .instantiate_and_start(&mut store, module)
             .with_context(err_context)?;
 
-        if let Some(func) = instance.get_func(&mut store, "_initialize") {
-            if let Ok(typed_func) = func.typed::<(), ()>(&store) {
-                let _ = typed_func.call(&mut store, ());
-            }
-        }
+        initialize_reactor_instance(&instance, &mut store).with_context(err_context)?;
 
         Ok((store, instance))
     }
@@ -537,6 +543,47 @@ impl<'a> PluginLoader<'a> {
 
         Ok(ctx)
     }
+}
+
+fn get_optional_void_func(
+    instance: &Instance,
+    store: &Store<PluginEnv>,
+    name: &str,
+) -> Result<Option<TypedFunc<(), ()>>> {
+    match instance.get_export(store, name) {
+        None => Ok(None),
+        Some(Extern::Func(func)) => func
+            .typed::<(), ()>(store)
+            .map(Some)
+            .with_context(|| format!("exported function '{name}' has unexpected signature")),
+        Some(_) => Err(anyhow!("export '{name}' is not a function")),
+    }
+}
+
+fn get_required_void_func(
+    instance: &Instance,
+    store: &Store<PluginEnv>,
+    name: &str,
+) -> Result<TypedFunc<(), ()>> {
+    get_optional_void_func(instance, store, name)?
+        .ok_or_else(|| anyhow!("missing required exported function '{name}'"))
+}
+
+fn initialize_reactor_instance(instance: &Instance, store: &mut Store<PluginEnv>) -> Result<()> {
+    let has_start = get_optional_void_func(instance, store, "_start")?.is_some();
+    let initialize_function = get_optional_void_func(instance, store, "_initialize")?;
+    if let Some(initialize_function) = initialize_function {
+        if has_start {
+            log::warn!(
+                "Plugin exports both '_start' and '_initialize'; skipping '_initialize' and using '_start'"
+            );
+            return Ok(());
+        }
+        initialize_function
+            .call(store, ())
+            .with_context(|| "failed to call exported function '_initialize'")?;
+    }
+    Ok(())
 }
 
 /// The most one wasm linear memory can grow to. A store, a plugin instance

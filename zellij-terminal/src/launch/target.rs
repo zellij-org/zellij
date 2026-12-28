@@ -1,10 +1,11 @@
 use crate::launch::starting_folder;
+use crate::launch::{configured_client, configured_target};
 use crate::session::connection::{Capabilities, Geometry, Opening};
 use crate::{remote, session};
 use anyhow::{anyhow, Result};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use zellij_client::session_resolution::{self, ResolutionFailure};
+use zellij_client::session_resolution::{self, AttachTarget, ResolutionFailure};
 use zellij_client::{first_message, ClientInfo};
 use zellij_utils::cli::{AttachArgs, CliArgs, TerminalArgs};
 use zellij_utils::data::ConnectToSession;
@@ -68,7 +69,15 @@ pub(crate) fn resolve(
         attach.close_on_exit,
         attach.start_suspended,
     );
-    let info = if attach.session_name.is_none() && attach.index.is_none() {
+    let info = if let Some(configured) = configured_target(args, config_options)? {
+        configured_client(
+            &configured.name,
+            configured.attach,
+            config_options,
+            chosen_folder,
+        )
+        .map_err(Refusal::new)?
+    } else if attach.session_name.is_none() && attach.index.is_none() {
         let Some(name) = generate_unique_session_name() else {
             return Err(Refusal::new(
                 "Failed to generate a unique session name, giving up",
@@ -77,9 +86,8 @@ pub(crate) fn resolve(
         ClientInfo::New(name, None, chosen_folder, initial_panes)
     } else {
         let mut resolved = session_resolution::resolve_attach(
-            attach,
+            AttachTarget::from(attach),
             config_options.clone(),
-            false,
             chosen_folder.clone(),
         )?;
         if let Some(initial_panes) = initial_panes {
@@ -165,13 +173,13 @@ pub(crate) fn switch_target(
         None => generate_unique_session_name()
             .ok_or_else(|| anyhow!("Failed to generate a unique session name, giving up"))?,
     };
-    let args = AttachArgs {
+    let target = AttachTarget {
         session_name: Some(name),
         create: true,
-        ..AttachArgs::default()
+        ..AttachTarget::default()
     };
     let mut resolved =
-        session_resolution::resolve_attach(&args, config_options.clone(), false, to.cwd.clone())
+        session_resolution::resolve_attach(target, config_options.clone(), to.cwd.clone())
             .map_err(|failure| anyhow!("{}", failure.text()))?;
     if let Some(layout) = &to.layout {
         resolved.client.set_layout_info(layout.clone());

@@ -1625,6 +1625,16 @@ mod windows_desktop {
         {
             return None;
         }
+        // A shim of the package manager that installed this Zellij, such as Scoop's, Chocolatey's
+        // or mise's, runs this Zellij. It is read as found on the PATH, since mise can make its
+        // shims links to mise itself.
+        let shim_of = location::windows_package_manager_for(
+            &first,
+            &location::WindowsInstallRoots::from_env(),
+        );
+        if shim_of.is_some() && shim_of == environment.package_manager {
+            return None;
+        }
         let version = super::version_of(&first)
             .map(|version| format!(" ({})", version))
             .unwrap_or_default();

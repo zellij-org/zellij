@@ -316,7 +316,7 @@ fn limits_match_their_golden() {
     );
     let many_osc = format!(
         "\x1b]{}\x07",
-        (0..30).map(|i| i.to_string()).collect::<Vec<_>>().join(";")
+        (0..40).map(|i| i.to_string()).collect::<Vec<_>>().join(";")
     );
     let long_osc = format!("\x1b]52;c;{}\x1b\\", "A".repeat(100_000));
     let mut lines = vec![];
@@ -851,10 +851,10 @@ fn an_osc_string_is_split_into_fields_at_semicolons() {
 }
 
 #[test]
-fn an_osc_string_keeps_at_most_sixteen_fields() {
-    let numbers: Vec<String> = (0..20).map(|number| number.to_string()).collect();
+fn an_osc_string_keeps_at_most_thirty_three_fields() {
+    let numbers: Vec<String> = (0..40).map(|number| number.to_string()).collect();
     let bytes = format!("\x1b]{}\x07", numbers.join(";"));
-    let fields: Vec<&[u8]> = numbers[..16].iter().map(|field| field.as_bytes()).collect();
+    let fields: Vec<&[u8]> = numbers[..33].iter().map(|field| field.as_bytes()).collect();
     expect(bytes.as_bytes(), &[osc(&fields, true)]);
 }
 

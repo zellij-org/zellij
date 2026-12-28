@@ -122,6 +122,45 @@ fn send_sigint_to_process() {
     std::thread::sleep(std::time::Duration::from_millis(100));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_command_that_exits_reports_its_exit_code_and_keeps_the_default_sigterm_action() {
+    use crate::panes::PaneId;
+    use zellij_utils::input::command::TerminalAction;
+
+    let server = make_server();
+    let cmd = RunCommand {
+        command: PathBuf::from("sh"),
+        args: vec!["-c".to_string(), "exit 3".to_string()],
+        ..Default::default()
+    };
+    let (exit_status_sender, exit_status_receiver) = std::sync::mpsc::channel();
+    let quit_cb: Box<dyn Fn(PaneId, Option<i32>, RunCommand) + Send> =
+        Box::new(move |_, exit_status, _| {
+            let _ = exit_status_sender.send(exit_status);
+        });
+    let _terminal = server
+        .spawn_terminal(
+            TerminalAction::RunCommand(cmd),
+            quit_cb,
+            None,
+            &Default::default(),
+        )
+        .expect("spawn_terminal should succeed");
+    let exit_status = exit_status_receiver
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the command should exit");
+    assert_eq!(exit_status, Some(3));
+
+    let mut sigterm_action: libc::sigaction = unsafe { std::mem::zeroed() };
+    unsafe { libc::sigaction(libc::SIGTERM, std::ptr::null(), &mut sigterm_action) };
+    assert_eq!(
+        sigterm_action.sa_sigaction,
+        libc::SIG_DFL,
+        "SIGTERM should keep its default action of terminating the server"
+    );
+}
+
 #[test]
 fn spawn_and_read_output() {
     use crate::panes::PaneId;

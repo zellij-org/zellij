@@ -323,6 +323,15 @@ pub struct Setup {
     #[clap(long, value_name = "SHELL", value_parser)]
     pub generate_auto_start: Option<String>,
 
+    #[clap(
+        long,
+        value_name = "DIR",
+        value_parser,
+        help = "Write man pages for zellij and each of its subcommands to DIR"
+    )]
+    #[serde(default)]
+    pub generate_man_pages: Option<PathBuf>,
+
     /// Install the desktop entry, as the setup screen does: a launcher and icons on Linux, a
     /// Start menu shortcut and an "Open Zellij here" Explorer item on Windows
     #[clap(long, value_parser, conflicts_with_all = SETUP_ONLY_FLAGS)]
@@ -357,7 +366,7 @@ pub struct Setup {
     pub keybinding_preset: Option<String>,
 }
 
-const SETUP_ONLY_FLAGS: [&str; 9] = [
+const SETUP_ONLY_FLAGS: [&str; 10] = [
     "dump_config",
     "clean",
     "check",
@@ -367,6 +376,7 @@ const SETUP_ONLY_FLAGS: [&str; 9] = [
     "dump_plugins",
     "generate_completion",
     "generate_auto_start",
+    "generate_man_pages",
 ];
 
 impl Setup {
@@ -400,19 +410,7 @@ impl Setup {
         // note that this can potentially exit the process
         Setup::handle_setup_commands(cli_args);
         let config = Config::try_from(cli_args)?;
-        let cli_config_options: Option<Options> =
-            if let Some(Command::Options(options)) = cli_args.command.clone() {
-                Some(options.into())
-            } else {
-                None
-            };
-
-        // the attach CLI command can also have its own Options, we need to merge them if they
-        // exist
-        let mut cli_config_options = merge_attach_command_options(cli_config_options, &cli_args);
-        if let (Some(options), Ok(cwd)) = (cli_config_options.as_mut(), std::env::current_dir()) {
-            crate::input::keybind_presets::command_line_preset_relative_to(options, &cwd);
-        }
+        let cli_config_options = command_line_options(cli_args);
 
         let mut config_without_layout = config.clone();
         let (layout_info, mut config) =
@@ -499,6 +497,11 @@ impl Setup {
 
         if let Some(shell) = &self.generate_auto_start {
             Self::generate_auto_start(shell);
+            std::process::exit(0);
+        }
+
+        if let Some(dir) = &self.generate_man_pages {
+            Self::generate_man_pages(dir)?;
             std::process::exit(0);
         }
 
@@ -725,7 +728,7 @@ impl Setup {
         .unwrap();
         message.push_str("[MOUSE INTERACTION]: \n");
         message.push_str(" Can be temporarily disabled through pressing the [SHIFT] key.\n");
-        message.push_str(" If that doesn't fix any issues consider to disable the mouse handling of zellij: 'zellij options --disable-mouse-mode'\n");
+        message.push_str(" If that doesn't fix any issues consider to disable the mouse handling of zellij: 'zellij options --mouse-mode false'\n");
 
         let default_editor = std::env::var("EDITOR")
             .or_else(|_| std::env::var("VISUAL"))
@@ -775,6 +778,84 @@ impl Setup {
             },
             _ => {},
         };
+    }
+
+    fn generate_man_pages(dir: &PathBuf) -> Result<()> {
+        fs::create_dir_all(dir)
+            .with_context(|| format!("failed to create man page folder {}", dir.display()))?;
+        let mut command = CliArgs::command_for_distribution().disable_help_subcommand(true);
+        command.build();
+        Self::write_man_page(&command, dir, false)?;
+        for subcommand in command.get_subcommands().filter(|s| !s.is_hide_set()) {
+            Self::write_man_page(subcommand, dir, true)?;
+        }
+        Ok(())
+    }
+
+    fn write_man_page(command: &clap::Command, dir: &PathBuf, with_nested: bool) -> Result<()> {
+        let man = clap_mangen::Man::new(command.clone());
+        let mut page = Vec::new();
+        man.render(&mut page)?;
+        if with_nested {
+            page = Self::name_subcommands_in_place(command, &page).into_bytes();
+            Self::append_nested_commands(command, &mut page)?;
+        }
+        let path = dir.join(man.get_filename());
+        fs::write(&path, page)
+            .with_context(|| format!("failed to write man page {}", path.display()))?;
+        Ok(())
+    }
+
+    fn name_subcommands_in_place(command: &clap::Command, page: &[u8]) -> String {
+        let parent = command
+            .get_display_name()
+            .unwrap_or_else(|| command.get_name())
+            .to_owned();
+        let mut page = String::from_utf8_lossy(page).into_owned();
+        for subcommand in command.get_subcommands().filter(|s| !s.is_hide_set()) {
+            let reference = format!("{}-{}(1)", parent, subcommand.get_name()).replace('-', "\\-");
+            let name = format!("\\fB{}\\fR", subcommand.get_name().replace('-', "\\-"));
+            page = page
+                .lines()
+                .map(|line| {
+                    if line == reference {
+                        name.as_str()
+                    } else {
+                        line
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+                + "\n";
+        }
+        page
+    }
+
+    fn append_nested_commands(command: &clap::Command, page: &mut Vec<u8>) -> Result<()> {
+        for subcommand in command.get_subcommands().filter(|s| !s.is_hide_set()) {
+            let man = clap_mangen::Man::new(subcommand.clone());
+            let mut section = Vec::new();
+            man.render_description_section(&mut section)?;
+            man.render_synopsis_section(&mut section)?;
+            man.render_options_section(&mut section)?;
+            let name = subcommand
+                .get_bin_name()
+                .unwrap_or_else(|| subcommand.get_name())
+                .to_uppercase();
+            writeln!(page, ".SH \"{}\"", name)?;
+            for line in String::from_utf8_lossy(&section).lines() {
+                if line.starts_with(".ie ") || line.starts_with(".el ") || line == ".SH DESCRIPTION"
+                {
+                    continue;
+                }
+                match line.strip_prefix(".SH ") {
+                    Some(heading) => writeln!(page, ".SS {}", heading)?,
+                    None => writeln!(page, "{}", line)?,
+                }
+            }
+            Self::append_nested_commands(subcommand, page)?;
+        }
+        Ok(())
     }
 
     fn generate_auto_start(shell: &str) {
@@ -859,24 +940,24 @@ impl Setup {
     }
 }
 
-fn merge_attach_command_options(
-    cli_config_options: Option<Options>,
-    cli_args: &CliArgs,
-) -> Option<Options> {
-    let attach_options = match cli_args.command.clone() {
-        Some(Command::Sessions(Sessions::Attach { args, .. })) => args.options,
-        Some(Command::Terminal(terminal_args)) => terminal_args.attach.options,
+/// The options given on the command line: by `zellij options`, or by `attach` or `terminal`
+/// followed by `options`. A relative keybinds preset path is made absolute against the current
+/// directory.
+pub fn command_line_options(cli_args: &CliArgs) -> Option<Options> {
+    let attach_options = match &cli_args.command {
+        Some(Command::Sessions(Sessions::Attach { args, .. })) => args.options.as_deref(),
+        Some(Command::Terminal(terminal_args)) => terminal_args.attach.options.as_deref(),
         _ => None,
     };
-    match attach_options.as_deref() {
-        Some(SessionCommand::Options(options)) => match cli_config_options {
-            Some(cli_config_options) => {
-                Some(cli_config_options.merge_from_cli(options.to_owned().into()))
-            },
-            None => Some(options.to_owned().into()),
-        },
-        _ => cli_config_options,
+    let mut options = match (&cli_args.command, attach_options) {
+        (Some(Command::Options(options)), _) => options.clone(),
+        (_, Some(SessionCommand::Options(options))) => options.clone(),
+        _ => return None,
+    };
+    if let Ok(cwd) = std::env::current_dir() {
+        crate::input::keybind_presets::command_line_preset_relative_to(&mut options, &cwd);
     }
+    Some(options)
 }
 
 #[cfg(test)]
@@ -887,6 +968,55 @@ mod setup_test {
     use crate::input::options::Options;
     use insta::assert_snapshot;
     use std::path::PathBuf;
+
+    fn attach_options_from_the_command_line(config: &str, args: &[&str]) -> Options {
+        use clap::Parser;
+
+        let config_dir = tempfile::tempdir().unwrap();
+        let config_file = config_dir.path().join("config.kdl");
+        std::fs::write(&config_file, config).unwrap();
+        let mut command_line = vec![
+            "zellij".to_owned(),
+            "--config".to_owned(),
+            config_file.display().to_string(),
+            "--config-dir".to_owned(),
+            config_dir.path().display().to_string(),
+            "attach".to_owned(),
+            "--create".to_owned(),
+            "a-session".to_owned(),
+            "options".to_owned(),
+        ];
+        command_line.extend(args.iter().map(|arg| arg.to_string()));
+        // Parsing the config needs more stack than a test thread has.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || {
+                let cli_args = CliArgs::try_parse_from(command_line).unwrap();
+                Setup::from_cli_args(&cli_args).unwrap().2
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn explicit_boolean_attach_options_win_over_the_config() {
+        let options = attach_options_from_the_command_line(
+            "mouse_mode true\npane_frames true\n",
+            &["--mouse-mode", "true", "--pane-frames", "false"],
+        );
+        assert_eq!(options.mouse_mode, Some(true));
+        assert_eq!(options.pane_frames, Some(false));
+    }
+
+    #[test]
+    fn a_relative_keybinds_preset_attach_option_is_resolved_against_the_current_directory() {
+        let options = attach_options_from_the_command_line("", &["--keybinds-preset", "./vim.kdl"]);
+        assert_eq!(
+            options.keybinds_preset.map(PathBuf::from),
+            Some(std::env::current_dir().unwrap().join("./vim.kdl"))
+        );
+    }
 
     #[test]
     fn default_config_with_no_cli_arguments() {

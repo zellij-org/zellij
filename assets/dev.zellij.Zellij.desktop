@@ -28,4 +28,4 @@ Exec=zellij terminal --sessions
 
 [Desktop Action new-window]
 Name=New Window
-Exec=zellij terminal
+Exec=zellij terminal --new-session

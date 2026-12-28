@@ -46,6 +46,8 @@ const CELL_SIZE_REPLY: &[u8] = b"\x1b[6;21;8t";
 const GRAPHEME_CLUSTER_MODE_QUERY: &[u8] = b"\x1b[?2027$p";
 const PROGRAM_STATUS_QUERY: &[u8] = b"\x1b]7501;?\x1b\\";
 const PROGRAM_STATUS_REPLY: &[u8] = b"\x1b]7501;?\x1b\\";
+const TERMINAL_NAME_QUERY: &[u8] = b"\x1b[>q";
+const TERMINAL_NAME_REPLY: &[u8] = b"\x1bP>|xterm(390)\x1b\\";
 
 struct HostResponder {
     host_terminal: HostTerminal,
@@ -80,6 +82,9 @@ impl HostResponder {
             .iter()
             .map(|(query, reply)| (*query, reply.to_vec()))
             .collect();
+        if self.host_terminal != HostTerminal::Manual {
+            answers.push((TERMINAL_NAME_QUERY, TERMINAL_NAME_REPLY.to_vec()));
+        }
         if let HostTerminal::GraphemeClusterAware(value) = self.host_terminal {
             answers.push((
                 GRAPHEME_CLUSTER_MODE_QUERY,

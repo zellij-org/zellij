@@ -214,11 +214,17 @@ impl KeybindingState {
             .as_ref()
             .map(|shortcut| shortcut.action.clone())
             .unwrap_or(Action::ToggleSessionCard);
-        run_action(action, BTreeMap::new());
+        if let Err(error) = run_action(action, BTreeMap::new()) {
+            eprintln!("{error}");
+        }
     }
     pub fn open_session_manager(&self) {
         match &self.session_manager {
-            Some(shortcut) => run_action(shortcut.action.clone(), BTreeMap::new()),
+            Some(shortcut) => {
+                if let Err(error) = run_action(shortcut.action.clone(), BTreeMap::new()) {
+                    eprintln!("{error}");
+                }
+            },
             None => {
                 open_plugin_pane_floating(
                     "zellij:session-manager",
