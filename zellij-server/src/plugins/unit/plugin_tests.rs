@@ -14432,6 +14432,128 @@ pub fn plugin_does_not_receive_event_when_config_unchanged() {
 
 #[test]
 #[ignore]
+pub fn plugin_receives_config_change_event_when_config_returns_to_initial_value() {
+    let temp_folder = tempdir().unwrap();
+    let plugin_host_folder = PathBuf::from(temp_folder.path());
+    let cache_path = plugin_host_folder.join("permissions_test.kdl");
+    let (plugin_thread_sender, screen_receiver, teardown) = create_plugin_thread(None, None);
+
+    let config_with_theme = |theme: &str| {
+        let mut config = BTreeMap::new();
+        config.insert("theme".to_owned(), theme.to_owned());
+        PluginUserConfiguration::new(config)
+    };
+    let aliases_with_theme = |theme: &str| {
+        let mut plugin_aliases = PluginAliases::default();
+        plugin_aliases.aliases.insert(
+            "test_plugin".to_owned(),
+            RunPlugin {
+                _allow_exec_host_cmd: false,
+                location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+                configuration: config_with_theme(theme),
+                ..Default::default()
+            },
+        );
+        plugin_aliases
+    };
+
+    let plugin_should_float = Some(false);
+    let plugin_title = Some("test_plugin".to_owned());
+    let run_plugin = RunPluginOrAlias::RunPlugin(RunPlugin {
+        _allow_exec_host_cmd: false,
+        location: RunPluginLocation::File(PathBuf::from(&*PLUGIN_FIXTURE)),
+        configuration: config_with_theme("dark"),
+        ..Default::default()
+    });
+
+    let tab_index = 1;
+    let client_id = 1;
+    let size = Size {
+        cols: 121,
+        rows: 20,
+    };
+
+    let received_screen_instructions = Arc::new(Mutex::new(vec![]));
+    let screen_thread = grant_permissions_and_log_actions_until!(
+        received_screen_instructions,
+        screen_receiver,
+        &PermissionType::ReadApplicationState,
+        cache_path,
+        plugin_thread_sender,
+        client_id,
+        |event: &ScreenInstruction| match event {
+            ScreenInstruction::PluginBytes(plugin_render_assets) => {
+                plugin_render_assets.iter().any(|plugin_render_asset| {
+                    String::from_utf8_lossy(&plugin_render_asset.bytes).contains("InputReceived")
+                })
+            },
+            _ => false,
+        }
+    );
+
+    let _ = plugin_thread_sender.send(PluginInstruction::AddClient(client_id));
+    let _ = plugin_thread_sender.send(PluginInstruction::Load(
+        plugin_should_float,
+        false,
+        false, // close_replaced_pane
+        plugin_title,
+        run_plugin.clone(),
+        Some(tab_index),
+        None,
+        client_id,
+        size,
+        None,
+        None,
+        false,
+        None,
+        None,
+        None,
+    ));
+
+    std::thread::sleep(std::time::Duration::from_millis(500));
+
+    // dark -> light, back to dark, then dark again (no change)
+    for theme in ["light", "dark", "dark"] {
+        let _ = plugin_thread_sender.send(PluginInstruction::DetectPluginConfigChanges(
+            aliases_with_theme(theme),
+        ));
+    }
+
+    // An unrelated event, to render once all the above has been handled
+    let _ = plugin_thread_sender.send(PluginInstruction::Update(vec![(
+        None,
+        Some(client_id),
+        Event::InputReceived,
+    )]));
+
+    screen_thread.join().unwrap();
+    teardown();
+
+    let last_render = received_screen_instructions
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|i| match i {
+            ScreenInstruction::PluginBytes(plugin_render_assets) => {
+                plugin_render_assets.first().map(|plugin_render_asset| {
+                    String::from_utf8_lossy(&plugin_render_asset.bytes).to_string()
+                })
+            },
+            _ => None,
+        })
+        .last()
+        .expect("Should have at least one render");
+
+    assert_eq!(
+        last_render.matches("PluginConfigurationChanged").count(),
+        2,
+        "Plugin should receive one event for light and one for dark, and none for dark again"
+    );
+    assert_snapshot!(format!("{:#?}", last_render));
+}
+
+#[test]
+#[ignore]
 pub fn get_session_environment_variables_plugin_command() {
     let temp_folder = tempdir().unwrap();
     let plugin_host_folder = PathBuf::from(temp_folder.path());
