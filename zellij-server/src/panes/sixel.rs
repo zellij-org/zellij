@@ -71,6 +71,8 @@ pub struct SixelGrid {
     images_to_check_for_emptiness: HashSet<usize>,
     sixel_parser: Option<sixel_tokenizer::Parser>,
     size_budget: SixelSizeBudget,
+    // the height that the raster attributes of the image that is being parsed declare
+    declared_height: Option<usize>,
     pub sixel_image_store: Rc<RefCell<SixelImageStore>>,
 }
 
@@ -141,6 +143,24 @@ impl SixelSizeBudget {
     }
 }
 
+// A parsed sixel image is made of whole bands of 6 pixels, so it can be up to 5 pixels higher than
+// the height that its raster attributes declare, with unset pixels at the bottom of its last band.
+// They would make the image look taller than it is: the cursor would move down by one row too
+// many, which scrolls the screen if the image is at the bottom of it.
+// Pixels that are set below the declared height are part of the image, as they are in xterm.
+fn remove_unset_rows_below_declared_height(sixel_image: &mut SixelImage, declared_height: usize) {
+    let Some(rows_below) = sixel_image.pixels.get(declared_height..) else {
+        return;
+    };
+    let set_rows_below = rows_below
+        .iter()
+        .rposition(|row| row.iter().any(|pixel| pixel.on))
+        .map_or(0, |lowest_set_row| lowest_set_row + 1);
+    sixel_image
+        .pixels
+        .truncate(declared_height + set_rows_below);
+}
+
 impl SixelGrid {
     pub fn new(
         character_cell_size: Rc<RefCell<Option<SizeInPixels>>>,
@@ -157,23 +177,26 @@ impl SixelGrid {
     pub fn handle_byte(&mut self, byte: u8) {
         let currently_parsing = &mut self.currently_parsing;
         let size_budget = &mut self.size_budget;
+        let declared_height = &mut self.declared_height;
         self.sixel_parser
             .as_mut()
             .unwrap()
             .advance(&byte, |sixel_event| {
-                Self::forward_event(currently_parsing, size_budget, sixel_event);
+                Self::forward_event(currently_parsing, size_budget, declared_height, sixel_event);
             });
     }
     pub fn handle_event(&mut self, sixel_event: SixelEvent) {
         Self::forward_event(
             &mut self.currently_parsing,
             &mut self.size_budget,
+            &mut self.declared_height,
             sixel_event,
         );
     }
     fn forward_event(
         currently_parsing: &mut Option<SixelDeserializer>,
         size_budget: &mut SixelSizeBudget,
+        declared_height: &mut Option<usize>,
         sixel_event: SixelEvent,
     ) {
         if currently_parsing.is_none() {
@@ -183,6 +206,9 @@ impl SixelGrid {
             log::warn!("dropping sixel image that exceeds the size limit");
             *currently_parsing = None;
             return;
+        }
+        if let SixelEvent::RasterAttribute { pv: Some(pv), .. } = &sixel_event {
+            *declared_height = Some(*pv).filter(|pv| *pv > 0);
         }
         if let Some(currently_parsing) = currently_parsing.as_mut() {
             let _ = currently_parsing.handle_event(sixel_event);
@@ -199,6 +225,7 @@ impl SixelGrid {
     ) {
         self.sixel_parser = Some(sixel_tokenizer::Parser::new());
         self.size_budget = SixelSizeBudget::new(max_height_in_pixels);
+        self.declared_height = None;
         match max_height_in_pixels {
             Some(max_height_in_pixels) => {
                 self.currently_parsing =
@@ -242,7 +269,10 @@ impl SixelGrid {
         // usize is image_id
         self.sixel_parser = None;
         if let Some(sixel_deserializer) = self.currently_parsing.as_mut() {
-            if let Ok(sixel_image) = sixel_deserializer.create_image() {
+            if let Ok(mut sixel_image) = sixel_deserializer.create_image() {
+                if let Some(declared_height) = self.declared_height {
+                    remove_unset_rows_below_declared_height(&mut sixel_image, declared_height);
+                }
                 let image_pixel_size = sixel_image.pixel_size();
                 let image_size_and_coordinates = PixelRect::new(
                     x_pixel_coordinates,

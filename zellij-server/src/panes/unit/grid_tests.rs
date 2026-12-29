@@ -11907,6 +11907,75 @@ fn regular_sixel_image_is_still_displayed() {
     assert_eq!(sixel_image_store.borrow().image_count(), 1);
 }
 
+fn grid_with_cell_height(height: usize) -> Grid {
+    Grid::new(
+        24,
+        80,
+        Rc::new(RefCell::new(Palette::default())),
+        Rc::new(RefCell::new(HashMap::new())),
+        Rc::new(RefCell::new(LinkHandler::new())),
+        Rc::new(RefCell::new(Some(SizeInPixels { width: 8, height }))),
+        Rc::new(RefCell::new(SixelImageStore::default())),
+        Rc::new(RefCell::new(KittyImageStore::default())),
+        Style::default(),
+        false,
+        true,
+        true,
+        true,
+        false,
+    )
+}
+
+// The row of the cursor after a sixel image of 8 pixels wide, drawn at the top of the screen, in
+// cells that are 10 pixels high. The image has 3 whole bands of 6 pixels, and `last_band`.
+fn cursor_row_after_sixel(dcs_parameters: &str, raster_attributes: &str, last_band: &str) -> usize {
+    let mut vte_parser = vt_parser::Parser::new();
+    let mut grid = grid_with_cell_height(10);
+    let sixel = format!(
+        "\x1bP{dcs_parameters}q{raster_attributes}#0;2;100;0;0#0!8~-#0!8~-#0!8~-{last_band}\x1b\\"
+    );
+    vte_parser.feed(&mut grid, sixel.as_bytes());
+    assert_eq!(grid.cursor.x, 0);
+    grid.cursor.y
+}
+
+// 2 pixels of the 4th band are set, so the image is 20 pixels high, which is 2 rows
+const TWO_PIXELS_OF_A_BAND: &str = "#0!8B";
+const EMPTY_BAND: &str = "#0!8?";
+
+#[test]
+fn sixel_image_is_as_high_as_its_raster_attributes_declare() {
+    // the unset pixels at the bottom of the last band are not part of the image: it is 2 rows
+    // high, not 3
+    for dcs_parameters in ["9;1;0", "9;0;0"] {
+        assert_eq!(
+            cursor_row_after_sixel(dcs_parameters, "\"1;1;8;20", TWO_PIXELS_OF_A_BAND),
+            2,
+            "DCS {dcs_parameters}"
+        );
+    }
+}
+
+#[test]
+fn sixel_image_keeps_the_empty_rows_that_its_raster_attributes_declare() {
+    // 24 pixels are declared, and the 4th band is empty: it is 3 rows high
+    assert_eq!(cursor_row_after_sixel("9;1;0", "\"1;1;8;24", EMPTY_BAND), 3);
+}
+
+#[test]
+fn sixel_image_without_raster_attributes_is_as_high_as_its_bands() {
+    assert_eq!(cursor_row_after_sixel("9;1;0", "", TWO_PIXELS_OF_A_BAND), 3);
+}
+
+#[test]
+fn sixel_pixels_below_the_declared_height_are_part_of_the_image() {
+    // only 12 pixels are declared, but pixels are set down to 20
+    assert_eq!(
+        cursor_row_after_sixel("9;1;0", "\"1;1;8;12", TWO_PIXELS_OF_A_BAND),
+        2
+    );
+}
+
 #[test]
 fn oversized_titles_are_truncated_on_a_character_boundary() {
     let mut vte_parser = vt_parser::Parser::new();

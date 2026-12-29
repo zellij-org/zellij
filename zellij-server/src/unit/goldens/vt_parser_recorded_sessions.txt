@@ -46,6 +46,7 @@ scroll_region_full_screen 9e089cc17d4e3365
 scrolling addf31c9d9263196
 sixel-image-100px.six ba76b3663657ca9e
 sixel-image-500px.six 960f140c99dd5410
+sixel-image-near-the-bottom c2c7a2732ecf92c9
 tab_characters 9399d471a8215432
 table-ui-component 2faa1d39345de8ce
 table-ui-component-with-coordinates dedb9b66ea317fd5
