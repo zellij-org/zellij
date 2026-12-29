@@ -12074,3 +12074,25 @@ fn overlapping_sixel_images_are_drawn_oldest_first() {
         assert_eq!(image_ids, sorted, "images must be drawn oldest first");
     }
 }
+
+#[test]
+fn erasing_a_wrapped_row_ends_the_continuation_below_it() {
+    for erase in [b"\x1b[2K".as_slice(), b"\x1b[0K".as_slice()] {
+        let mut grid = create_grid_with_size_and_raw(5, 10, b"0123456789AB");
+        assert!(!grid.viewport[1].is_canonical);
+        feed_bytes(&mut grid, b"\r\x1b[A");
+        feed_bytes(&mut grid, erase);
+        assert!(
+            grid.viewport[1].is_canonical,
+            "erasing the rest of a wrapped row must detach the row below"
+        );
+        feed_bytes(&mut grid, b"FIRST\r\n\x1b[2KSECOND\r\n");
+        assert_eq!(row_text(&grid.viewport[0]), "FIRST");
+        assert_eq!(row_text(&grid.viewport[1]), "SECOND");
+        feed_bytes(&mut grid, b"\r\n\r\n\r\n");
+        assert_eq!(
+            grid.dump_screen(true).lines().take(2).collect::<Vec<_>>(),
+            vec!["FIRST", "SECOND"]
+        );
+    }
+}

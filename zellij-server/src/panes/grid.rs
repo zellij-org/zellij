@@ -3051,7 +3051,13 @@ impl Grid {
         if let Some(row) = self.viewport.get_mut(self.cursor.y) {
             row.replace_and_pad_end(self.cursor.x, self.width, replace_with);
         }
+        self.mark_row_below_canonical(self.cursor.y);
         self.output_buffer.update_line(self.cursor.y);
+    }
+    fn mark_row_below_canonical(&mut self, line_index: usize) {
+        if let Some(row_below) = self.viewport.get_mut(line_index + 1) {
+            row_below.is_canonical = true;
+        }
     }
     pub fn replace_characters_in_line_before_cursor(&mut self, replace_with: TerminalCharacter) {
         if let Some(row) = self.viewport.get_mut(self.cursor.y) {
@@ -3081,10 +3087,12 @@ impl Grid {
         }
     }
     pub fn clear_cursor_line(&mut self) {
-        if let Some(viewport_line) = self.viewport.get_mut(self.cursor.y) {
+        let cursor_line = self.cursor.y;
+        if let Some(viewport_line) = self.viewport.get_mut(cursor_line) {
             viewport_line.replace_columns(Vec::new());
-            self.output_buffer.update_line(self.cursor.y);
+            self.output_buffer.update_line(cursor_line);
         }
+        self.mark_row_below_canonical(cursor_line);
     }
     pub fn clear_all(&mut self, replace_with: TerminalCharacter) {
         let replace_with_columns = vec![replace_with.clone(); self.width];
