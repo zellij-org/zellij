@@ -2958,6 +2958,73 @@ fn a_middle_click_pastes_the_primary_selection_instead_of_being_forwarded() {
 }
 
 #[test]
+fn a_middle_click_over_an_unfocused_pane_focuses_it_before_pasting() {
+    use zellij_utils::structured_render::{
+        GeometryRecord, PaneRect, PANE_FOCUSED, PANE_SELECTABLE,
+    };
+    let mut harness = Harness::new(4, true, "");
+    harness.set_primary("selected");
+    crate::testing::painter::Painter::apply(&mut harness.app.state, |painter| {
+        painter.geometry(&GeometryRecord {
+            panes: vec![
+                PaneRect {
+                    x: 0,
+                    y: 0,
+                    cols: 20,
+                    rows: 10,
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    flags: PANE_SELECTABLE | PANE_FOCUSED,
+                },
+                PaneRect {
+                    x: 20,
+                    y: 0,
+                    cols: 20,
+                    rows: 10,
+                    top: 0,
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    flags: PANE_SELECTABLE,
+                },
+            ],
+        });
+    });
+    let right_pane = over_cell(&harness, 2, 25);
+    harness.app.on_cursor_moved(right_pane);
+    harness
+        .app
+        .on_mouse_input(MouseButton::Middle, ElementState::Pressed);
+    harness
+        .app
+        .on_mouse_input(MouseButton::Middle, ElementState::Released);
+    let actions = harness.actions();
+    let pos = zellij_utils::position::Position::new(2, 25);
+    assert!(
+        actions.len() >= 3,
+        "expected press, release, paste: {actions:?}"
+    );
+    let tail = &actions[actions.len() - 3..];
+    assert_eq!(
+        tail,
+        &[
+            Action::MouseEvent {
+                event: zellij_utils::input::mouse::MouseEvent::new_left_press_event(pos),
+            },
+            Action::MouseEvent {
+                event: zellij_utils::input::mouse::MouseEvent::new_left_release_event(pos),
+            },
+            Action::Paste {
+                chars: "selected".to_owned(),
+                pane_id: None,
+            },
+        ]
+    );
+}
+
+#[test]
 fn a_middle_click_over_a_popup_reaches_the_popup_instead_of_pasting() {
     let mut harness = Harness::new(3, true, "");
     harness.set_primary("selected");

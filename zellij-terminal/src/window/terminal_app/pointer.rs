@@ -229,10 +229,8 @@ impl App {
             return false;
         }
         if state.is_pressed() {
-            let takes_the_click = mouse::pane_takes_the_click(
-                Some(self.mouse.pointer.cell(self.geometry.get())),
-                self.state.geometry(),
-            );
+            let cell = Some(self.mouse.pointer.cell(self.geometry.get()));
+            let takes_the_click = mouse::pane_takes_the_click(cell, self.state.geometry());
             let enabled = self.options.middle_click_paste;
             let primary = (enabled && !takes_the_click)
                 .then(|| self.with_clipboard(|clipboard| clipboard.get_primary()))
@@ -241,6 +239,14 @@ impl App {
             match mouse::middle_click(enabled, primary, takes_the_click) {
                 mouse::MiddleClick::Paste(text) => {
                     self.mouse.pointer.swallow_middle();
+                    if mouse::pane_needs_focus_for_paste(cell, self.state.geometry()) {
+                        let (x, y) = cell.expect("pane_needs_focus_for_paste requires a cell");
+                        let position = zellij_utils::position::Position::new(y as i32, x);
+                        self.point([
+                            MouseEvent::new_left_press_event(position),
+                            MouseEvent::new_left_release_event(position),
+                        ]);
+                    }
                     if let Err(e) = self.tell(clipboard::paste_message(text)) {
                         report!("failed to send a primary-selection paste: {}", e);
                     }
