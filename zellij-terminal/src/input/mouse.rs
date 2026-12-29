@@ -90,6 +90,16 @@ pub fn pane_takes_the_click(cell: Option<(u16, u16)>, geometry: &GeometryRecord)
         .unwrap_or(false)
 }
 
+pub fn pane_needs_focus_for_paste(cell: Option<(u16, u16)>, geometry: &GeometryRecord) -> bool {
+    let Some((x, y)) = cell else {
+        return false;
+    };
+    let Some(pane) = geometry.pane_at(x, y) else {
+        return false;
+    };
+    pane.content_contains(x, y) && pane.selectable() && !pane.focused() && !pane.popup()
+}
+
 pub fn pointer_shape_over(
     cell: Option<(u16, u16)>,
     geometry: &GeometryRecord,
@@ -545,6 +555,29 @@ mod tests {
             !pane_takes_the_click(Some((0, 0)), &geometry),
             "a click on the frame is not the program's"
         );
+    }
+
+    #[test]
+    fn pane_needs_focus_for_paste_only_over_unfocused_selectable_content() {
+        let geometry = GeometryRecord {
+            panes: vec![
+                rect(0, 0, 40, 20, PANE_FOCUSED),
+                rect(40, 0, 40, 20, 0),
+                rect(80, 0, 20, 20, 0),
+            ],
+        };
+        assert!(!pane_needs_focus_for_paste(None, &geometry));
+        assert!(!pane_needs_focus_for_paste(Some((10, 5)), &geometry));
+        assert!(pane_needs_focus_for_paste(Some((50, 5)), &geometry));
+        assert!(!pane_needs_focus_for_paste(Some((40, 0)), &geometry));
+        let non_selectable = GeometryRecord {
+            panes: vec![bare(0, 0, 40, 20, 0)],
+        };
+        assert!(!pane_needs_focus_for_paste(Some((5, 5)), &non_selectable));
+        let popup_geo = GeometryRecord {
+            panes: vec![bare(0, 0, 40, 20, PANE_POPUP | PANE_SELECTABLE)],
+        };
+        assert!(!pane_needs_focus_for_paste(Some((5, 5)), &popup_geo));
     }
 
     #[test]
