@@ -1296,10 +1296,20 @@ mod loading_indication_tests {
         pane.handle_plugin_bytes(1, b"first".to_vec());
         pane.handle_plugin_bytes(2, b"second".to_vec());
         assert_eq!(pane.grid_count(), 2);
+        pane.cursor_visibility.insert(1, Some((0, 0)));
+        pane.cursor_visibility.insert(2, Some((0, 0)));
+        pane.frame.insert(1, PaneFrame::default());
+        pane.frame.insert(2, PaneFrame::default());
+        pane.loading_only_for = Some([1, 2].into_iter().collect());
         pane.remove_client(1);
         assert_eq!(pane.grid_count(), 1);
         assert!(!pane.vte_parsers.contains_key(&1));
         assert!(!pane.should_render.contains_key(&1));
+        assert!(!pane.cursor_visibility.contains_key(&1));
+        assert!(pane.cursor_visibility.contains_key(&2));
+        assert!(!pane.frame.contains_key(&1));
+        assert!(pane.frame.contains_key(&2));
+        assert_eq!(pane.loading_only_for, Some([2].into_iter().collect()));
         assert!(shown_to(&pane, 2).contains("second"));
     }
 }
