@@ -23,6 +23,7 @@ pub(crate) fn stdin_loop(
     explicitly_disable_kitty_keyboard_protocol: bool,
     support_kitty_graphics_protocol: bool,
     query_host_theme: bool,
+    query_terminal_name: bool,
     resize_sender: Option<std::sync::mpsc::Sender<()>>,
 ) {
     // On Windows we choose between the VT byte path (termwiz/kitty parsing)
@@ -46,8 +47,11 @@ pub(crate) fn stdin_loop(
         let can_query_terminal = true;
 
         if can_query_terminal {
-            let query_string =
-                build_startup_query_string(support_kitty_graphics_protocol, query_host_theme);
+            let query_string = build_startup_query_string(
+                support_kitty_graphics_protocol,
+                query_host_theme,
+                query_terminal_name,
+            );
             {
                 let mut stdin_ansi_parser = stdin_ansi_parser.lock().unwrap();
                 stdin_ansi_parser.open_own_query_batch();
@@ -414,6 +418,7 @@ fn realign_current_buffer(current_buffer: &mut Vec<u8>, input_parser: &InputPars
 fn build_startup_query_string(
     support_kitty_graphics_protocol: bool,
     query_host_theme: bool,
+    query_terminal_name: bool,
 ) -> String {
     // <ESC>[14t => get text area size in pixels,
     // <ESC>[16t => get character cell size in pixels
@@ -435,8 +440,16 @@ fn build_startup_query_string(
         ""
     };
     format!(
-        "{}{}\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p{}{}\u{1b}[?2027$p\u{1b}[c",
-        host_theme_query, PIXEL_SIZE_QUERY, kitty_graphics_probe, PROGRAM_STATUS_QUERY
+        "{}{}\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p{}{}{}\u{1b}[?2027$p\u{1b}[c",
+        host_theme_query,
+        PIXEL_SIZE_QUERY,
+        if query_terminal_name {
+            crate::stdin_ansi_parser::TERMINAL_NAME_QUERY
+        } else {
+            ""
+        },
+        kitty_graphics_probe,
+        PROGRAM_STATUS_QUERY
     )
 }
 
@@ -500,10 +513,10 @@ mod tests {
 
     #[test]
     fn startup_query_has_no_palette_register_loop() {
-        let query = build_startup_query_string(true, false);
+        let query = build_startup_query_string(true, false, true);
         assert_eq!(
             query,
-            "\u{1b}[14t\u{1b}[16t\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}\u{1b}]7501;?\u{1b}\u{5c}\u{1b}[?2027$p\u{1b}[c"
+            "\u{1b}[14t\u{1b}[16t\u{1b}]11;?\u{1b}\u{5c}\u{1b}]10;?\u{1b}\u{5c}\u{1b}[?2026$p\u{1b}[>q\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}\u{1b}]7501;?\u{1b}\u{5c}\u{1b}[?2027$p\u{1b}[c"
         );
         assert!(
             !query.contains("\u{1b}]4;"),
@@ -528,14 +541,14 @@ mod tests {
 
     #[test]
     fn startup_query_leads_with_the_host_theme_query_when_requested() {
-        let query = build_startup_query_string(false, true);
+        let query = build_startup_query_string(false, true, true);
         assert!(query.starts_with("\u{1b}[?996n\u{1b}[14t\u{1b}[16t"));
         assert!(query.ends_with("\u{1b}[c"));
     }
 
     #[test]
     fn startup_query_contains_kitty_probe_before_barrier() {
-        let query = build_startup_query_string(true, false);
+        let query = build_startup_query_string(true, false, true);
         assert!(query.contains("\u{1b}_Ga=q,i=31,s=1,v=1,t=d,f=24;AAAA\u{1b}\u{5c}"));
         let probe_pos = query.find("\u{1b}_Ga=q,i=31,").unwrap();
         let barrier_pos = query.find("\u{1b}[c").unwrap();
@@ -544,7 +557,7 @@ mod tests {
 
     #[test]
     fn startup_query_contains_zlib_probe_between_kitty_probe_and_barrier() {
-        let query = build_startup_query_string(true, false);
+        let query = build_startup_query_string(true, false, true);
         let probe_pos = query.find("\u{1b}_Ga=q,i=31,").unwrap();
         let zlib_probe_pos = query
             .find("\u{1b}_Ga=q,i=32,s=4,v=4,t=d,f=24,o=z;eJxjYCANAAAAMAAB\u{1b}\u{5c}")
@@ -557,15 +570,34 @@ mod tests {
     #[test]
     fn startup_query_asks_for_grapheme_cluster_mode_right_before_the_barrier() {
         for (kitty, theme) in [(true, true), (false, false)] {
-            let query = build_startup_query_string(kitty, theme);
+            let query = build_startup_query_string(kitty, theme, true);
             assert!(query.ends_with("\u{1b}[?2027$p\u{1b}[c"), "{:?}", query);
             assert_eq!(query.matches("\u{1b}[?2027$p").count(), 1);
         }
     }
 
     #[test]
+    fn startup_query_asks_the_host_for_its_name_before_the_barrier() {
+        for (kitty, theme) in [(true, true), (false, false)] {
+            let query = build_startup_query_string(kitty, theme, true);
+            let name_pos = query.find("\u{1b}[>q").unwrap();
+            let barrier_pos = query.find("\u{1b}[c").unwrap();
+            assert!(name_pos < barrier_pos, "{:?}", query);
+        }
+    }
+
+    #[test]
+    fn startup_query_does_not_ask_for_the_terminal_name_when_the_host_check_is_off() {
+        for (kitty, theme) in [(true, true), (false, false)] {
+            let query = build_startup_query_string(kitty, theme, false);
+            assert!(!query.contains("\u{1b}[>q"), "{:?}", query);
+            assert!(query.ends_with("\u{1b}[c"), "{:?}", query);
+        }
+    }
+
+    #[test]
     fn startup_query_omits_kitty_probe_when_the_protocol_is_disabled() {
-        let query = build_startup_query_string(false, false);
+        let query = build_startup_query_string(false, false, true);
         assert!(!query.contains("\u{1b}_G"));
         assert!(query.ends_with("\u{1b}[c"));
         assert!(query.starts_with("\u{1b}[14t\u{1b}[16t"));

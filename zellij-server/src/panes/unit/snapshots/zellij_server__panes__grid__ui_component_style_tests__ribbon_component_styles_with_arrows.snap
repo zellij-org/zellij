@@ -1,0 +1,127 @@
+---
+source: zellij-server/src/panes/./unit/ui_component_style_tests.rs
+expression: "render_cases(&ribbon_cases(), 20, false)"
+---
+== rgb / unselected
+ 0 │ Tab #1           │
+   │aaaaaaaaab..........│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / selected
+ 0 │ Tab #1           │
+   │aaaaaaaaab..........│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+b: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+
+== rgb / disabled
+ 0 │ Tab #1           │
+   │abbbbbbbbc..........│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(11,11,11) bg=rgb(152,152,152) italic
+c: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / emphasis
+ 0 │ Tab #1           │
+   │aabbaaaaac..........│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(79,26,34) bg=rgb(152,152,152) bold
+c: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / selected_emphasis
+ 0 │ Tab #1           │
+   │aabbaaaaac..........│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+b: fg=rgb(99,11,20) bg=rgb(150,220,90) bold
+c: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+
+== rgb / italic
+ 0 │ Tab #1           │
+   │aabbbaaaac..........│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(11,11,11) bg=rgb(152,152,152) bold italic
+c: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / two_in_a_row
+ 0 │ one  two       │
+   │aaaaaabccccccd......│
+
+a: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+b: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+c: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+d: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== rgb / with_coordinates
+ 0 │    Tab #1        │
+   │...aaaaaaaaaaab.....│
+
+a: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+b: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+
+== eight_bit / unselected
+ 0 │ Tab #1           │
+   │aaaaaaaaab..........│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / selected
+ 0 │ Tab #1           │
+   │aaaaaaaaab..........│
+
+a: fg=idx(16) bg=idx(156) bold
+b: fg=idx(156) bg=idx(16) bold
+
+== eight_bit / disabled
+ 0 │ Tab #1           │
+   │abbbbbbbbc..........│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(16) bg=idx(145) italic
+c: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / emphasis
+ 0 │ Tab #1           │
+   │aabbaaaaac..........│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(52) bg=idx(145) bold
+c: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / selected_emphasis
+ 0 │ Tab #1           │
+   │aabbaaaaac..........│
+
+a: fg=idx(16) bg=idx(156) bold
+b: fg=idx(88) bg=idx(156) bold
+c: fg=idx(156) bg=idx(16) bold
+
+== eight_bit / italic
+ 0 │ Tab #1           │
+   │aabbbaaaac..........│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(16) bg=idx(145) bold italic
+c: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / two_in_a_row
+ 0 │ one  two       │
+   │aaaaaabccccccd......│
+
+a: fg=idx(16) bg=idx(156) bold
+b: fg=idx(156) bg=idx(16) bold
+c: fg=idx(16) bg=idx(145) bold
+d: fg=idx(145) bg=idx(16) bold
+
+== eight_bit / with_coordinates
+ 0 │    Tab #1        │
+   │...aaaaaaaaaaab.....│
+
+a: fg=idx(16) bg=idx(145) bold
+b: fg=idx(145) bg=idx(16) bold

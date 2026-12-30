@@ -228,6 +228,7 @@ pub const ZELLIJ_BUILTIN_PLUGIN_NAMES: &[&str] = &[
     "layout-manager",
     "prompt",
     "context-menu",
+    "devtools",
 ];
 
 // Plugins are taken from:
@@ -274,6 +275,7 @@ fn zellij_builtin_plugins() -> Vec<DistributionPlugin> {
         builtin_plugin!("layout-manager"),
         builtin_plugin!("prompt"),
         builtin_plugin!("context-menu"),
+        builtin_plugin!("devtools"),
     ]
 }
 

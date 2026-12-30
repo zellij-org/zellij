@@ -139,10 +139,7 @@ impl Desktop {
         };
         let connector = hosting.maker.connector();
         let geometry = prepared.geometry;
-        let routed = request
-            .session
-            .clone()
-            .filter(|_| !request.create && request.command.is_empty());
+        let routed = shown_elsewhere_first(&request);
         self.pending.insert(
             ticket,
             Pending {
@@ -236,5 +233,41 @@ impl Desktop {
         // On macOS a new window only comes to the front if the app is active.
         crate::window::activate_app();
         true
+    }
+}
+
+fn shown_elsewhere_first(request: &OpenWindowRequest) -> Option<String> {
+    request.session.clone().filter(|_| {
+        request.configured_attach.is_some() || (!request.create && request.command.is_empty())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_requests_for_an_existing_or_configured_session_look_for_a_standalone_window_first() {
+        let named = OpenWindowRequest {
+            session: Some("api".to_owned()),
+            ..Default::default()
+        };
+        assert_eq!(shown_elsewhere_first(&named), Some("api".to_owned()));
+        let creating = OpenWindowRequest {
+            create: true,
+            ..named.clone()
+        };
+        assert_eq!(shown_elsewhere_first(&creating), None);
+        let with_command = OpenWindowRequest {
+            command: vec!["htop".to_owned()],
+            ..named.clone()
+        };
+        assert_eq!(shown_elsewhere_first(&with_command), None);
+        assert_eq!(shown_elsewhere_first(&OpenWindowRequest::default()), None);
+        let configured = OpenWindowRequest {
+            configured_attach: Some(false),
+            ..creating
+        };
+        assert_eq!(shown_elsewhere_first(&configured), Some("api".to_owned()));
     }
 }

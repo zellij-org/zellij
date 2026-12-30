@@ -1,0 +1,39 @@
+---
+source: zellij-integration-tests/tests/bar_styles.rs
+expression: "format!(\"== normal\\n{}\\n== pane\\n{}\", rows(&normal), rows(&pane))"
+---
+== normal
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                   │
+   │aaaaaaabcccdcccccccecccdcccccccecccdccccccecccdcccccccccecccdcccccccecccdcccccccccecccdccccccccccecccdccccccceffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                           │
+   │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih...........................................................│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(11,11,11)
+c: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+d: fg=rgb(79,26,34) bg=rgb(152,152,152) bold
+e: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+f: bg=rgb(11,11,11)
+g: fg=rgb(255,145,70) bold
+h: fg=rgb(215,215,215)
+i: fg=rgb(150,220,90) bold
+
+== pane
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                   │
+   │aaaaaaabcccdcccccccefffgfffffffhcccdccccccecccdcccccccccecccdcccccccecccdcccccccccecccdccccccccccecccdccccccceiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch ...  │
+   │jjkjlllljjjjkkkkjllllljjjjkjlllllljjjjkjllllllljjjjkjllllllllllljjjjkjllllllllljjjjkjlllllljjjmmmmmjjjjkjllllllllllllljjjjkjllllljjjjkjllllllljjjjkjllllll......│
+
+a: fg=rgb(215,215,215) bg=rgb(11,11,11) bold
+b: fg=rgb(11,11,11) bg=rgb(11,11,11)
+c: fg=rgb(11,11,11) bg=rgb(152,152,152) bold
+d: fg=rgb(79,26,34) bg=rgb(152,152,152) bold
+e: fg=rgb(152,152,152) bg=rgb(11,11,11) bold
+f: fg=rgb(11,11,11) bg=rgb(150,220,90) bold
+g: fg=rgb(79,26,34) bg=rgb(150,220,90) bold
+h: fg=rgb(150,220,90) bg=rgb(11,11,11) bold
+i: bg=rgb(11,11,11)
+j: fg=rgb(215,215,215)
+k: fg=rgb(150,220,90) bold
+l: fg=rgb(215,215,215) bold
+m: fg=rgb(255,145,70) bold

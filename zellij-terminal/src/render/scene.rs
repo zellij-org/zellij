@@ -16,8 +16,9 @@ use crate::input::composition::Preedit;
 use crate::input::links::LinkRun;
 use crate::render::atlas::{AtlasEntry, GlyphCache};
 use crate::text::font::{CellMetrics, FaceStyle, FontId};
-use zellij_utils::input::terminal::OpacityMode;
+use zellij_utils::input::terminal::{BidiMode, OpacityMode};
 
+mod bidi;
 mod decorations;
 mod glyphs;
 mod images;
@@ -25,9 +26,12 @@ mod margins;
 mod runs;
 mod units;
 
+use bidi::{is_rtl_trigger, BidiCell, RowBidi};
 use decorations::{push_cursor, push_decorations, push_hollow_cursor, push_hover_underline};
-use glyphs::{push_glyphs, spill_room};
-use runs::{next_run, push_run, run_key, ShapedRun};
+use glyphs::{push_glyph_char, spill_room, spill_room_visual};
+use runs::{
+    next_rtl_run, next_run, push_rtl_run, push_run_mapped, rtl_slot, run_key, RtlSlot, ShapedRun,
+};
 use units::{mark_units, push_unit, unit_extent, UnitCols};
 
 pub use images::{image_area, images_of, resident_images};
@@ -113,15 +117,19 @@ struct Run {
 }
 
 impl Run {
-    fn refilled(&mut self, cells: &[RowCell], start: usize, end: usize, key: RunKey) {
+    fn refilled(
+        &mut self,
+        cells: &[RowCell],
+        bidi: &RowBidi,
+        start: usize,
+        end: usize,
+        key: RunKey,
+    ) {
         self.start = start;
         self.end = end;
         self.text.clear();
-        self.text.extend(
-            cells[start..=end]
-                .iter()
-                .map(|entry| entry.cell.character()),
-        );
+        self.text
+            .extend((start..=end).map(|visual| cells[bidi.logical_col(visual)].cell.character()));
         self.font = key.font;
     }
 }
@@ -414,6 +422,7 @@ pub enum BlinkPhase {
 #[derive(Clone, Copy)]
 pub struct SceneInputs<'a> {
     pub state: &'a TerminalState,
+    pub bidi: BidiMode,
     pub phase: BlinkPhase,
     pub paints: &'a Paints,
     pub cursor: CursorOptions,
@@ -423,6 +432,7 @@ pub struct SceneInputs<'a> {
 
 pub struct RowContext<'a> {
     state: &'a TerminalState,
+    bidi: BidiMode,
     paints: &'a Paints,
     hovered_link: Option<&'a LinkRun>,
     phase: BlinkPhase,
@@ -549,6 +559,7 @@ impl<'a> RowContext<'a> {
     pub fn new(inputs: SceneInputs<'a>, cache: &GlyphCache) -> Self {
         let SceneInputs {
             state,
+            bidi,
             phase,
             paints,
             cursor,
@@ -571,6 +582,7 @@ impl<'a> RowContext<'a> {
                 .unwrap_or(true);
         Self {
             state,
+            bidi,
             paints,
             hovered_link,
             phase,
@@ -608,10 +620,255 @@ impl<'a> RowContext<'a> {
 #[derive(Default)]
 pub struct RowScratch {
     row_paints: Vec<RowCell>,
+    bidi_cells: Vec<BidiCell>,
+    bidi: RowBidi,
     run_keys: Vec<Option<RunKey>>,
+    rtl_slots: Vec<Option<RtlSlot>>,
     shaped: Vec<bool>,
     text: String,
     unit_text: String,
+}
+
+impl RowScratch {
+    fn prepare_row(
+        &mut self,
+        context: &RowContext<'_>,
+        row: usize,
+        cursor_span: Option<&std::ops::Range<usize>>,
+    ) {
+        let (state, paints) = (context.state, context.paints);
+        let RowScratch {
+            row_paints, bidi, ..
+        } = self;
+        row_paints.clear();
+        for col in 0..context.size.cols {
+            let composed = context
+                .preedit
+                .as_ref()
+                .and_then(|overlay| overlay.at(row, col));
+            let (cell, occupancy, cluster) = match composed {
+                Some((cell, occupancy, cluster)) => (*cell, *occupancy, cluster.is_some()),
+                None => (
+                    state.screen().cell(row, col),
+                    state.occupancy(row, col),
+                    state.screen().cluster_at(row, col).is_some(),
+                ),
+            };
+            let under_cursor = cursor_span.is_some_and(|span| span.contains(&col));
+            let inverted_by_cursor = under_cursor
+                && context.cursor_shape == CursorShape::Block
+                && !context.cursor_hollow;
+
+            let blinked_out = context.phase == BlinkPhase::Off
+                && composed.is_none()
+                && state.blink_at(row, col).is_set()
+                && !under_cursor;
+            let mut paint = paint_of(cell, occupancy, paints, context.contrast);
+            if blinked_out {
+                paint.foreground = paint.background;
+                paint.hidden = true;
+            }
+            if inverted_by_cursor {
+                let glyph = paint.background;
+                paint.background = paints.cursor_over(paint.foreground);
+                paint.foreground = match context.contrast {
+                    Some(contrast) if !paint.hidden => contrast.apply(glyph, paint.background),
+                    _ => glyph,
+                };
+            }
+            let selected = context.selects(row, col);
+            if selected && !inverted_by_cursor {
+                std::mem::swap(&mut paint.foreground, &mut paint.background);
+            }
+            let explicit_background = inverted_by_cursor
+                || selected
+                || cell.has(ATTR_REVERSE)
+                || !matches!(WireColor::unpack(cell.bg), WireColor::Default);
+            if context.transparent_background && paint.hidden && !explicit_background {
+                paint.draw_glyph = false;
+            }
+
+            row_paints.push(RowCell {
+                cell,
+                occupancy,
+                paint,
+                explicit_background,
+                inverted_by_cursor,
+                composing: composed.is_some(),
+                held: context.holds(row, col),
+                cluster,
+                continuation: occupancy != Occupancy::WideTail && cell.is_group_continuation(),
+                complex: false,
+                unit_end: 0,
+            });
+        }
+        mark_units(row_paints);
+        bidi.compute(row_paints, state.geometry(), row, context.bidi);
+    }
+
+    fn compute_bidi_for_row(
+        &mut self,
+        state: &TerminalState,
+        overlay: Option<&PreeditOverlay>,
+        held_out: &[HeldOut],
+        bidi_mode: BidiMode,
+        row: usize,
+    ) {
+        let cols = state.size().cols;
+        self.bidi_cells.clear();
+        for col in 0..cols {
+            let (cell, occupancy, cluster) = match overlay.and_then(|o| o.at(row, col)) {
+                Some((cell, occupancy, cluster)) => (*cell, *occupancy, cluster.is_some()),
+                None => (
+                    state.screen().cell(row, col),
+                    state.occupancy(row, col),
+                    state.screen().cluster_at(row, col).is_some(),
+                ),
+            };
+            self.bidi_cells.push(BidiCell {
+                ch: cell.character(),
+                occupancy,
+                held: cell_held(held_out, row, col),
+                cluster,
+                continuation: occupancy != Occupancy::WideTail && cell.is_group_continuation(),
+                unit_end: 0,
+            });
+        }
+        let mut col = 0;
+        while col < cols {
+            if self.bidi_cells[col].occupancy == Occupancy::WideTail {
+                col += 1;
+                continue;
+            }
+            let (end, _) = unit_extent(
+                col,
+                cols,
+                |at| self.bidi_cells[at].occupancy,
+                |at| self.bidi_cells[at].continuation,
+            );
+            self.bidi_cells[col].unit_end = end;
+            col = end;
+        }
+        self.bidi
+            .compute(&self.bidi_cells, state.geometry(), row, bidi_mode);
+    }
+
+    pub(super) fn logical_col(
+        &mut self,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        held_out: &[HeldOut],
+        bidi_mode: BidiMode,
+        row: usize,
+        visual: usize,
+    ) -> usize {
+        let size = state.size();
+        if !bidi_mode.is_enabled() || row >= size.rows || visual >= size.cols {
+            return visual;
+        }
+        let overlay = preedit_for_row(state, preedit, row);
+        if !row_has_rtl(state, overlay.as_ref(), row) {
+            return visual;
+        }
+        self.compute_bidi_for_row(state, overlay.as_ref(), held_out, bidi_mode, row);
+        self.bidi.logical_col(visual)
+    }
+
+    pub(super) fn logical_link_col(
+        &mut self,
+        state: &TerminalState,
+        preedit: Option<&Preedit>,
+        held_out: &[HeldOut],
+        bidi_mode: BidiMode,
+        row: usize,
+        visual: usize,
+    ) -> Option<usize> {
+        let size = state.size();
+        if row >= size.rows || visual >= size.cols {
+            return None;
+        }
+        let overlay = preedit_for_row(state, preedit, row);
+        if !bidi_mode.is_enabled() {
+            if state.screen().link_id_at(row, visual) == LINK_NONE
+                || cell_held(held_out, row, visual)
+                || overlay
+                    .as_ref()
+                    .is_some_and(|o| o.at(row, visual).is_some())
+            {
+                return None;
+            }
+            return Some(visual);
+        }
+        let mut has_link = false;
+        let mut has_rtl = false;
+        for col in 0..size.cols {
+            if state.screen().link_id_at(row, col) != LINK_NONE {
+                has_link = true;
+            }
+            if !has_rtl {
+                let (ch, occupancy) = match overlay.as_ref().and_then(|o| o.at(row, col)) {
+                    Some((cell, occupancy, _)) => (cell.character(), *occupancy),
+                    None => (
+                        state.screen().cell(row, col).character(),
+                        state.occupancy(row, col),
+                    ),
+                };
+                if occupancy != Occupancy::WideTail && is_rtl_trigger(ch) {
+                    has_rtl = true;
+                }
+            }
+            if has_link && has_rtl {
+                break;
+            }
+        }
+        if !has_link {
+            return None;
+        }
+        let logical = if has_rtl {
+            self.compute_bidi_for_row(state, overlay.as_ref(), held_out, bidi_mode, row);
+            self.bidi.logical_col(visual)
+        } else {
+            visual
+        };
+        if cell_held(held_out, row, logical)
+            || overlay
+                .as_ref()
+                .is_some_and(|o| o.at(row, logical).is_some())
+        {
+            return None;
+        }
+        Some(logical)
+    }
+}
+
+fn cell_held(held_out: &[HeldOut], row: usize, col: usize) -> bool {
+    !held_out.is_empty() && held_out.iter().any(|held| held.holds(row, col))
+}
+
+fn preedit_for_row(
+    state: &TerminalState,
+    preedit: Option<&Preedit>,
+    row: usize,
+) -> Option<PreeditOverlay> {
+    let preedit = preedit?;
+    let (cursor_row, cursor_col) = state.cursor_position();
+    if cursor_row != row {
+        return None;
+    }
+    PreeditOverlay::of(state, preedit, cursor_row, cursor_col)
+}
+
+fn row_has_rtl(state: &TerminalState, overlay: Option<&PreeditOverlay>, row: usize) -> bool {
+    (0..state.size().cols).any(|col| {
+        let (ch, occupancy) = match overlay.and_then(|o| o.at(row, col)) {
+            Some((cell, occupancy, _)) => (cell.character(), *occupancy),
+            None => (
+                state.screen().cell(row, col).character(),
+                state.occupancy(row, col),
+            ),
+        };
+        occupancy != Occupancy::WideTail && is_rtl_trigger(ch)
+    })
 }
 
 pub fn build_row(
@@ -626,91 +883,37 @@ pub fn build_row(
         return;
     }
 
+    let cursor_span = context.cursor_span(row);
+    scratch.prepare_row(context, row, cursor_span.as_ref());
     let RowScratch {
         row_paints,
+        bidi,
         run_keys,
+        rtl_slots,
         shaped,
         text,
         unit_text,
+        ..
     } = scratch;
     let (state, paints, metrics) = (context.state, context.paints, context.metrics);
     let origin_y = (row as u32 * metrics.height) as i32;
-
-    let cursor_span = context.cursor_span(row);
-    row_paints.clear();
-    for col in 0..context.size.cols {
-        let composed = context
-            .preedit
-            .as_ref()
-            .and_then(|overlay| overlay.at(row, col));
-        let (cell, occupancy, cluster) = match composed {
-            Some((cell, occupancy, cluster)) => (*cell, *occupancy, cluster.is_some()),
-            None => (
-                state.screen().cell(row, col),
-                state.occupancy(row, col),
-                state.screen().cluster_at(row, col).is_some(),
-            ),
-        };
-        let under_cursor = cursor_span.as_ref().is_some_and(|span| span.contains(&col));
-        let inverted_by_cursor =
-            under_cursor && context.cursor_shape == CursorShape::Block && !context.cursor_hollow;
-
-        let blinked_out = context.phase == BlinkPhase::Off
-            && composed.is_none()
-            && state.blink_at(row, col).is_set()
-            && !under_cursor;
-        let mut paint = paint_of(cell, occupancy, paints, context.contrast);
-        if blinked_out {
-            paint.foreground = paint.background;
-            paint.hidden = true;
-        }
-        if inverted_by_cursor {
-            let glyph = paint.background;
-            paint.background = paints.cursor_over(paint.foreground);
-            paint.foreground = match context.contrast {
-                Some(contrast) if !paint.hidden => contrast.apply(glyph, paint.background),
-                _ => glyph,
-            };
-        }
-        let selected = context.selects(row, col);
-        if selected && !inverted_by_cursor {
-            std::mem::swap(&mut paint.foreground, &mut paint.background);
-        }
-        let explicit_background = inverted_by_cursor
-            || selected
-            || cell.has(ATTR_REVERSE)
-            || !matches!(WireColor::unpack(cell.bg), WireColor::Default);
-        if context.transparent_background && paint.hidden && !explicit_background {
-            paint.draw_glyph = false;
-        }
-
-        row_paints.push(RowCell {
-            cell,
-            occupancy,
-            paint,
-            explicit_background,
-            inverted_by_cursor,
-            composing: composed.is_some(),
-            held: context.holds(row, col),
-            cluster,
-            continuation: occupancy != Occupancy::WideTail && cell.is_group_continuation(),
-            complex: false,
-            unit_end: 0,
-        });
-    }
-    mark_units(row_paints);
 
     shaped.clear();
     shaped.resize(context.size.cols, false);
     if context.shaping {
         run_keys.clear();
-        for col in 0..context.size.cols {
+        for visual in 0..context.size.cols {
+            if bidi.is_rtl(visual) {
+                run_keys.push(None);
+                continue;
+            }
+            let logical = bidi.logical_col(visual);
             run_keys.push(run_key(
                 cache,
-                &row_paints[col],
+                &row_paints[logical],
                 state.geometry(),
                 row,
-                col,
+                logical,
                 context.cursor_breaks_runs,
             ));
         }
@@ -722,21 +925,43 @@ pub fn build_row(
         };
         let mut at = 0;
         while let Some((start, end, key)) = next_run(run_keys, at) {
-            run.refilled(row_paints, start, end, key);
+            run.refilled(row_paints, bidi, start, end, key);
             let glyphs = cache.shape(run.font, &run.text);
             let shaped_run = ShapedRun {
                 run: &run,
                 glyphs: &glyphs,
             };
-            push_run(
-                out, cache, shaped_run, row_paints, origin_y, metrics, shaped,
+            push_run_mapped(
+                out, cache, shaped_run, row_paints, bidi, origin_y, metrics, shaped,
             );
             at = end + 1;
         }
         *text = std::mem::take(&mut run.text);
     }
 
-    for col in 0..context.size.cols {
+    if bidi.has_rtl() {
+        rtl_slots.clear();
+        for visual in 0..context.size.cols {
+            rtl_slots.push(rtl_slot(
+                cache,
+                row_paints,
+                bidi,
+                state.geometry(),
+                row,
+                visual,
+            ));
+        }
+        let mut at = 0;
+        while let Some((start, end, key)) = next_rtl_run(cache, rtl_slots, at) {
+            push_rtl_run(
+                out, context, cache, row_paints, bidi, text, row, start, end, key, origin_y, shaped,
+            );
+            at = end + 1;
+        }
+    }
+
+    for (visual, &is_shaped) in shaped.iter().enumerate() {
+        let logical = bidi.logical_col(visual);
         let RowCell {
             cell,
             paint,
@@ -746,12 +971,12 @@ pub fn build_row(
             complex,
             unit_end,
             ..
-        } = row_paints[col];
+        } = row_paints[logical];
         if held {
             continue;
         }
 
-        let origin_x = (col as u32 * metrics.width) as i32;
+        let origin_x = (visual as u32 * metrics.width) as i32;
         let fills = if context.transparent_background {
             explicit_background
         } else {
@@ -769,22 +994,29 @@ pub fn build_row(
             });
         }
 
-        if paint.draw_glyph && !shaped[col] {
+        if paint.draw_glyph && !is_shaped {
             if complex {
-                if unit_end > col {
+                if unit_end > logical {
                     let unit = UnitCols {
                         row,
-                        start: col,
+                        start: logical,
                         end: unit_end,
+                        visual_start: visual,
                     };
                     push_unit(out, context, cache, row_paints, unit_text, unit, origin_y);
                 }
             } else {
-                let spill = spill_room(row_paints, state.geometry(), row, col);
-                push_glyphs(
+                let spill = if bidi.has_rtl() {
+                    spill_room_visual(row_paints, bidi, state.geometry(), row, visual)
+                } else {
+                    spill_room(row_paints, state.geometry(), row, visual)
+                };
+                let character = bidi.display_char(visual, cell.character());
+                push_glyph_char(
                     out,
                     cache,
-                    &row_paints[col],
+                    &row_paints[logical],
+                    character,
                     (origin_x, origin_y),
                     metrics,
                     spill,
@@ -794,7 +1026,12 @@ pub fn build_row(
 
         push_decorations(out, context, cell, &paint, (origin_x, origin_y), inkless);
 
-        if !composing && !inkless && context.hovered_link.is_some_and(|run| run.covers(row, col)) {
+        if !composing
+            && !inkless
+            && context
+                .hovered_link
+                .is_some_and(|run| run.covers(row, logical))
+        {
             push_hover_underline(
                 out,
                 &paint,
@@ -816,7 +1053,8 @@ pub fn build_row(
     let end = (span.start..span.end)
         .find(|col| row_paints[*col].held)
         .unwrap_or(span.end);
-    let origin_x = (span.start as u32 * metrics.width) as i32;
+    let visual_start = bidi.visual_col(span.start);
+    let origin_x = (visual_start as u32 * metrics.width) as i32;
     let columns = (end - span.start) as u32;
     if context.cursor_hollow {
         push_hollow_cursor(
@@ -835,6 +1073,7 @@ pub fn build_row(
             origin_y,
             metrics,
             columns,
+            bidi.is_rtl(visual_start),
             paints.beam_cursor(),
         );
     }

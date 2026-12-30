@@ -1,0 +1,2266 @@
+---
+source: default-plugins/bars/src/render_tests/status_bar.rs
+expression: report.finish()
+---
+== Default, Rgb, simplified_ui false, Normal, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
+   │......hhhiiiiji...................hhhiiiijjjji....hhhiiiijjjji............................hhhiiiijiji.......................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+
+== Default, Rgb, simplified_ui false, Normal, one row
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== Default, Rgb, simplified_ui false, Locked, two rows
+ 0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                                      │
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │kkkkkkkkkkkkkkkkkkkkkkkk....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+j: bg=text_unselected.bg
+k: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Locked, one row
+ 0 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaaaaa....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Resize, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfghhihhhhhhhhhjcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
+   │llmlmlnnnnnnnnnnnnnnnnnnnnnnnllllmmmmlnnnnnnnnnnnnllllmmmmlnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.............................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Resize, one row
+ 0 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
+   │aababacccccccccccccccccccccccaaaabbbbaccccccccccccaaaabbbbaccccccccccccccaaaabbbbbacccccccccccc.............................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Pane, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
+   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnllllmmmmmlnnnnnnn..............................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, Pane, one row
+ 0 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
+   │aabaccccaaaabbbbacccccaaaabaccccccaaaabacccccccaaaabacccccccccccaaaabacccccccccaaaabaccccccaaadddddaaaabacccccccccccccaaaabacccccaaaabacccccccaaaabaccccccaaadddddaaaabacccccaaaabbbbbaccccccc..............................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, Tab, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
+   │llmlnnnnllllmmlnnnnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnllllmlnnnnnnnnnnnnnnnnnnnnnnllllmmlnnnnnnnnnnnnnnnnnnnnnnllllmmmlnnnnnnnllllmmmmmlmmmmmmmmmmmlnnnnnnnllllmmmmmlnnnnnnnnnnnn.................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Tab, one row
+ 0 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
+   │aabaccccaaaabbacccccccccccccaaaabaccccccaaaabacccccccaaaabacccccaaaabaccccccccccccccccccccccaaaabbaccccccccccccccccccccccaaaabbbacccccccaaaabbbbbabbbbbbbbbbbacccccccaaaabbbbbacccccccccccc.................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Scroll, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <s> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <e> Edit scrollback in default editor / <ENTER> Select pane                                                                       │
+   │llmlnnnnnnnnnnnnnnnnnnllllmmlnnnnnnnllllmmmmlmmmmlnnnnnnnnnnnnllllmlmlnnnnnnnnnnnnnnnnnllllmlnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.......................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Scroll, one row
+ 0 │ <s> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <e> Edit scrollback in default editor / <ENTER> Select pane                                                                       │
+   │aabaccccccccccccccccccaaaabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccccccccccccccccccccccccaaaabbbbbacccccccccccc.......................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, EnterSearch, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <o> SESSION  <q> QUIT                                                                                                                             │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ <ENTER> When done                                                                                                                                                                                                          │
+   │hhiiiiihjjjjjjjjjj..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, EnterSearch, one row
+ 0 │ <ENTER> When done                                                                                                                                                                                                          │
+   │aabbbbbacccccccccc..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Search, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │llmmlnnnnnnnllllmmmmlmmmmlnnnnnnnnnnnnllllmlmlnnnnnnnnnnnnnnnnnllllmlnnnnnnnnnnnnllllmlnnnnnnnnnnllllmlnnnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnnnnnn.........................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Search, one row
+ 0 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │aabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccaaaabaccccccccccaaaabacccccccccccccccaaaabacccccaaaabacccccccccccc.........................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, RenameTab, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <c> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │llmmmmmlnnnnnnnnnnlllooollllmmlnnnnnnnnnnnn.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, RenameTab, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, RenamePane, two rows
+ 0 │ Ctrl + <g> LOCK  <c> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │llmmmmmlnnnnnnnnnnlllooollllmmlnnnnnnnnnnnn.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, RenamePane, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, Session, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │llmlnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnllllmlmlmmmmmmmmmmmmlmlmlmlmlnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.....................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Session, one row
+ 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaabababbbbbbbbbbbbababababaccccccccccccccccaaaabbbbbacccccccccccc.....................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Move, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfghhihhhhhhhjccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │llmmmmlnnnnnnnnnnnnnnnn.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Move, one row
+ 0 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │aabbbbacccccccccccccccc.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Prompt, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== Default, Rgb, simplified_ui false, Prompt, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== Default, Rgb, simplified_ui false, Tmux, two rows
+ 0 │ <Ctrl g> LOCK  <Ctrl p> PANE  <Ctrl t> TAB  <Ctrl n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl o> SESSION  <Ctrl q> QUIT  <ESC> TMUX                                                                       │
+   │aabbbbbbaaaaaaacdddbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbaaaaaaaaaacdddbbbbbbddaaaaaceffgggfffffffhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
+   │jkkkjjjjlljmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmjjjjljmmmmmmmmmmmmmjjjjljmmmmmmmmmjjjjllllljmmmmmmmmmmmm............................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e0 bold
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, Tmux, one row
+ 0 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
+   │abbbaaaaccadddddddddddaaaacadddddddddddaaaacaddddddddddddaaaacadddddddddddaaaacaddddddddaaaacadddddddddddddaaaacadddddddddaaaacccccadddddddddddd............................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e0 bold
+c: fg=text_unselected.e2 bold
+d: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui false, RenameSession, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │llmmmmmlnnnnnnnnnnlllooollllmmlnnnnnnnnnnnn.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui false, RenameSession, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, Normal, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
+   │......hhhiiiiji...................hhhiiiijjjji....hhhiiiijjjji............................hhhiiiijiji.......................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+
+== Default, EightBit, simplified_ui false, Normal, one row
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== Default, EightBit, simplified_ui false, Locked, two rows
+ 0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                                      │
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │kkkkkkkkkkkkkkkkkkkkkkkk....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+j: bg=text_unselected.bg
+k: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Locked, one row
+ 0 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaaaaa....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Resize, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfghhihhhhhhhhhjcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
+   │llmlmlnnnnnnnnnnnnnnnnnnnnnnnllllmmmmlnnnnnnnnnnnnllllmmmmlnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.............................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Resize, one row
+ 0 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
+   │aababacccccccccccccccccccccccaaaabbbbaccccccccccccaaaabbbbaccccccccccccccaaaabbbbbacccccccccccc.............................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Pane, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
+   │llmlnnnnllllmmmmlnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnnnnnllllmlnnnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnllllmlnnnnnnlllooooollllmlnnnnnllllmmmmmlnnnnnnn..............................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, Pane, one row
+ 0 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
+   │aabaccccaaaabbbbacccccaaaabaccccccaaaabacccccccaaaabacccccccccccaaaabacccccccccaaaabaccccccaaadddddaaaabacccccccccccccaaaabacccccaaaabacccccccaaaabaccccccaaadddddaaaabacccccaaaabbbbbaccccccc..............................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, Tab, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
+   │llmlnnnnllllmmlnnnnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnllllmlnnnnnnnnnnnnnnnnnnnnnnllllmmlnnnnnnnnnnnnnnnnnnnnnnllllmmmlnnnnnnnllllmmmmmlmmmmmmmmmmmlnnnnnnnllllmmmmmlnnnnnnnnnnnn.................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Tab, one row
+ 0 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
+   │aabaccccaaaabbacccccccccccccaaaabaccccccaaaabacccccccaaaabacccccaaaabaccccccccccccccccccccccaaaabbaccccccccccccccccccccccaaaabbbacccccccaaaabbbbbabbbbbbbbbbbacccccccaaaabbbbbacccccccccccc.................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Scroll, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <s> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <e> Edit scrollback in default editor / <ENTER> Select pane                                                                       │
+   │llmlnnnnnnnnnnnnnnnnnnllllmmlnnnnnnnllllmmmmlmmmmlnnnnnnnnnnnnllllmlmlnnnnnnnnnnnnnnnnnllllmlnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.......................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Scroll, one row
+ 0 │ <s> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <e> Edit scrollback in default editor / <ENTER> Select pane                                                                       │
+   │aabaccccccccccccccccccaaaabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccccccccccccccccccccccccaaaabbbbbacccccccccccc.......................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, EnterSearch, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <o> SESSION  <q> QUIT                                                                                                                             │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ <ENTER> When done                                                                                                                                                                                                          │
+   │hhiiiiihjjjjjjjjjj..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, EnterSearch, one row
+ 0 │ <ENTER> When done                                                                                                                                                                                                          │
+   │aabbbbbacccccccccc..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Search, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfghhihhhhhhhhhjcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │llmmlnnnnnnnllllmmmmlmmmmlnnnnnnnnnnnnllllmlmlnnnnnnnnnnnnnnnnnllllmlnnnnnnnnnnnnllllmlnnnnnnnnnnllllmlnnnnnnnnnnnnnnnllllmlnnnnnllllmlnnnnnnnnnnnn.........................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Search, one row
+ 0 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │aabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccaaaabaccccccccccaaaabacccccccccccccccaaaabacccccaaaabacccccccccccc.........................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, RenameTab, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <c> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfghhihhhhhhjccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │llmmmmmlnnnnnnnnnnlllooollllmmlnnnnnnnnnnnn.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, RenameTab, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, RenamePane, two rows
+ 0 │ Ctrl + <g> LOCK  <c> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfghhihhhhhhhjcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │llmmmmmlnnnnnnnnnnlllooollllmmlnnnnnnnnnnnn.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, RenamePane, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, Session, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │llmlnnnnnnnnnnllllmlnnnnnnllllmlnnnnnnnllllmlnnnnnnnllllmlmlmmmmmmmmmmmmlmlmlmlmlnnnnnnnnnnnnnnnnllllmmmmmlnnnnnnnnnnnn.....................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Session, one row
+ 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaabababbbbbbbbbbbbababababaccccccccccccccccaaaabbbbbacccccccccccc.....................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Move, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfghhihhhhhhhjccceccdddddddfcddeddddddddddfccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │llmmmmlnnnnnnnnnnnnnnnn.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Move, one row
+ 0 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │aabbbbacccccccccccccccc.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Prompt, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfcddeddddddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== Default, EightBit, simplified_ui false, Prompt, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== Default, EightBit, simplified_ui false, Tmux, two rows
+ 0 │ <Ctrl g> LOCK  <Ctrl p> PANE  <Ctrl t> TAB  <Ctrl n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl o> SESSION  <Ctrl q> QUIT  <ESC> TMUX                                                                       │
+   │aabbbbbbaaaaaaacdddbbbbbbddaaaaacdaabbbbbbaaaaaacdddbbbbbbddaaaaaaacdaabbbbbbaaaaaaacdddbddaaaaaaacdaabbbbbbaaaaaaaaaacdddbbbbbbddaaaaaceffgggfffffffhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
+   │jkkkjjjjlljmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmmmmmjjjjljmmmmmmmmmmmjjjjljmmmmmmmmjjjjljmmmmmmmmmmmmmjjjjljmmmmmmmmmjjjjllllljmmmmmmmmmmmm............................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e0 bold
+l: fg=text_unselected.e2 bold
+m: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, Tmux, one row
+ 0 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
+   │abbbaaaaccadddddddddddaaaacadddddddddddaaaacaddddddddddddaaaacadddddddddddaaaacaddddddddaaaacadddddddddddddaaaacadddddddddaaaacccccadddddddddddd............................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e0 bold
+c: fg=text_unselected.e2 bold
+d: fg=text_unselected.base bold
+
+== Default, EightBit, simplified_ui false, RenameSession, two rows
+ 0 │ Ctrl + <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <q> QUIT                                                                                                               │
+   │aaaaaaabcddedddddddfccceccdddddfcddeddddddfccceccdddddddfcddedddddddfccceccdddddddfghhihhhhhhhhhhjccceccdddddfkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │llmmmmmlnnnnnnnnnnlllooollllmmlnnnnnnnnnnnn.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+i: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+j: fg=ribbon_selected.bg bg=text_unselected.bg bold
+k: bg=text_unselected.bg
+l: fg=text_unselected.base
+m: fg=text_unselected.e2 bold
+n: fg=text_unselected.base bold
+o: fg=text_unselected.e0 bold
+
+== Default, EightBit, simplified_ui false, RenameSession, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, Normal, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeddfffffgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
+   │......hhhiiiiji...................hhhiiiijjjji....hhhiiiijjjji............................hhhiiiijiji.......................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.e0 bold
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+
+== Default, Rgb, simplified_ui true, Normal, one row
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeddfffffgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: bg=text_unselected.bg
+
+== Default, Rgb, simplified_ui true, Locked, two rows
+ 0 │ Ctrl +  <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                                                      │
+   │aaaaaaaabbcbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │ffffffffffffffffffffffff....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+e: bg=text_unselected.bg
+f: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Locked, one row
+ 0 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaaaaa....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Resize, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbgghgggggggggbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
+   │jjkjkjllllllllllllllllllllllljjjjkkkkjlllllllllllljjjjkkkkjlllllllllllllljjjjkkkkkjllllllllllll.............................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Resize, one row
+ 0 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <ENTER> Select pane                                                                                                                             │
+   │aababacccccccccccccccccccccccaaaabbbbaccccccccccccaaaabbbbaccccccccccccccaaaabbbbbacccccccccccc.............................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Pane, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddedddddddbbcbbbbbbffgffhhhhhhhbbcbbbbbbbffgffhhhhhhhbbcbbbbbbbbbbffgffhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
+   │jjkjlllljjjjkkkkjllllljjjjkjlllllljjjjkjllllllljjjjkjllllllllllljjjjkjllllllllljjjjkjlllllljjjmmmmmjjjjkjllllllllllllljjjjkjllllljjjjkjllllllljjjjkjlllllljjjmmmmmjjjjkjllllljjjjkkkkkjlllllll..............................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.base bold
+g: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+m: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, Pane, one row
+ 0 │ <n> New / <←↓↑→> Move / <x> Close / <c> Rename / <f> Fullscreen / <w> Floating / <e> Embed / Shift + <s> Stack titles / <u> Mute / <g> Ignore / <v> Watch / Shift + <z> Bars / <ENTER> Select                              │
+   │aabaccccaaaabbbbacccccaaaabaccccccaaaabacccccccaaaabacccccccccccaaaabacccccccccaaaabaccccccaaadddddaaaabacccccccccccccaaaabacccccaaaabacccccccaaaabaccccccaaadddddaaaabacccccaaaabbbbbaccccccc..............................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, Tab, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffgghggggggddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
+   │jjkjlllljjjjkkjllllllllllllljjjjkjlllllljjjjkjllllllljjjjkjllllljjjjkjlllllllllllllllllllllljjjjkkjlllllllllllllllllllllljjjjkkkjllllllljjjjkkkkkjkkkkkkkkkkkjllllllljjjjkkkkkjllllllllllll.................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Tab, one row
+ 0 │ <n> New / <←→> Change focus / <x> Close / <r> Rename / <s> Sync / <b> Break pane to new tab / <[]> Break pane left/right / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <ENTER> Select pane                                 │
+   │aabaccccaaaabbacccccccccccccaaaabaccccccaaaabacccccccaaaabacccccaaaabaccccccccccccccccccccccaaaabbaccccccccccccccccccccccaaaabbbacccccccaaaabbbbbabbbbbbbbbbbacccccccaaaabbbbbacccccccccccc.................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Scroll, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbgghgggggggggbbcbbbbbbbbbbddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <s> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <e> Edit scrollback in default editor / <ENTER> Select pane                                                                       │
+   │jjkjlllllllllllllllllljjjjkkjllllllljjjjkkkkjkkkkjlllllllllllljjjjkjkjllllllllllllllllljjjjkjlllllllllllllllllllllllllllllllllljjjjkkkkkjllllllllllll.......................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Scroll, one row
+ 0 │ <s> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <e> Edit scrollback in default editor / <ENTER> Select pane                                                                       │
+   │aabaccccccccccccccccccaaaabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccccccccccccccccccccccccaaaabbbbbacccccccccccc.......................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, EnterSearch, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <o> SESSION  <q> QUIT                                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbbbcbbbbbbbbbbddeddfffffgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ <ENTER> When done                                                                                                                                                                                                          │
+   │hhiiiiihjjjjjjjjjj..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, EnterSearch, one row
+ 0 │ <ENTER> When done                                                                                                                                                                                                          │
+   │aabbbbbacccccccccc..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Search, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbgghgggggggggbbcbbbbbbbbbbddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │jjkkjllllllljjjjkkkkjkkkkjlllllllllllljjjjkjkjllllllllllllllllljjjjkjlllllllllllljjjjkjlllllllllljjjjkjllllllllllllllljjjjkjllllljjjjkjllllllllllll.........................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Search, one row
+ 0 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │aabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccaaaabaccccccccccaaaabacccccccccccccccaaaabacccccaaaabacccccccccccc.........................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, RenameTab, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <c> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffgghggggggddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │jjkkkkkjlllllllllljjjmmmjjjjkkjllllllllllll.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+m: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, RenameTab, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, RenamePane, two rows
+ 0 │ Ctrl +  <g> LOCK  <c> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddedddddddbbcbbbbbbffgffhhhhhhhbbcbbbbbbbffgffhhhhhhhbbcbbbbbbbbbbffgffhhhhhiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │jjkkkkkjlllllllllljjjmmmjjjjkkjllllllllllll.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=text_unselected.bg bg=ribbon_unselected.base bold
+g: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+m: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, RenamePane, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, Session, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffgghggggggggggddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │jjkjlllllllllljjjjkjlllllljjjjkjllllllljjjjkjllllllljjjjkjkjkkkkkkkkkkkkjkjkjkjkjlllllllllllllllljjjjkkkkkjllllllllllll.....................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Session, one row
+ 0 │ <n> Next item / <i> Inbox / <d> Detach / <r> Rename / <a|c|Ctrl Shift i|l|p|s|w> Session Manager / <ENTER> Select pane                                                                                                     │
+   │aabaccccccccccaaaabaccccccaaaabacccccccaaaabacccccccaaaabababbbbbbbbbbbbababababaccccccccccccccccaaaabbbbbacccccccccccc.....................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Move, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffgghgggggggddeddfffffffbbcbbbbbbbbbbddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │jjkkkkjllllllllllllllll.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Move, one row
+ 0 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │aabbbbacccccccccccccccc.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Prompt, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <o> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffbbcbbbbbbbbbbddeddfffffgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: bg=text_unselected.bg
+
+== Default, Rgb, simplified_ui true, Prompt, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== Default, Rgb, simplified_ui true, Tmux, two rows
+ 0 │ <Ctrl g> LOCK  <Ctrl p> PANE  <Ctrl t> TAB  <Ctrl n> RESIZE  <Ctrl h> MOVE  <[> SEARCH  <Ctrl o> SESSION  <Ctrl q> QUIT  <ESC> TMUX                                                                                        │
+   │aabbbbbbaaaaaaaccddddddcceeeeeaabbbbbbaaaaaaccddddddcceeeeeeeaabbbbbbaaaaaaaccdcceeeeeeeaabbbbbbaaaaaaaaaaccddddddcceeeeeffgggfffffffhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
+   │ijjjiiiikkillllllllllliiiikillllllllllliiiikilllllllllllliiiikillllllllllliiiikilllllllliiiikillllllllllllliiiikillllllllliiiikkkkkillllllllllll............................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e0 bold
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, Tmux, one row
+ 0 │ Alt + <↓↑> Move focus / <"> Split down / <%> Split right / <z> Fullscreen / <c> New tab / <p> Previous Tab / <n> Next Tab / <ENTER> Select pane                                                                            │
+   │abbbaaaaccadddddddddddaaaacadddddddddddaaaacaddddddddddddaaaacadddddddddddaaaacaddddddddaaaacadddddddddddddaaaacadddddddddaaaacccccadddddddddddd............................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e0 bold
+c: fg=text_unselected.e2 bold
+d: fg=text_unselected.base bold
+
+== Default, Rgb, simplified_ui true, RenameSession, two rows
+ 0 │ Ctrl +  <g> LOCK  <p> PANE  <t> TAB  <n> RESIZE  <h> MOVE  <s> SEARCH  <c> SESSION  <q> QUIT                                                                                                                               │
+   │aaaaaaaabbcbbbbbbbddeddfffffbbcbbbbbbddeddfffffffbbcbbbbbbbddeddfffffffgghggggggggggddeddfffffiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │jjkkkkkjlllllllllljjjmmmjjjjkkjllllllllllll.................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+m: fg=text_unselected.e0 bold
+
+== Default, Rgb, simplified_ui true, RenameSession, one row
+ 0 │ <ENTER> When done / Alt + <↓↑> Select pane                                                                                                                                                                                 │
+   │aabbbbbaccccccccccaaadddaaaabbacccccccccccc.................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+d: fg=text_unselected.e0 bold
+
+== UnlockFirst, Rgb, simplified_ui false, Normal, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
+   │......fffgggghg...................fffgggghhhhg....fffgggghhhhg............................fffgggghghg.......................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
+
+== UnlockFirst, Rgb, simplified_ui false, Normal, one row
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui false, Locked, two rows
+ 0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                                      │
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │kkkkkkkkkkkkkkkkkkkkkkkk....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+j: bg=text_unselected.bg
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Locked, one row
+ 0 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaaaaa....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Resize, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaaceffgfffffffffhdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <r> Select pane                                                                                                                                 │
+   │jjkjkjllllllllllllllllllllllljjjjkkkkjlllllllllllljjjjkkkkjlllllllllllllljjjjkjllllllllllll.................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Resize, one row
+ 0 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <r> Select pane                                                                                                                                 │
+   │aababacccccccccccccccccccccccaaaabbbbaccccccccccccaaaabbbbaccccccccccccccaaaabacccccccccccc.................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Pane, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                          │
+   │aabbbbbbaaaaaaacdeefeeeeeeeghaabaaaaaachaabaaaaaaachaabaaaaaaaaaachhhbbbbbbhhaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←↓↑→> Change Focus / <c> Rename / <p> Select pane                                                                                                                                                                         │
+   │jjkkkkjllllllllllllljjjjkjllllllljjjjkjllllllllllll.........................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Pane, one row
+ 0 │ <←↓↑→> Change Focus / <c> Rename / <p> Select pane                                                                                                                                                                         │
+   │aabbbbacccccccccccccaaaabacccccccaaaabacccccccccccc.........................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Tab, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                          │
+   │aabbbbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane                                                                                                                               │
+   │jjkkjllllllllllllljjjjkjllllllljjjjkkkjllllllljjjjkkkkkjkkkkkkkkkkkjllllllljjjjkjllllllllllll...............................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Tab, one row
+ 0 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane                                                                                                                               │
+   │aabbacccccccccccccaaaabacccccccaaaabbbacccccccaaaabbbbbabbbbbbbbbbbacccccccaaaabacccccccccccc...............................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Scroll, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                          │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaaceffgfffffffffhdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <f> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <s> Select pane                                                                                                                   │
+   │jjkjlllllllllllllllllljjjjkkjllllllljjjjkkkkjkkkkjlllllllllllljjjjkjkjllllllllllllllllljjjjkjllllllllllll...................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Scroll, one row
+ 0 │ <f> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <s> Select pane                                                                                                                   │
+   │aabaccccccccccccccccccaaaabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabacccccccccccc...................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, EnterSearch, two rows
+ 0 │ Ctrl + <g> LOCK  <q> QUIT                                                                                                                                                                                             │
+   │aaaaaaabcddedddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ <ENTER> When done                                                                                                                                                                                                          │
+   │hhiiiiihjjjjjjjjjj..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, EnterSearch, one row
+ 0 │ <ENTER> When done                                                                                                                                                                                                          │
+   │aabbbbbacccccccccc..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Search, two rows
+ 0 │ <Ctrl g> LOCK  <t> TAB  <r> RESIZE  <Ctrl q> QUIT                                                                                                                                                                   │
+   │aabbbbbbaaaaaaacdaabaaaaaacdddbddaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │ffggfhhhhhhhffffggggfggggfhhhhhhhhhhhhffffgfgfhhhhhhhhhhhhhhhhhffffgfhhhhhhhhhhhhffffgfhhhhhhhhhhffffgfhhhhhhhhhhhhhhhffffgfhhhhhffffgfhhhhhhhhhhhh.........................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+f: fg=text_unselected.base
+g: fg=text_unselected.e2 bold
+h: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Search, one row
+ 0 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │aabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccaaaabaccccccccccaaaabacccccccccccccccaaaabacccccaaaabacccccccccccc.........................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, RenameTab, two rows
+ 0 │ Ctrl + <c> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui false, RenameTab, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui false, RenamePane, two rows
+ 0 │ Ctrl + <c> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui false, RenamePane, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui false, Session, two rows
+ 0 │ <Ctrl g> LOCK  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                                 │
+   │aabbbbbbaaaaaaacdaabaaaaaaaceffgffffffffffhdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
+   │jjkjllllllljjjjkjllllllljjjjkjllllllllllll..................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Session, one row
+ 0 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
+   │aabacccccccaaaabacccccccaaaabacccccccccccc..................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Move, two rows
+ 0 │ <Ctrl g> LOCK  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                          │
+   │aabbbbbbaaaaaaacdaabaaaaaacdddbddaaaaaaaceffgfffffffhdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │jjkkkkjllllllllllllllll.....................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Move, one row
+ 0 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │aabbbbacccccccccccccccc.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui false, Prompt, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui false, Prompt, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui false, Tmux, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui false, Tmux, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui false, RenameSession, two rows
+ 0 │ Ctrl + <c> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui false, RenameSession, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, EightBit, simplified_ui false, Normal, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
+   │......fffgggghg...................fffgggghhhhg....fffgggghhhhg............................fffgggghghg.......................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+f: fg=text_unselected.e0 bold
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
+
+== UnlockFirst, EightBit, simplified_ui false, Normal, one row
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+
+== UnlockFirst, EightBit, simplified_ui false, Locked, two rows
+ 0 │ Ctrl + <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                                      │
+   │aaaaaaabcddedddddddfghhhhhhhhhighhhhhhhhighhhhhhhhhhhighhhhhhhhhighhhhhhhhhhhighhhhhhhhhhhhighhhhhhhhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │kkkkkkkkkkkkkkkkkkkkkkkk....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+j: bg=text_unselected.bg
+k: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Locked, one row
+ 0 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaaaaa....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Resize, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaaceffgfffffffffhdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <r> Select pane                                                                                                                                 │
+   │jjkjkjllllllllllllllllllllllljjjjkkkkjlllllllllllljjjjkkkkjlllllllllllllljjjjkjllllllllllll.................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Resize, one row
+ 0 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <r> Select pane                                                                                                                                 │
+   │aababacccccccccccccccccccccccaaaabbbbaccccccccccccaaaabbbbaccccccccccccccaaaabacccccccccccc.................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Pane, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                          │
+   │aabbbbbbaaaaaaacdeefeeeeeeeghaabaaaaaachaabaaaaaaachaabaaaaaaaaaachhhbbbbbbhhaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←↓↑→> Change Focus / <c> Rename / <p> Select pane                                                                                                                                                                         │
+   │jjkkkkjllllllllllllljjjjkjllllllljjjjkjllllllllllll.........................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Pane, one row
+ 0 │ <←↓↑→> Change Focus / <c> Rename / <p> Select pane                                                                                                                                                                         │
+   │aabbbbacccccccccccccaaaabacccccccaaaabacccccccccccc.........................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Tab, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                          │
+   │aabbbbbbaaaaaaacdddbddaaaaaceffgffffffhdaabaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane                                                                                                                               │
+   │jjkkjllllllllllllljjjjkjllllllljjjjkkkjllllllljjjjkkkkkjkkkkkkkkkkkjllllllljjjjkjllllllllllll...............................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Tab, one row
+ 0 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane                                                                                                                               │
+   │aabbacccccccccccccaaaabacccccccaaaabbbacccccccaaaabbbbbabbbbbbbbbbbacccccccaaaabacccccccccccc...............................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Scroll, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                          │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaaceffgfffffffffhdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <f> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <s> Select pane                                                                                                                   │
+   │jjkjlllllllllllllllllljjjjkkjllllllljjjjkkkkjkkkkjlllllllllllljjjjkjkjllllllllllllllllljjjjkjllllllllllll...................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Scroll, one row
+ 0 │ <f> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <s> Select pane                                                                                                                   │
+   │aabaccccccccccccccccccaaaabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabacccccccccccc...................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, EnterSearch, two rows
+ 0 │ Ctrl + <g> LOCK  <q> QUIT                                                                                                                                                                                             │
+   │aaaaaaabcddedddddddfccceccdddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ <ENTER> When done                                                                                                                                                                                                          │
+   │hhiiiiihjjjjjjjjjj..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, EnterSearch, one row
+ 0 │ <ENTER> When done                                                                                                                                                                                                          │
+   │aabbbbbacccccccccc..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Search, two rows
+ 0 │ <Ctrl g> LOCK  <t> TAB  <r> RESIZE  <Ctrl q> QUIT                                                                                                                                                                   │
+   │aabbbbbbaaaaaaacdaabaaaaaacdddbddaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │ffggfhhhhhhhffffggggfggggfhhhhhhhhhhhhffffgfgfhhhhhhhhhhhhhhhhhffffgfhhhhhhhhhhhhffffgfhhhhhhhhhhffffgfhhhhhhhhhhhhhhhffffgfhhhhhffffgfhhhhhhhhhhhh.........................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+f: fg=text_unselected.base
+g: fg=text_unselected.e2 bold
+h: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Search, one row
+ 0 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │aabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccaaaabaccccccccccaaaabacccccccccccccccaaaabacccccaaaabacccccccccccc.........................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, RenameTab, two rows
+ 0 │ Ctrl + <c> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== UnlockFirst, EightBit, simplified_ui false, RenameTab, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, EightBit, simplified_ui false, RenamePane, two rows
+ 0 │ Ctrl + <c> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== UnlockFirst, EightBit, simplified_ui false, RenamePane, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, EightBit, simplified_ui false, Session, two rows
+ 0 │ <Ctrl g> LOCK  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                                 │
+   │aabbbbbbaaaaaaacdaabaaaaaaaceffgffffffffffhdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
+   │jjkjllllllljjjjkjllllllljjjjkjllllllllllll..................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Session, one row
+ 0 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
+   │aabacccccccaaaabacccccccaaaabacccccccccccc..................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Move, two rows
+ 0 │ <Ctrl g> LOCK  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                          │
+   │aabbbbbbaaaaaaacdaabaaaaaacdddbddaaaaaaaceffgfffffffhdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaciiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii│
+ 1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │jjkkkkjllllllllllllllll.....................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+j: fg=text_unselected.base
+k: fg=text_unselected.e2 bold
+l: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Move, one row
+ 0 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │aabbbbacccccccccccccccc.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, EightBit, simplified_ui false, Prompt, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+
+== UnlockFirst, EightBit, simplified_ui false, Prompt, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, EightBit, simplified_ui false, Tmux, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                              │
+   │aabbbbbbaaaaaaacdddbddaaaaacdaabaaaaaacdddbddaaaaaaacdaabaaaaaaacdddbddaaaaaaacdaabaaaaaaaaaacdddbbbbbbddaaaaaceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+
+== UnlockFirst, EightBit, simplified_ui false, Tmux, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, EightBit, simplified_ui false, RenameSession, two rows
+ 0 │ Ctrl + <c> LOCK                                                                                                                                                                                                         │
+   │aaaaaaabcddedddddddfgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=text_unselected.bg
+c: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+g: bg=text_unselected.bg
+
+== UnlockFirst, EightBit, simplified_ui false, RenameSession, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui true, Normal, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                             │
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 1 │ Tip: Alt + <n> => open new pane. Alt + <←↓↑→> or Alt + <hjkl> => navigate between panes. Alt + <+|-> => increase/decrease pane size.                                                                                       │
+   │......ggghhhhih...................ggghhhhiiiih....ggghhhhiiiih............................ggghhhhihih.......................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: bg=text_unselected.bg
+g: fg=text_unselected.e0 bold
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+
+== UnlockFirst, Rgb, simplified_ui true, Normal, one row
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                             │
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui true, Locked, two rows
+ 0 │ Ctrl +  <g> LOCK  <> PANE  <> TAB  <> RESIZE  <> MOVE  <> SEARCH  <> SESSION  <> QUIT                                                                                                                                      │
+   │aaaaaaaabbcbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+ 1 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │ffffffffffffffffffffffff....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg dim italic
+e: bg=text_unselected.bg
+f: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Locked, one row
+ 0 │ -- INTERFACE LOCKED --                                                                                                                                                                                                     │
+   │aaaaaaaaaaaaaaaaaaaaaaaa....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Resize, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                             │
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaffgfffffffffaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <r> Select pane                                                                                                                                 │
+   │iijijikkkkkkkkkkkkkkkkkkkkkkkiiiijjjjikkkkkkkkkkkkiiiijjjjikkkkkkkkkkkkkkiiiijikkkkkkkkkkkk.................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Resize, one row
+ 0 │ <+|-> Increase/Decrease size / <←↓↑→> Increase to / <HJKL> Decrease from / <r> Select pane                                                                                                                                 │
+   │aababacccccccccccccccccccccccaaaabbbbaccccccccccccaaaabbbbaccccccccccccccaaaabacccccccccccc.................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Pane, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                     │
+   │aabbbbbbaaaaaaaccdcccccccaabaaaaaaaabaaaaaaaaabaaaaaaaaaaeeffffffeeggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ <←↓↑→> Change Focus / <c> Rename / <p> Select pane                                                                                                                                                                         │
+   │iijjjjikkkkkkkkkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkkk.........................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Pane, one row
+ 0 │ <←↓↑→> Change Focus / <c> Rename / <p> Select pane                                                                                                                                                                         │
+   │aabbbbacccccccccccccaaaabacccccccaaaabacccccccccccc.........................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Tab, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                     │
+   │aabbbbbbaaaaaaaccdcceeeeeffgffffffaabaaaaaaaaabaaaaaaaaaaccddddddcceeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane                                                                                                                               │
+   │iijjikkkkkkkkkkkkkiiiijikkkkkkkiiiijjjikkkkkkkiiiijjjjjijjjjjjjjjjjikkkkkkkiiiijikkkkkkkkkkkk...............................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Tab, one row
+ 0 │ <←→> Change focus / <r> Rename / <TAB> Toggle / <SPACE|Shift SPACE> Layout / <t> Select pane                                                                                                                               │
+   │aabbacccccccccccccaaaabacccccccaaaabbbacccccccaaaabbbbbabbbbbbbbbbbacccccccaaaabacccccccccccc...............................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Scroll, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                                       │
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeffgfffffffffaabaaaaaaaaaaccddddddcceeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ <f> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <s> Select pane                                                                                                                   │
+   │iijikkkkkkkkkkkkkkkkkkiiiijjikkkkkkkiiiijjjjijjjjikkkkkkkkkkkkiiiijijikkkkkkkkkkkkkkkkkiiiijikkkkkkkkkkkk...................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Scroll, one row
+ 0 │ <f> Enter search term / <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <s> Select pane                                                                                                                   │
+   │aabaccccccccccccccccccaaaabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabacccccccccccc...................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, EnterSearch, two rows
+ 0 │ Ctrl +  <g> LOCK  <q> QUIT                                                                                                                                                                                                 │
+   │aaaaaaaabbcbbbbbbbddeddfffffgggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg│
+ 1 │ <ENTER> When done                                                                                                                                                                                                          │
+   │hhiiiiihjjjjjjjjjj..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+g: bg=text_unselected.bg
+h: fg=text_unselected.base
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, EnterSearch, one row
+ 0 │ <ENTER> When done                                                                                                                                                                                                          │
+   │aabbbbbacccccccccc..........................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Search, two rows
+ 0 │ <Ctrl g> LOCK  <t> TAB  <r> RESIZE  <Ctrl q> QUIT                                                                                                                                                                          │
+   │aabbbbbbaaaaaaaaabaaaaaaccdcceeeeeeeccddddddcceeeeefffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 1 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │gghhgiiiiiiigggghhhhghhhhgiiiiiiiiiiiigggghghgiiiiiiiiiiiiiiiiigggghgiiiiiiiiiiiigggghgiiiiiiiiiigggghgiiiiiiiiiiiiiiigggghgiiiiigggghgiiiiiiiiiiii.........................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: bg=text_unselected.bg
+g: fg=text_unselected.base
+h: fg=text_unselected.e2 bold
+i: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Search, one row
+ 0 │ <↓↑> Scroll / <PgDn|PgUp> Scroll page / <d|u> Scroll half page / <n> Search down / <p> Search up / <c> Case sensitive / <w> Wrap / <o> Whole words                                                                         │
+   │aabbacccccccaaaabbbbabbbbaccccccccccccaaaababacccccccccccccccccaaaabaccccccccccccaaaabaccccccccccaaaabacccccccccccccccaaaabacccccaaaabacccccccccccc.........................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, RenameTab, two rows
+ 0 │ Ctrl +  <c> LOCK                                                                                                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui true, RenameTab, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui true, RenamePane, two rows
+ 0 │ Ctrl +  <c> LOCK                                                                                                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui true, RenamePane, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui true, Session, two rows
+ 0 │ <Ctrl g> LOCK  <m> MOVE  <o> SESSION  <Ctrl q> QUIT                                                                                                                                                                        │
+   │aabbbbbbaaaaaaaaabaaaaaaaccdcccccccccceeffffffeeggggghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
+   │iijikkkkkkkiiiijikkkkkkkiiiijikkkkkkkkkkkk..................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.base bold
+f: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+g: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Session, one row
+ 0 │ <d> Detach / <r> Rename / <o> Select pane                                                                                                                                                                                  │
+   │aabacccccccaaaabacccccccaaaabacccccccccccc..................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Move, two rows
+ 0 │ <Ctrl g> LOCK  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                                       │
+   │aabbbbbbaaaaaaaaabaaaaaaccdcceeeeeeeffgfffffffccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeehhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+ 1 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │iijjjjikkkkkkkkkkkkkkkk.....................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.e0 bg=ribbon_selected.bg bold
+h: bg=text_unselected.bg
+i: fg=text_unselected.base
+j: fg=text_unselected.e2 bold
+k: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Move, one row
+ 0 │ <←↓↑→> Switch Location                                                                                                                                                                                                     │
+   │aabbbbacccccccccccccccc.....................................................................................................................................................................................................│
+
+a: fg=text_unselected.base
+b: fg=text_unselected.e2 bold
+c: fg=text_unselected.base bold
+
+== UnlockFirst, Rgb, simplified_ui true, Prompt, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                             │
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui true, Prompt, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui true, Tmux, two rows
+ 0 │ <Ctrl g> LOCK  <p> PANE  <t> TAB  <r> RESIZE  <m> MOVE  <s> SEARCH  <o> SESSION  <Ctrl q> QUIT                                                                                                                             │
+   │aabbbbbbaaaaaaaccdcceeeeeaabaaaaaaccdcceeeeeeeaabaaaaaaaccdcceeeeeeeaabaaaaaaaaaaccddddddcceeeeeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+b: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+c: fg=text_unselected.bg bg=ribbon_unselected.base bold
+d: fg=ribbon_unselected.e0 bg=ribbon_unselected.base bold
+e: fg=ribbon_unselected.base bg=ribbon_unselected.base bold
+f: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui true, Tmux, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+== UnlockFirst, Rgb, simplified_ui true, RenameSession, two rows
+ 0 │ Ctrl +  <c> LOCK                                                                                                                                                                                                           │
+   │aaaaaaaabbcbbbbbbbdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd│
+ 1 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.e0 bg=ribbon_unselected.bg bold
+d: bg=text_unselected.bg
+
+== UnlockFirst, Rgb, simplified_ui true, RenameSession, one row
+ 0 │                                                                                                                                                                                                                            │
+   │............................................................................................................................................................................................................................│

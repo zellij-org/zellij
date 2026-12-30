@@ -1207,6 +1207,7 @@ impl From<crate::input::options::Options>
             support_kitty_keyboard_protocol: options.support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol: options.support_kitty_graphics_protocol,
             grapheme_clusters: options.grapheme_clusters,
+            nested_session_host_check: options.nested_session_host_check,
             mirror_resizes_source_pane: options.mirror_resizes_source_pane,
             live_view_release_key: options.live_view_release_key,
             web_server: options.web_server,
@@ -1233,6 +1234,7 @@ impl From<crate::input::options::Options>
             hidden_bars_notification: options.hidden_bars_notification,
             mode_hints_when_bars_hidden: options.mode_hints_when_bars_hidden,
             show_startup_tips: options.show_startup_tips,
+            redact_diagnostics: options.redact_diagnostics,
             show_release_notes: options.show_release_notes,
             show_setup_screen: options.show_setup_screen,
             advanced_mouse_actions: options.advanced_mouse_actions,
@@ -1367,6 +1369,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             support_kitty_keyboard_protocol: options.support_kitty_keyboard_protocol,
             support_kitty_graphics_protocol: options.support_kitty_graphics_protocol,
             grapheme_clusters: options.grapheme_clusters,
+            nested_session_host_check: options.nested_session_host_check,
             mirror_resizes_source_pane: options.mirror_resizes_source_pane,
             live_view_release_key: options.live_view_release_key,
             web_server: options.web_server,
@@ -1416,6 +1419,7 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Options>
             hidden_bars_notification: options.hidden_bars_notification,
             mode_hints_when_bars_hidden: options.mode_hints_when_bars_hidden,
             show_startup_tips: options.show_startup_tips,
+            redact_diagnostics: options.redact_diagnostics,
             show_release_notes: options.show_release_notes,
             show_setup_screen: options.show_setup_screen,
             advanced_mouse_actions: options.advanced_mouse_actions,
@@ -1514,6 +1518,7 @@ impl From<crate::input::actions::Action>
             DenyAction,
             DetachAction,
             DismissInfoPopupsAction,
+            DumpDiagnosticsAction,
             DumpLayoutAction,
             DumpScreenAction,
             EditFileAction,
@@ -2515,6 +2520,16 @@ impl From<crate::input::actions::Action>
             crate::input::actions::Action::ListClients => {
                 ActionType::ListClients(ListClientsAction {})
             },
+            crate::input::actions::Action::DumpDiagnostics {
+                sections,
+                output_json,
+            } => ActionType::DumpDiagnostics(DumpDiagnosticsAction {
+                sections: sections
+                    .into_iter()
+                    .map(crate::plugin_api::diagnostics::encode_section)
+                    .collect(),
+                output_json,
+            }),
             crate::input::actions::Action::ListPanes {
                 show_tab,
                 show_command,
@@ -3617,6 +3632,16 @@ impl TryFrom<crate::client_server_contract::client_server_contract::Action>
                 })
             },
             ActionType::ListClients(_) => Ok(crate::input::actions::Action::ListClients),
+            ActionType::DumpDiagnostics(dump_diagnostics_action) => {
+                Ok(crate::input::actions::Action::DumpDiagnostics {
+                    sections: dump_diagnostics_action
+                        .sections
+                        .into_iter()
+                        .map(crate::plugin_api::diagnostics::decode_section)
+                        .collect(),
+                    output_json: dump_diagnostics_action.output_json,
+                })
+            },
             ActionType::ListPanes(list_panes_action) => {
                 Ok(crate::input::actions::Action::ListPanes {
                     show_tab: list_panes_action.show_tab,

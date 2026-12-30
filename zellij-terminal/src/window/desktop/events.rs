@@ -129,7 +129,13 @@ impl ApplicationHandler<Wake> for Desktop {
                 stop_sessions: false,
             },
         );
-        // The activator's Wayland objects must go before winit disconnects the display.
+        // Every window's EGL surface and the activator's Wayland objects must go before
+        // winit disconnects the display: destroying them afterwards crashes in libwayland.
+        let keys: Vec<u64> = self.windows.keys().copied().collect();
+        for key in keys {
+            self.drop_window(key);
+        }
+        self.close_panel();
         self.activation.release();
     }
 

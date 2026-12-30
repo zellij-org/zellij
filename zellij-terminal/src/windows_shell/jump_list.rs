@@ -28,7 +28,7 @@ pub const TASKS: [Task; 3] = [
     },
     Task {
         title: "New Window",
-        arguments: "",
+        arguments: "--new-session",
     },
 ];
 

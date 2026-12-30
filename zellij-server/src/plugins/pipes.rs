@@ -118,6 +118,28 @@ impl PendingPipes {
             .map(|pipe_name| self.release(pipe_name, false))
             .collect()
     }
+    /// What `plugin_id` was registered to process for clients not among
+    /// `answering`, which have no instance of it to: still attached, or
+    /// gone since. A pipe left with nothing else to wait for is released.
+    pub fn unload_plugin_clients_other_than(
+        &mut self,
+        plugin_id: &PluginId,
+        answering: &HashSet<ClientId>,
+    ) -> Vec<PipeRelease> {
+        let mut pipe_names_to_unblock = vec![];
+        for (pipe_name, pending_pipe_info) in self.pipes.iter_mut() {
+            if pending_pipe_info.unload_plugin_clients_other_than(plugin_id, answering) {
+                pipe_names_to_unblock.push(pipe_name.to_owned());
+            }
+        }
+        for pipe_name in &pipe_names_to_unblock {
+            self.pipes.remove(pipe_name);
+        }
+        pipe_names_to_unblock
+            .into_iter()
+            .map(|pipe_name| self.release(pipe_name, false))
+            .collect()
+    }
     pub fn mark_being_processed(
         &mut self,
         pipe_id: &str,
@@ -253,6 +275,22 @@ impl PendingPipeInfo {
         } else {
             false
         }
+    }
+    // returns true if this pipe should be unblocked, having waited on one of
+    // these
+    pub fn unload_plugin_clients_other_than(
+        &mut self,
+        plugin_id_to_unload: &PluginId,
+        answering: &HashSet<ClientId>,
+    ) -> bool {
+        let waited_on = self.currently_being_processed_by.len();
+        self.currently_being_processed_by
+            .retain(|(plugin_id, client_id)| {
+                plugin_id != plugin_id_to_unload || answering.contains(client_id)
+            });
+        self.currently_being_processed_by.len() != waited_on
+            && self.currently_being_processed_by.is_empty()
+            && !self.is_explicitly_blocked
     }
     pub fn unload_plugin_client(
         &mut self,

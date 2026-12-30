@@ -198,6 +198,13 @@ keybinds {
             };
             SwitchToMode "Normal"
         }
+        bind "t" {
+            LaunchOrFocusPlugin "zellij:devtools" {
+                floating true
+                move_to_focused_tab true
+            };
+            SwitchToMode "Normal"
+        }
     }
     tmux {
         bind "[" { SwitchToMode "Scroll"; }
@@ -239,6 +246,13 @@ keybinds {
         bind "{secondary} ]" { NextSwapLayout; }
         bind "{secondary} p" { TogglePaneInGroup; }
         bind "{secondary} Shift p" { ToggleGroupMarking; }
+        bind "Ctrl Shift i" {
+            LaunchOrFocusPlugin "zellij:devtools" {
+                floating true
+                move_to_focused_tab true
+            };
+            SwitchToMode "Normal"
+        }
     }
     shared_except "normal" "locked" {
         bind "Enter" "Esc" { SwitchToMode "Normal"; }

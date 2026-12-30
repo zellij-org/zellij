@@ -1,7 +1,7 @@
 use zellij_utils::data::{BareKey, HostTerminalThemeMode, KeyWithModifier, PaletteColor, Styling};
 use zellij_utils::input::terminal::{
-    BellMode, CursorStyle, OptionAsAlt, PaddingColor, StartupMode, TerminalConfig, TerminalTheme,
-    TitlebarTheme,
+    BellMode, BidiMode, CursorStyle, OptionAsAlt, PaddingColor, StartupMode, TerminalConfig,
+    TerminalTheme, TitlebarTheme,
 };
 use zellij_utils::input::theme::Theme;
 
@@ -18,6 +18,7 @@ use crate::text::font::{
 #[derive(Debug, Clone, PartialEq)]
 pub struct Options {
     pub font: FontOptions,
+    pub bidi: BidiMode,
     pub paste_keys: Vec<KeyWithModifier>,
     pub zoom_in_keys: Vec<KeyWithModifier>,
     pub zoom_out_keys: Vec<KeyWithModifier>,
@@ -139,6 +140,7 @@ pub fn resolve(settings: &Settings, mode: Option<HostTerminalThemeMode>) -> Opti
             .clone()
             .unwrap_or_else(default_zoom_reset_keys),
         middle_click_paste: section.middle_click_paste.unwrap_or(true),
+        bidi: section.bidi.unwrap_or_default(),
         open_links: section.open_links.unwrap_or(true),
         open_links_with_shift: section.open_links_with_shift.unwrap_or(true),
         shift_drag_selects: section.shift_drag_selects.unwrap_or(true),
@@ -333,6 +335,7 @@ fn srgb(color: PaletteColor, paints: &Paints) -> Srgb {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Change {
     pub fonts: bool,
+    pub bidi: bool,
     pub paints: bool,
     pub cursor_shape: bool,
     pub cursor_blink: bool,
@@ -362,6 +365,7 @@ impl Change {
     pub fn between(current: &Options, next: &Options) -> Self {
         Self {
             fonts: current.font != next.font,
+            bidi: current.bidi != next.bidi,
             paints: current.paints != next.paints,
             cursor_shape: current.cursor_shape != next.cursor_shape,
             cursor_blink: current.cursor_blink != next.cursor_blink,
@@ -398,6 +402,7 @@ impl Change {
 
     pub fn is_anything(&self) -> bool {
         self.fonts
+            || self.bidi
             || self.paints
             || self.cursor_shape
             || self.cursor_blink
@@ -425,6 +430,7 @@ impl Change {
 
     pub fn needs_redraw(&self) -> bool {
         self.paints
+            || self.bidi
             || self.cursor_shape
             || self.cursor_blink
             || self.transparency

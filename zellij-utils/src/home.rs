@@ -11,7 +11,7 @@ use crate::home_unix as platform;
 #[cfg(windows)]
 use crate::home_windows as platform;
 
-#[cfg(not(test))]
+#[cfg(not(any(test, target_family = "wasm")))]
 /// Goes through a predefined list and checks for an already
 /// existing config directory, returns the first match
 pub fn find_default_config_dir() -> Option<PathBuf> {
@@ -22,7 +22,9 @@ pub fn find_default_config_dir() -> Option<PathBuf> {
         .flatten()
 }
 
-#[cfg(test)]
+/// None in tests, and in a plugin: a plugin can't see the user's config directory, and has no
+/// platform directories to look for it in (`ZELLIJ_PROJ_DIR` would panic).
+#[cfg(any(test, target_family = "wasm"))]
 pub fn find_default_config_dir() -> Option<PathBuf> {
     None
 }

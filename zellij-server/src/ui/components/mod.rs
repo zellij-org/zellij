@@ -24,7 +24,7 @@ use zellij_utils::errors::prelude::*;
 
 use component_coordinates::{is_too_high, is_too_wide, Coordinates};
 use nested_list::{nested_list, parse_nested_list_items};
-use ribbon::ribbon;
+use ribbon::{mode_separator, ribbon};
 use table::table;
 use text::{parse_text, parse_text_params, stringify_text, text, Text};
 use widget_common::{WidgetRenderer, WidgetState};
@@ -136,6 +136,14 @@ impl<'a> UiComponentParser<'a> {
             );
             parse_vte_bytes!(self, encoded_text);
             Ok(())
+        } else if component_name == &"mode_separator" {
+            let label = parse_text_params(params_iter)
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| Text::plain(""));
+            let encoded = mode_separator(label, &self.style, self.arrow_fonts);
+            parse_vte_bytes!(self, encoded);
+            Ok(())
         } else if component_name == &"nested_list" {
             let nested_list_items = parse_nested_list_items(params_iter);
             let encoded_nested_list =
@@ -197,7 +205,7 @@ impl<'a> UiComponentParser<'a> {
 }
 
 fn parse_flag(stringified: &mut String, flag: char) -> bool {
-    const FLAG_CHARS: [char; 3] = ['x', 'z', 'd'];
+    const FLAG_CHARS: [char; 8] = ['x', 'z', 'd', 'h', 'a', 'o', 'n', 'b'];
     let prefix_len = stringified
         .chars()
         .take_while(|c| FLAG_CHARS.contains(c))
@@ -220,6 +228,25 @@ fn parse_opaque(stringified: &mut String) -> bool {
 
 fn parse_disabled(stringified: &mut String) -> bool {
     parse_flag(stringified, 'd')
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RibbonFlags {
+    pub hovered: bool,
+    pub alternate: bool,
+    pub overflow: bool,
+    pub unpadded: bool,
+    pub open_start: bool,
+}
+
+fn parse_ribbon_flags(stringified: &mut String) -> RibbonFlags {
+    RibbonFlags {
+        hovered: parse_flag(stringified, 'h'),
+        alternate: parse_flag(stringified, 'a'),
+        overflow: parse_flag(stringified, 'o'),
+        unpadded: parse_flag(stringified, 'n'),
+        open_start: parse_flag(stringified, 'b'),
+    }
 }
 
 fn parse_indices(stringified: &mut String) -> Vec<Vec<usize>> {
@@ -262,6 +289,24 @@ fn parse_links(stringified: &str) -> BTreeMap<usize, String> {
                 .split(',')
                 .find_map(|entry| entry.strip_prefix(LINK_MARK))?;
             decode_link(hex).map(|url| (level, url))
+        })
+        .collect()
+}
+
+const ATTRIBUTE_MARK: char = 's';
+
+fn parse_text_attributes(stringified: &str) -> BTreeMap<usize, zellij_utils::data::TextAttribute> {
+    let Some(end) = stringified.rfind('$') else {
+        return BTreeMap::new();
+    };
+    stringified[..end]
+        .split('$')
+        .enumerate()
+        .filter_map(|(level, entries)| {
+            let encoded = entries
+                .split(',')
+                .find_map(|entry| entry.strip_prefix(ATTRIBUTE_MARK))?;
+            zellij_utils::data::TextAttribute::decode(encoded).map(|attribute| (level, attribute))
         })
         .collect()
 }

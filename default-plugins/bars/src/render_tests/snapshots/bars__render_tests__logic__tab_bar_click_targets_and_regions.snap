@@ -1,0 +1,290 @@
+---
+source: default-plugins/bars/src/render_tests/logic.rs
+expression: report.finish()
+---
+== three tabs, width 120
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000000011111111112222222222oooooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................000000000011111111112222222222+++++................................................................│
+segments      21..31=0 31..41=1 41..51=2
+session indicator None
+
+== three tabs, width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +     │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000000011111111112222222222oooooeeee│
+regions       │.....................000000000011111111112222222222+++++....│
+segments      21..31=0 31..41=1 41..51=2
+session indicator None
+
+== simplified three tabs, width 120
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                         │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccceeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000001111111122222222oooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................000000001111111122222222+++........................................................................│
+segments      21..29=0 29..37=1 37..45=2
+session indicator None
+
+== simplified three tabs, width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +             │
+   │aaaaaaaaaaaaaaaaaaaaabbbbbbbbccccccccddddddddccceeeeeeeeeeee│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.e1 bold
+d: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000001111111122222222oooeeeeeeeeeeee│
+regions       │.....................000000001111111122222222+++............│
+segments      21..29=0 29..37=1 37..45=2
+session indicator None
+
+== collapsed tabs, width 120
+ 0 │ Zellij (my-session)  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  +2 →   │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbccccccccdbccccccccdbccccccccdbccccccccdeffffffffgbccccccccdbccccccccdbcccccccccdbccccccdhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo11111111222222222233333333334444444444555555555566666666667777777777888888888899999999999aaaaaaaaee│
+regions       │.....................<<<<<<<<222222222233333333334444444444555555555566666666667777777777888888888899999999999>>>>>>>>..│
+segments      29..39=2 39..49=3 49..59=4 59..69=5 69..79=6 79..89=7 89..99=8 99..110=9
+session indicator None
+
+== collapsed tabs, width 60
+ 0 │ Zellij (my-session)  ← +5  Tab #6  Tab #7  +5 →    │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbccccccccdeffffffffgbccccccdhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo444444445555555555666666666677777777eee│
+regions       │.....................<<<<<<<<55555555556666666666>>>>>>>>...│
+segments      29..39=5 39..49=6
+session indicator None
+
+== tabs in every state, width 120
+ 0 │ Zellij (my-session)  ← +2  sync (SYNC)  flash ●  rung ●  work ◐  done ✓  fail ✗  need ●  +3 →  +   │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbcccccccccccccdbeeeeeeeeedfgggggggghbcccccciidbcccccciidbccccccccdbccccccccdbccccccdbcccdjj│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.e3 bg=ribbon_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: fg=ribbon_unselected.base bg=ribbon_unselected.bg
+j: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo11111111222222222222222333333333334444444444555555555566666666667777777777888888888899999999oooooee│
+regions       │.....................<<<<<<<<2222222222222223333333333344444444445555555555666666666677777777778888888888>>>>>>>>+++++..│
+segments      29..44=2 44..55=3 55..65=4 65..75=5 75..85=6 85..95=7 95..105=8
+session indicator None
+
+== tabs in every state, width 60
+ 0 │ Zellij (my-session)  ← +3  flash ●  rung ●  +7 →   │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbeeeeeeeeedfgggggggghbccccccdii│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=ribbon_unselected.e3 bg=ribbon_unselected.bg bold
+f: fg=text_unselected.bg bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+h: fg=ribbon_selected.bg bg=text_unselected.bg bold
+i: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo2222222233333333333444444444455555555ee│
+regions       │.....................<<<<<<<<333333333334444444444>>>>>>>>..│
+segments      29..40=3 40..50=4
+session indicator None
+
+== breadcrumbs, width 120
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  +                                                         │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhighhhhhhhhighhhijjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+j: bg=text_unselected.bg
+click targets │ooooooooooooooooooooooooooooo000000000011111111112222222222oooooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │........bbbbbbbbb............000000000011111111112222222222+++++........................................................│
+segments      29..39=0 39..49=1 49..59=2
+session indicator None
+
+== breadcrumbs, width 60
+ 0 │ Zellij (outer ▸ my-session)  Tab #1  Tab #2  Tab #3  │
+   │aaaaaaaabbbbbbbbbccccccccccaadeeeeeeeefghhhhhhhhighhhhhhhhij│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.base bg=text_unselected.bg italic
+c: fg=text_unselected.e0 bg=text_unselected.bg bold
+d: fg=text_unselected.bg bg=ribbon_selected.bg bold
+e: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.bg bg=text_unselected.bg bold
+g: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+h: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+i: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+j: bg=text_unselected.bg
+click targets │ooooooooooooooooooooooooooooo000000000011111111112222222222e│
+regions       │........bbbbbbbbb............000000000011111111112222222222.│
+segments      29..39=0 39..49=1 49..59=2
+session indicator None
+
+== dimmed, width 120
+ 0 │ Zellij (my-session)  ← +2  Tab #3  Tab #4  Tab #5  Tab #6  Tab #7  Tab #8  Tab #9  Tab #10  +2 →   │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbccccccccdbccccccccdbccccccccdbccccccccdbccccccccdbccccccccdbccccccccdbcccccccccdbccccccdee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo11111111222222222233333333334444444444555555555566666666667777777777888888888899999999999aaaaaaaaee│
+regions       │.....................<<<<<<<<222222222233333333334444444444555555555566666666667777777777888888888899999999999>>>>>>>>..│
+segments      29..39=2 39..49=3 49..59=4 59..69=5 69..79=6 79..89=7 89..99=8 99..110=9
+session indicator None
+
+== dimmed, width 60
+ 0 │ Zellij (my-session)  ← +5  Tab #6  Tab #7  +5 →    │
+   │aaaaaaaaaaaaaaaaaaaaabccccccdbccccccccdbccccccccdbccccccdeee│
+
+a: bg=text_unselected.bg dim
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg italic
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo444444445555555555666666666677777777eee│
+regions       │.....................<<<<<<<<55555555556666666666>>>>>>>>...│
+segments      29..39=5 39..49=6
+session indicator None
+
+== pane mode, width 120
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                                                 │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000000011111111112222222222oooooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................000000000011111111112222222222+++++................................................................│
+segments      21..31=0 31..41=1 41..51=2
+session indicator None
+
+== pane mode, width 60
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +     │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000000011111111112222222222oooooeeee│
+regions       │.....................000000000011111111112222222222+++++....│
+segments      21..31=0 31..41=1 41..51=2
+session indicator None
+
+== wide characters, width 120
+ 0 │ Zellij (my-session)  日本語  éé  abc  +                                                                        │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffgbcccccdbcccdhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo00000000001111112222222oooooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee│
+regions       │.....................00000000001111112222222+++++.......................................................................│
+segments      21..31=0 31..37=1 37..44=2
+session indicator None
+
+== wide characters, width 60
+ 0 │ Zellij (my-session)  日本語  éé  abc  +            │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffgbcccccdbcccdhhhhhhhhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo00000000001111112222222oooooeeeeeeeeeee│
+regions       │.....................00000000001111112222222+++++...........│
+segments      21..31=0 31..37=1 37..44=2
+session indicator None
+
+== session indicator and scroll
+ 0 │ Zellij (my-session)  Tab #1  Tab #2  Tab #3  +                                  [ SCROLL 2/9 ] [ 0 running ▾ ] │
+   │aaaaaaaaaaaaaaaaaaaaabccccccccdeffffffffgeffffffffgefffghhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhaaaaaaaaaaaaaahijjjjjjjjjjjjjik│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_selected.bg bold
+c: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+d: fg=ribbon_selected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+f: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+g: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+h: fg=text_unselected.bg bg=text_unselected.bg
+i: fg=text_unselected.e2 bold
+j: fg=text_unselected.base bold
+k: bg=text_unselected.bg
+click targets │ooooooooooooooooooooo000000000011111111112222222222oooooeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeooooooooooooooooooooooooooooooe│
+regions       │.....................000000000011111111112222222222+++++................................................................│
+segments      21..31=0 31..41=1 41..51=2
+session indicator Some((104, 119))

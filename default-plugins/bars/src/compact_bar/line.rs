@@ -1,10 +1,8 @@
-use ansi_term::ANSIStrings;
-
 use crate::compact_bar::{LinePart, TabRenderData, ARROW_SEPARATOR};
+use crate::painting::{opaque_spacer, Ink, PaintStyle, PaintedLine};
 use crate::session_indicator::{IndicatorText, SessionIndicator};
 use zellij_tile::graphemes::display_width;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::style;
 
 pub(crate) const PREFIX_TEXT: &str = " Zellij ";
 
@@ -49,7 +47,7 @@ pub fn tab_line(
         hover,
     };
 
-    let builder = TabLineBuilder::new(config, mode_info.style.colors, mode_info.capabilities, cols);
+    let builder = TabLineBuilder::new(config, mode_info.capabilities, cols);
     builder.build(tab_data.tabs, tab_data.active_tab_index)
 }
 
@@ -94,27 +92,20 @@ fn calculate_total_length(parts: &[LinePart]) -> usize {
     parts.iter().map(|p| p.len).sum()
 }
 
-fn dim_style(bg: PaletteColor) -> ansi_term::Style {
-    ansi_term::Style::new()
-        .on(match bg {
-            PaletteColor::Rgb((r, g, b)) => ansi_term::Color::RGB(r, g, b),
-            PaletteColor::EightBit(c) => ansi_term::Color::Fixed(c),
-        })
-        .dimmed()
+fn dim_style() -> PaintStyle {
+    PaintStyle::new().dimmed()
 }
 
 struct TabLinePopulator {
     cols: usize,
-    palette: Styling,
     capabilities: PluginCapabilities,
     dimmed: bool,
 }
 
 impl TabLinePopulator {
-    fn new(cols: usize, palette: Styling, capabilities: PluginCapabilities, dimmed: bool) -> Self {
+    fn new(cols: usize, capabilities: PluginCapabilities, dimmed: bool) -> Self {
         Self {
             cols,
-            palette,
             capabilities,
             dimmed,
         }
@@ -275,27 +266,14 @@ impl TabLinePopulator {
     fn create_styled_indicator(&self, text: String, tab_index: usize) -> LinePart {
         let separator = tab_separator(self.capabilities);
         let text_len = display_width(&text) + 2 * display_width(separator);
-
-        let colors = IndicatorColors {
-            text: self.palette.ribbon_unselected.base,
-            separator: self.palette.text_unselected.background,
-            background: self.palette.text_selected.emphasis_0,
-        };
-
-        let text_style = if self.dimmed {
-            style!(colors.text, colors.background).italic()
+        let ribbon = Text::from(text.as_str()).unpadded().overflow();
+        let ribbon = if self.dimmed {
+            ribbon.italic_all().unbold_all()
         } else {
-            style!(colors.text, colors.background).bold()
+            ribbon
         };
-
-        let styled_parts = [
-            style!(colors.separator, colors.background).paint(separator),
-            text_style.paint(text),
-            style!(colors.background, colors.separator).paint(separator),
-        ];
-
         LinePart {
-            part: ANSIStrings(&styled_parts).to_string(),
+            part: serialize_ribbon(&ribbon),
             len: text_len,
             tab_index: Some(tab_index),
         }
@@ -321,13 +299,6 @@ struct TabFitAnalysis {
 }
 
 #[derive(Debug)]
-struct IndicatorColors {
-    text: PaletteColor,
-    separator: PaletteColor,
-    background: PaletteColor,
-}
-
-#[derive(Debug)]
 enum TabAction {
     AddLeft,
     AddRight,
@@ -335,7 +306,6 @@ enum TabAction {
 }
 
 struct TabLinePrefixBuilder<'a> {
-    palette: Styling,
     cols: usize,
     dimmed: bool,
     breadcrumb_ancestry: &'a [String],
@@ -350,14 +320,12 @@ struct TabLinePrefix {
 
 impl<'a> TabLinePrefixBuilder<'a> {
     fn new(
-        palette: Styling,
         cols: usize,
         dimmed: bool,
         breadcrumb_ancestry: &'a [String],
         hover: CompactHover,
     ) -> Self {
         Self {
-            palette,
             cols,
             dimmed,
             breadcrumb_ancestry,
@@ -411,8 +379,6 @@ impl<'a> TabLinePrefixBuilder<'a> {
         name: &str,
         used_len: usize,
     ) -> Option<(Vec<LinePart>, (usize, usize), usize)> {
-        let bg_color = self.palette.text_unselected.background;
-        let text_color = self.palette.text_unselected.base;
         let ancestor_text = format!("({} ▸ ", self.breadcrumb_ancestry.join(" ▸ "));
         let ancestor_len = display_width(&ancestor_text);
         let name_text = name.to_string();
@@ -426,42 +392,40 @@ impl<'a> TabLinePrefixBuilder<'a> {
         }
 
         let ancestor_style = if self.dimmed {
-            dim_style(bg_color)
+            dim_style()
         } else {
-            style!(text_color, bg_color).italic()
+            PaintStyle::new().fg(Ink::Base).italic()
         };
         let name_style = if self.dimmed {
-            dim_style(bg_color)
+            dim_style()
         } else if self.hover.breadcrumb {
-            style!(self.palette.text_unselected.emphasis_0, bg_color)
-                .bold()
-                .italic()
+            PaintStyle::new().fg(Ink::Emphasis(0)).bold().italic()
         } else {
-            style!(self.palette.text_unselected.emphasis_0, bg_color).bold()
+            PaintStyle::new().fg(Ink::Emphasis(0)).bold()
         };
         let closing_style = if self.dimmed {
-            dim_style(bg_color)
+            dim_style()
         } else if self.hover.breadcrumb {
-            style!(text_color, bg_color).bold().italic()
+            PaintStyle::new().fg(Ink::Base).bold().italic()
         } else {
-            style!(text_color, bg_color).bold()
+            PaintStyle::new().fg(Ink::Base).bold()
         };
 
         let ancestor_start = used_len;
         let ancestor_end = ancestor_start + ancestor_len;
         let parts = vec![
             LinePart {
-                part: ancestor_style.paint(ancestor_text).to_string(),
+                part: PaintedLine(&[ancestor_style.paint(ancestor_text)]).opaque(),
                 len: ancestor_len,
                 tab_index: None,
             },
             LinePart {
-                part: name_style.paint(name_text).to_string(),
+                part: PaintedLine(&[name_style.paint(name_text)]).opaque(),
                 len: name_len,
                 tab_index: None,
             },
             LinePart {
-                part: closing_style.paint(closing_text).to_string(),
+                part: PaintedLine(&[closing_style.paint(closing_text)]).opaque(),
                 len: closing_len,
                 tab_index: None,
             },
@@ -472,15 +436,14 @@ impl<'a> TabLinePrefixBuilder<'a> {
 
     fn create_zellij_part(&self) -> LinePart {
         let prefix_text = PREFIX_TEXT;
-        let colors = self.get_text_colors();
         let text_style = if self.dimmed {
-            style!(colors.text, colors.background).italic()
+            PaintStyle::new().fg(Ink::Base).italic()
         } else {
-            style!(colors.text, colors.background).bold()
+            PaintStyle::new().fg(Ink::Base).bold()
         };
 
         LinePart {
-            part: text_style.paint(prefix_text).to_string(),
+            part: PaintedLine(&[text_style.paint(prefix_text)]).opaque(),
             len: display_width(prefix_text),
             tab_index: None,
         }
@@ -491,14 +454,13 @@ impl<'a> TabLinePrefixBuilder<'a> {
         let name_part_len = display_width(&name_part);
 
         if self.cols.saturating_sub(used_len) >= name_part_len {
-            let colors = self.get_text_colors();
             let text_style = if self.dimmed {
-                style!(colors.text, colors.background).italic()
+                PaintStyle::new().fg(Ink::Base).italic()
             } else {
-                style!(colors.text, colors.background).bold()
+                PaintStyle::new().fg(Ink::Base).bold()
             };
             Some(LinePart {
-                part: text_style.paint(name_part).to_string(),
+                part: PaintedLine(&[text_style.paint(name_part)]).opaque(),
                 len: name_part_len,
                 tab_index: None,
             })
@@ -512,24 +474,19 @@ impl<'a> TabLinePrefixBuilder<'a> {
         let mode_len = display_width(&mode_text);
 
         if self.cols.saturating_sub(used_len) >= mode_len {
-            let colors = self.get_text_colors();
             let style = if self.dimmed {
-                style!(colors.text, colors.background).italic()
+                PaintStyle::new().fg(Ink::Base).italic()
             } else {
                 match mode {
-                    InputMode::Locked => {
-                        style!(self.palette.text_unselected.emphasis_3, colors.background)
-                    },
-                    InputMode::Normal => {
-                        style!(self.palette.text_unselected.emphasis_2, colors.background)
-                    },
-                    _ => style!(self.palette.text_unselected.emphasis_0, colors.background),
+                    InputMode::Locked => PaintStyle::new().fg(Ink::Emphasis(3)),
+                    InputMode::Normal => PaintStyle::new().fg(Ink::Emphasis(2)),
+                    _ => PaintStyle::new().fg(Ink::Emphasis(0)),
                 }
                 .bold()
             };
 
             Some(LinePart {
-                part: style.paint(mode_text).to_string(),
+                part: PaintedLine(&[style.paint(mode_text)]).opaque(),
                 len: mode_len,
                 tab_index: None,
             })
@@ -537,26 +494,16 @@ impl<'a> TabLinePrefixBuilder<'a> {
             None
         }
     }
-
-    fn get_text_colors(&self) -> IndicatorColors {
-        IndicatorColors {
-            text: self.palette.text_unselected.base,
-            background: self.palette.text_unselected.background,
-            separator: self.palette.text_unselected.background,
-        }
-    }
 }
 
 struct RightSideElementsBuilder {
-    palette: Styling,
     dimmed: bool,
     simplified_ui: bool,
 }
 
 impl RightSideElementsBuilder {
-    fn new(palette: Styling, dimmed: bool, simplified_ui: bool) -> Self {
+    fn new(dimmed: bool, simplified_ui: bool) -> Self {
         Self {
-            palette,
             dimmed,
             simplified_ui,
         }
@@ -604,9 +551,6 @@ impl RightSideElementsBuilder {
             NestedSessionHint::None => return None,
         };
 
-        let bg = self.palette.text_unselected.background;
-        let key_color = self.palette.text_unselected.emphasis_0;
-        let sep_color = self.palette.text_unselected.base;
         let keys_text: Vec<String> = if keys.is_empty() {
             vec!["<unbound>".to_string()]
         } else {
@@ -618,20 +562,24 @@ impl RightSideElementsBuilder {
             + keys_text.len().saturating_sub(1) * 3;
 
         if !keys_text.is_empty() && prefix_len + keys_display_len <= max_len {
-            let prefix_style = dim_style(bg).italic();
-            let mut part = prefix_style.paint(format!(" {}", prefix)).to_string();
+            let mut bits = vec![dim_style().italic().paint(format!(" {}", prefix))];
             for (i, key) in keys_text.iter().enumerate() {
                 if i > 0 {
-                    part.push_str(&style!(sep_color, bg).paint(" + ").to_string());
+                    bits.push(PaintStyle::new().fg(Ink::Base).paint(" + "));
                 }
                 if keys.is_empty() {
-                    part.push_str(&dim_style(bg).italic().paint(key).to_string());
+                    bits.push(dim_style().italic().paint(key.clone()));
                 } else {
-                    part.push_str(&style!(key_color, bg).bold().paint(key).to_string());
+                    bits.push(
+                        PaintStyle::new()
+                            .fg(Ink::Emphasis(0))
+                            .bold()
+                            .paint(key.clone()),
+                    );
                 }
             }
             return Some(LinePart {
-                part,
+                part: PaintedLine(&bits).opaque(),
                 len: prefix_len + keys_display_len,
                 tab_index: None,
             });
@@ -644,9 +592,9 @@ impl RightSideElementsBuilder {
         };
         let message_len = display_width(message);
         if message_len <= max_len {
-            let style = dim_style(bg).italic();
+            let style = dim_style().italic();
             return Some(LinePart {
-                part: style.paint(message).to_string(),
+                part: PaintedLine(&[style.paint(message)]).opaque(),
                 len: message_len,
                 tab_index: None,
             });
@@ -681,21 +629,14 @@ impl RightSideElementsBuilder {
 
 pub struct TabLineBuilder {
     config: TabLineConfig,
-    palette: Styling,
     capabilities: PluginCapabilities,
     cols: usize,
 }
 
 impl TabLineBuilder {
-    pub fn new(
-        config: TabLineConfig,
-        palette: Styling,
-        capabilities: PluginCapabilities,
-        cols: usize,
-    ) -> Self {
+    pub fn new(config: TabLineConfig, capabilities: PluginCapabilities, cols: usize) -> Self {
         Self {
             config,
-            palette,
             capabilities,
             cols,
         }
@@ -716,7 +657,6 @@ impl TabLineBuilder {
             &self.config.breadcrumb_ancestry
         };
         let prefix_builder = TabLinePrefixBuilder::new(
-            self.palette,
             self.cols,
             self.config.dimmed,
             breadcrumb_ancestry,
@@ -747,7 +687,6 @@ impl TabLineBuilder {
         let mut tabs_to_render = vec![active_tab];
         let populator = TabLinePopulator::new(
             self.cols.saturating_sub(prefix_len),
-            self.palette,
             self.capabilities,
             self.config.dimmed,
         );
@@ -789,11 +728,8 @@ impl TabLineBuilder {
         let mut session_indicator_range = None;
 
         if current_len < self.cols {
-            let right_builder = RightSideElementsBuilder::new(
-                self.palette,
-                self.config.dimmed,
-                self.capabilities.arrow_fonts,
-            );
+            let right_builder =
+                RightSideElementsBuilder::new(self.config.dimmed, self.capabilities.arrow_fonts);
             let available_space = self.cols.saturating_sub(current_len);
             let (mut right_elements, indicator_text) =
                 right_builder.build(&self.config, available_space);
@@ -828,13 +764,8 @@ impl TabLineBuilder {
     }
 
     fn create_spacer(&self, space: usize) -> LinePart {
-        let bg = self.palette.text_unselected.background;
-        let buffer = (0..space)
-            .map(|_| style!(bg, bg).paint(" ").to_string())
-            .collect::<String>();
-
         LinePart {
-            part: buffer,
+            part: opaque_spacer(space),
             len: space,
             tab_index: None,
         }

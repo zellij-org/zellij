@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use zellij_utils::cli::{AttachArgs, SessionCommand};
+use zellij_utils::cli::AttachArgs;
 use zellij_utils::consts::session_layout_cache_file_name;
 use zellij_utils::envs;
 use zellij_utils::input::options::Options;
@@ -230,20 +230,40 @@ pub fn attach_by_name(
     }
 }
 
+/// The session an attach asks for. The attach's `options` are not part of it: they are
+/// merged into the config options before resolution.
+#[derive(Debug, Default)]
+pub struct AttachTarget {
+    pub session_name: Option<String>,
+    pub index: Option<usize>,
+    pub create: bool,
+    pub force_run_commands: bool,
+}
+
+impl From<&AttachArgs> for AttachTarget {
+    fn from(args: &AttachArgs) -> Self {
+        AttachTarget {
+            session_name: args.session_name.clone(),
+            index: args.index,
+            create: args.create,
+            force_run_commands: args.force_run_commands,
+        }
+    }
+}
+
 pub fn resolve_attach(
-    args: &AttachArgs,
+    target: AttachTarget,
     config_options: Options,
-    create_detached: bool,
     new_session_cwd: Option<PathBuf>,
 ) -> Result<Resolved, ResolutionFailure> {
-    let config_options = match args.options.as_deref() {
-        Some(SessionCommand::Options(o)) => config_options.merge_from_cli(o.to_owned().into()),
-        None => config_options,
-    };
-    let create = args.create || create_detached;
-    let session_name = args.session_name.clone();
+    let AttachTarget {
+        session_name,
+        index,
+        create,
+        force_run_commands,
+    } = target;
 
-    let client = if let Some(index) = args.index {
+    let client = if let Some(index) = index {
         attach_with_session_index(config_options.clone(), index, create)?
     } else {
         let session_exists = session_name
@@ -264,7 +284,7 @@ pub fn resolve_attach(
         }
         match (session_name.as_ref(), resurrection_layout) {
             (Some(session_name), Some(mut resurrection_layout)) if !session_exists => {
-                if args.force_run_commands {
+                if force_run_commands {
                     resurrection_layout.recursively_add_start_suspended(Some(false));
                 }
                 ClientInfo::Resurrect(
@@ -274,7 +294,7 @@ pub fn resolve_attach(
                         &zellij_utils::sessions::resolve_session_id(session_name)
                             .unwrap_or_else(|| session_name.to_string()),
                     ),
-                    args.force_run_commands,
+                    force_run_commands,
                     new_session_cwd,
                 )
             },
@@ -357,11 +377,11 @@ mod tests {
 
     #[test]
     fn a_name_that_is_neither_live_nor_resurrectable_is_refused_without_creation() {
-        let args = AttachArgs {
+        let target = AttachTarget {
             session_name: Some("zellij-terminal-no-such-session".to_owned()),
-            ..AttachArgs::default()
+            ..AttachTarget::default()
         };
-        let failure = resolve_attach(&args, Options::default(), false, None)
+        let failure = resolve_attach(target, Options::default(), None)
             .err()
             .expect("a session that does not exist must not resolve");
         assert!(
@@ -373,12 +393,12 @@ mod tests {
 
     #[test]
     fn a_name_that_does_not_exist_yet_is_created_when_creation_is_asked_for() {
-        let args = AttachArgs {
+        let target = AttachTarget {
             session_name: Some("zellij-terminal-no-such-session".to_owned()),
             create: true,
-            ..AttachArgs::default()
+            ..AttachTarget::default()
         };
-        let resolved = resolve_attach(&args, Options::default(), false, None).unwrap();
+        let resolved = resolve_attach(target, Options::default(), None).unwrap();
         assert!(matches!(
             resolved.client,
             ClientInfo::New(ref name, ..) if name == "zellij-terminal-no-such-session"

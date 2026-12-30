@@ -181,13 +181,15 @@ pub fn switch_outcome(tabs: &[TabInfo], tab_id: usize) -> ReleaseOutcome {
 pub fn request_tab_move(tab_id: u64, position: usize) {
     let mut context = BTreeMap::new();
     context.insert(TAB_DRAG_CONTEXT_KEY.to_owned(), tab_id.to_string());
-    run_action(
+    if let Err(error) = run_action(
         Action::MoveTabToPosition {
             id: tab_id,
             position: position as u64,
         },
         context,
-    );
+    ) {
+        eprintln!("{error}");
+    }
 }
 
 pub fn is_tab_move_completion(event: &Event) -> bool {

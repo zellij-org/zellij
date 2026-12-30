@@ -417,7 +417,7 @@ impl Headless {
         unsafe { self.renderer.gl().get_error() == glow::INVALID_OPERATION }
     }
 
-    fn forget_uploads(&mut self) {
+    pub(crate) fn forget_uploads(&mut self) {
         self.renderer.forget_uploads();
         self.read_back = None;
     }
@@ -643,6 +643,7 @@ mod tests {
         retained.refresh(
             SceneInputs {
                 state: &state,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: scene::BlinkPhase::On,
                 paints: &color::Paints::default(),
                 cursor: scene::CursorOptions::default(),
@@ -1369,6 +1370,7 @@ mod tests {
         retained.refresh(
             SceneInputs {
                 state: state,
+                bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                 phase: scene::BlinkPhase::On,
                 paints: &see_through_paints(),
                 cursor: scene::CursorOptions::default(),

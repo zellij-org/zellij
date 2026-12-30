@@ -749,6 +749,18 @@ impl TryFrom<ProtobufEvent> for Event {
                 },
                 _ => Err("Malformed payload for the PluginSettingsEntries Event"),
             },
+            Some(ProtobufEventType::Diagnostics) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::DiagnosticsPayload(report)) => {
+                    Ok(Event::Diagnostics(report.try_into()?))
+                },
+                _ => Err("Malformed payload for the Diagnostics Event"),
+            },
+            Some(ProtobufEventType::PluginApiTrace) => match protobuf_event.payload {
+                Some(ProtobufEventPayload::PluginApiTracePayload(batch)) => {
+                    Ok(Event::PluginApiTrace(batch.into()))
+                },
+                _ => Err("Malformed payload for the PluginApiTrace Event"),
+            },
             Some(ProtobufEventType::LiveViewStateChanged) => match protobuf_event.payload {
                 Some(ProtobufEventPayload::LiveViewStateChangedPayload(payload)) => {
                     Ok(Event::LiveViewStateChanged {
@@ -1594,6 +1606,14 @@ impl TryFrom<Event> for ProtobufEvent {
                             .collect(),
                     },
                 )),
+            }),
+            Event::Diagnostics(report) => Ok(ProtobufEvent {
+                name: ProtobufEventType::Diagnostics as i32,
+                payload: Some(event::Payload::DiagnosticsPayload(report.into())),
+            }),
+            Event::PluginApiTrace(batch) => Ok(ProtobufEvent {
+                name: ProtobufEventType::PluginApiTrace as i32,
+                payload: Some(event::Payload::PluginApiTracePayload(batch.into())),
             }),
             Event::LiveViewStateChanged {
                 target,
@@ -2976,6 +2996,8 @@ impl TryFrom<ProtobufEventType> for EventType {
             ProtobufEventType::DesktopIntegration => EventType::DesktopIntegration,
             ProtobufEventType::RemoteConnectionsUpdate => EventType::RemoteConnectionsUpdate,
             ProtobufEventType::PluginSettingsEntries => EventType::PluginSettingsEntries,
+            ProtobufEventType::Diagnostics => EventType::Diagnostics,
+            ProtobufEventType::PluginApiTrace => EventType::PluginApiTrace,
             ProtobufEventType::LiveViewStateChanged => EventType::LiveViewStateChanged,
             ProtobufEventType::CommandChanged => EventType::CommandChanged,
             ProtobufEventType::AvailableLayoutInfo => EventType::AvailableLayoutInfo,
@@ -3057,6 +3079,8 @@ impl TryFrom<EventType> for ProtobufEventType {
             EventType::DesktopIntegration => ProtobufEventType::DesktopIntegration,
             EventType::RemoteConnectionsUpdate => ProtobufEventType::RemoteConnectionsUpdate,
             EventType::PluginSettingsEntries => ProtobufEventType::PluginSettingsEntries,
+            EventType::Diagnostics => ProtobufEventType::Diagnostics,
+            EventType::PluginApiTrace => ProtobufEventType::PluginApiTrace,
             EventType::LiveViewStateChanged => ProtobufEventType::LiveViewStateChanged,
             EventType::CommandChanged => ProtobufEventType::CommandChanged,
             EventType::AvailableLayoutInfo => ProtobufEventType::AvailableLayoutInfo,
@@ -5613,6 +5637,48 @@ mod plugin_settings_entries_tests {
         assert_eq!(
             EventType::try_from(protobuf).unwrap(),
             EventType::PluginSettingsEntries
+        );
+    }
+}
+
+#[cfg(test)]
+mod diagnostics_event_tests {
+    use super::*;
+    use crate::diagnostics::{
+        DiagnosticsReport, DiagnosticsSection, GridDiagnostics, PaneDiagnostics,
+    };
+    use prost::Message;
+
+    #[test]
+    fn diagnostics_round_trip() {
+        let event = Event::Diagnostics(DiagnosticsReport {
+            sections: vec![DiagnosticsSection::Panes],
+            unsupported_sections: vec![],
+            memory: None,
+            panes: vec![PaneDiagnostics {
+                pane_id: PaneId::Terminal(1),
+                tab_position: 0,
+                grid_count: 1,
+                grid: Some(GridDiagnostics {
+                    viewport_rows: 24,
+                    viewport_cols: 80,
+                    scrollback_lines: 120,
+                    scrollback_limit: 10_000,
+                    scrollback_cells: 3_000,
+                    scrollback_bytes_estimate: 53_760,
+                    lines_discarded: 0,
+                    in_alternate_screen: false,
+                }),
+            }],
+            ..Default::default()
+        });
+        let protobuf = ProtobufEvent::try_from(event.clone()).unwrap();
+        let decoded: ProtobufEvent = Message::decode(protobuf.encode_to_vec().as_slice()).unwrap();
+        assert_eq!(Event::try_from(decoded).unwrap(), event);
+        let protobuf: ProtobufEventType = EventType::Diagnostics.try_into().unwrap();
+        assert_eq!(
+            EventType::try_from(protobuf).unwrap(),
+            EventType::Diagnostics
         );
     }
 }

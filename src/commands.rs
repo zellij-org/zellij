@@ -5,7 +5,7 @@ use std::{path::PathBuf, process, time::Duration};
 #[cfg(feature = "web_server_capability")]
 use isahc::{config::RedirectPolicy, prelude::*, HttpClient, Request};
 
-use zellij_client::session_resolution::{self, Resolved};
+use zellij_client::session_resolution::{self, AttachTarget, Resolved};
 use zellij_client::{
     os_input_output::get_client_os_input, start_client as start_client_impl, ClientInfo,
 };
@@ -181,7 +181,7 @@ fn start_terminal_app(
     request: &zellij_utils::app_control::OpenWindowRequest,
 ) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    let program = std::env::current_exe()
+    let program = zellij_utils::shared::current_program()
         .map_err(|e| format!("Zellij could not find its own program file: {}", e))?;
     let mut command = Command::new(program);
     command.arg("terminal");
@@ -821,6 +821,7 @@ pub(crate) fn start_client(opts: CliArgs) {
                     Box::new(os_input.clone()),
                     &remote_target,
                     config_options.client_async_worker_tasks,
+                    config_options.nested_session_host_check.unwrap_or(true),
                 ) {
                     Ok(next) => next,
                     Err(e) => {
@@ -918,6 +919,7 @@ pub(crate) fn start_client(opts: CliArgs) {
                     args.ca_cert.clone(),
                     args.insecure,
                     config_options.client_async_worker_tasks,
+                    config_options.nested_session_host_check.unwrap_or(true),
                 ) {
                     eprintln!("{}", e);
                     std::process::exit(2);
@@ -929,9 +931,11 @@ pub(crate) fn start_client(opts: CliArgs) {
                     mut client,
                     config_options,
                 } = match session_resolution::resolve_attach(
-                    &args,
+                    AttachTarget {
+                        create: args.create || should_create_detached,
+                        ..AttachTarget::from(&args)
+                    },
                     config_options,
-                    should_create_detached,
                     new_session_cwd.clone(),
                 ) {
                     Ok(resolved) => resolved,

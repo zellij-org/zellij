@@ -15,59 +15,7 @@ pub fn parse_sgr_color(params: &mut dyn Iterator<Item = u16>) -> Option<AnsiCode
 
 /// Parse colors in XParseColor format.
 pub fn xparse_color(color: &[u8]) -> Option<AnsiCode> {
-    if !color.is_empty() && color[0] == b'#' {
-        parse_legacy_color(&color[1..])
-    } else if color.len() >= 4 && &color[..4] == b"rgb:" {
-        parse_rgb_color(&color[4..])
-    } else {
-        None
-    }
-}
-
-/// Parse colors in `rgb:r(rrr)/g(ggg)/b(bbb)` format.
-pub fn parse_rgb_color(color: &[u8]) -> Option<AnsiCode> {
-    let colors = std::str::from_utf8(color)
-        .ok()?
-        .split('/')
-        .collect::<Vec<_>>();
-
-    if colors.len() != 3 {
-        return None;
-    }
-
-    // Scale values instead of filling with `0`s.
-    let scale = |input: &str| {
-        if input.len() > 4 {
-            None
-        } else {
-            let max = u32::pow(16, input.len() as u32) - 1;
-            let value = u32::from_str_radix(input, 16).ok()?;
-            Some((255 * value / max) as u8)
-        }
-    };
-
-    Some(AnsiCode::RgbCode((
-        scale(colors[0])?,
-        scale(colors[1])?,
-        scale(colors[2])?,
-    )))
-}
-
-/// Parse colors in `#r(rrr)g(ggg)b(bbb)` format.
-pub fn parse_legacy_color(color: &[u8]) -> Option<AnsiCode> {
-    let item_len = color.len() / 3;
-
-    // Truncate/Fill to two byte precision.
-    let color_from_slice = |slice: &[u8]| {
-        let col = usize::from_str_radix(std::str::from_utf8(slice).ok()?, 16).ok()? << 4;
-        Some((col >> (4 * slice.len().saturating_sub(1))) as u8)
-    };
-
-    Some(AnsiCode::RgbCode((
-        color_from_slice(&color[0..item_len])?,
-        color_from_slice(&color[item_len..item_len * 2])?,
-        color_from_slice(&color[item_len * 2..])?,
-    )))
+    zellij_utils::shared::xparse_rgb(color).map(AnsiCode::RgbCode)
 }
 
 pub fn parse_number(input: &[u8]) -> Option<u8> {

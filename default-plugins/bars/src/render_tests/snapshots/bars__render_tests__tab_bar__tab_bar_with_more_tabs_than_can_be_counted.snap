@@ -1,0 +1,15 @@
+---
+source: default-plugins/bars/src/render_tests/tab_bar.rs
+expression: "bar.screen(1, 80)"
+---
+ 0 │ Zellij (my-session)  ← +many  Tab #10001  Tab #10002  +many →  +     │
+   │aaaaaaaaaaaaaaaaaaaaabcccccccccdbccccccccccccdeffffffffffffgbcccccccccdbcccdhhhh│
+
+a: fg=text_unselected.base bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+e: fg=text_unselected.bg bg=ribbon_selected.bg bold
+f: fg=ribbon_selected.base bg=ribbon_selected.bg bold
+g: fg=ribbon_selected.bg bg=text_unselected.bg bold
+h: bg=text_unselected.bg

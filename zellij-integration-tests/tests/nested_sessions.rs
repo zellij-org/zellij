@@ -1600,3 +1600,44 @@ fn a_guest_sessions_kitty_probe_is_answered_by_its_host_pane() {
         },
     );
 }
+
+#[test]
+fn a_guest_that_switches_sessions_asks_its_host_again_and_announces_the_new_session() {
+    let other = zellij_integration_tests::TestRunner::new(TERMINAL_SIZE)
+        .skip_concurrency_slot()
+        .start_in_background();
+    let other_name = other.session_name().to_owned();
+    let mut nested = NestedHarness::start(TERMINAL_SIZE);
+    nested.wait_for_guest_to_announce();
+    nested.wait_for_host_to_acknowledge_guest();
+    nested.guest.wait_for_app_load();
+
+    let since = nested.mark_guest_to_host();
+    nested
+        .guest
+        .main_client()
+        .send_action(zellij_utils::input::actions::Action::SwitchSession {
+            name: other_name.clone(),
+            tab_position: None,
+            pane_id: None,
+            layout: None,
+            cwd: None,
+            close_current: false,
+        });
+    let (_, previous) = nested.follow_guest_switch_into(other);
+
+    nested.guest_to_host().wait_for_after(
+        since,
+        "the switched guest to announce the session it switched to",
+        |message| {
+            matches!(
+                message,
+                NestedSessionMessage::Announce { session_name, .. } if session_name == &other_name
+            )
+        },
+    );
+
+    drop(previous);
+    nested.guest.quit();
+    nested.host.quit();
+}

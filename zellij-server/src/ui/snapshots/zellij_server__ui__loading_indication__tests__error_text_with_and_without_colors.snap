@@ -1,0 +1,37 @@
+---
+source: zellij-server/src/ui/loading_indication.rs
+expression: output
+---
+== colors: false
+ 0 │                                                  │
+   │..................................................│
+ 1 │ERROR:  first line                                │
+   │aaaaaaa...........................................│
+ 2 │second line                                       │
+   │..................................................│
+ 3 │ERROR IN PLUGIN - check logs for more info        │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........│
+
+a: bold
+== colors: true
+ 0 │                                                  │
+   │..................................................│
+ 1 │ERROR:  first line                                │
+   │aaaaaaa...........................................│
+ 2 │second line                                       │
+   │..................................................│
+ 3 │ERROR IN PLUGIN - check logs for more info        │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........│
+
+a: fg=rgb(255,95,110) bold
+== colors: true
+ 0 │                                                  │
+   │..................................................│
+ 1 │ERROR:  first line                                │
+   │aaaaaaa...........................................│
+ 2 │second line                                       │
+   │..................................................│
+ 3 │ERROR IN PLUGIN - check logs for more info        │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa........│
+
+a: fg=idx(210) bold

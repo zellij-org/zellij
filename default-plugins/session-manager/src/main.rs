@@ -4114,7 +4114,9 @@ impl State {
         self.go_to_size(PanelSize::Manager);
     }
     fn go_back_to_previous(&mut self) {
-        run_action(actions::Action::ToggleSession, BTreeMap::new());
+        if let Err(error) = run_action(actions::Action::ToggleSession, BTreeMap::new()) {
+            eprintln!("{error}");
+        }
         self.panel.size = None;
         self.panel.report_size();
         close_self();

@@ -13,9 +13,9 @@ impl PaneFrameStyle {
     /// (if the ProtoBuf definition does not change) and safe for programmatic use.
     pub fn as_str_name(&self) -> &'static str {
         match self {
-            PaneFrameStyle::Full => "Full",
-            PaneFrameStyle::Titles => "Titles",
-            PaneFrameStyle::None => "None",
+            Self::Full => "Full",
+            Self::Titles => "Titles",
+            Self::None => "None",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.

@@ -39,6 +39,8 @@ pub struct OpenWindowRequest {
     pub ca_cert: Option<PathBuf>,
     pub insecure: bool,
     pub env: BTreeMap<String, String>,
+    pub configured_attach: Option<bool>,
+    pub title: Option<String>,
 }
 
 impl OpenWindowRequest {
@@ -274,6 +276,8 @@ impl From<&OpenWindowRequest> for proto::AppOpenWindowRequest {
                 .iter()
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect(),
+            configured_attach: request.configured_attach,
+            title: request.title.clone(),
         }
     }
 }
@@ -311,6 +315,8 @@ impl TryFrom<proto::AppOpenWindowRequest> for OpenWindowRequest {
             ca_cert: request.ca_cert.map(PathBuf::from),
             insecure: request.insecure,
             env: request.env.into_iter().collect(),
+            configured_attach: request.configured_attach,
+            title: request.title,
         })
     }
 }
@@ -465,6 +471,12 @@ mod tests {
                 ca_cert: Some(PathBuf::from("/etc/ca.pem")),
                 insecure: true,
                 env: BTreeMap::from([("PROJECT".to_owned(), "api".to_owned())]),
+                configured_attach: Some(false),
+                title: Some("Updates".to_owned()),
+            }),
+            AppRequest::OpenWindow(OpenWindowRequest {
+                configured_attach: Some(true),
+                ..Default::default()
             }),
             AppRequest::OpenWindow(OpenWindowRequest::default()),
             AppRequest::ToggleTrayIcon,

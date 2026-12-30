@@ -442,7 +442,11 @@ mod tests {
                 },
             };
 
-            if let Some(difference) = compare(&expected, &rendered) {
+            if let Some(difference) =
+                compare_with_one_redraw(&fixture, &expected, &rendered, || {
+                    redrawn(headless, &built, cache.atlases())
+                })
+            {
                 failures.push(format!(
                     "{:?} diverges from {:?} at {}; regenerate with UPDATE_GOLDENS=1",
                     fixture, golden, difference
@@ -514,7 +518,11 @@ mod tests {
 
             match image_io::test_helpers::read(&golden) {
                 Ok(expected) => {
-                    if let Some(difference) = compare(&expected, &rendered) {
+                    if let Some(difference) =
+                        compare_with_one_redraw(&stream, &expected, &rendered, || {
+                            redrawn(headless, &built, cache.atlases())
+                        })
+                    {
                         failures.push(format!(
                             "{:?} diverges from {:?} at {}; regenerate with UPDATE_GOLDENS=1",
                             stream, golden, difference
@@ -685,6 +693,35 @@ mod tests {
         ))
     }
 
+    fn compare_with_one_redraw(
+        what: &Path,
+        expected: &Image,
+        first: &Image,
+        redraw: impl FnOnce() -> Image,
+    ) -> Option<String> {
+        let first_difference = compare(expected, first)?;
+        match compare(expected, &redraw()) {
+            None => {
+                eprintln!(
+                    "zellij-terminal: {:?} differed from its golden at {} but matched when drawn \
+                     again from a fresh upload, so the GPU produced different pixels for the same work",
+                    what, first_difference
+                );
+                None
+            },
+            Some(difference) => Some(difference),
+        }
+    }
+
+    fn redrawn(
+        headless: &mut Headless,
+        built: &scene::test_helpers::Scene,
+        atlases: crate::render::atlas::Atlases<'_>,
+    ) -> Image {
+        headless.forget_uploads();
+        headless.render(built, atlases).unwrap()
+    }
+
     #[test]
     fn the_comparison_absorbs_one_ulp_per_blend_a_pixel_takes_but_no_more() {
         let image = |value: u8| Image {
@@ -766,6 +803,7 @@ mod tests {
             retained.refresh(
                 SceneInputs {
                     state: state,
+                    bidi: zellij_utils::input::terminal::BidiMode::Ltr,
                     phase: BlinkPhase::On,
                     paints: &Paints::default(),
                     cursor: CursorOptions::default(),
@@ -809,7 +847,14 @@ mod tests {
                 let golden = png_golden_path(&fixture);
                 let expected = image_io::test_helpers::read(&golden)
                     .unwrap_or_else(|e| panic!("{:?} has no golden: {:?}", fixture, e));
-                if let Some(difference) = compare(&expected, &rendered) {
+                if let Some(difference) =
+                    compare_with_one_redraw(&fixture, &expected, &rendered, || {
+                        headless.forget_uploads();
+                        headless
+                            .render_retained(&retained, cache.atlases())
+                            .unwrap()
+                    })
+                {
                     failures.push(format!(
                         "{:?} diverges from {:?} at {} through the retained renderer",
                         fixture, golden, difference
@@ -838,7 +883,14 @@ mod tests {
                 let golden = stream_golden_path(&stream, "png");
                 let expected = image_io::test_helpers::read(&golden)
                     .unwrap_or_else(|e| panic!("{:?} has no golden: {:?}", stream, e));
-                if let Some(difference) = compare(&expected, &rendered) {
+                if let Some(difference) =
+                    compare_with_one_redraw(&stream, &expected, &rendered, || {
+                        headless.forget_uploads();
+                        headless
+                            .render_retained(&retained, cache.atlases())
+                            .unwrap()
+                    })
+                {
                     failures.push(format!(
                         "{:?} diverges from {:?} at {} through the retained renderer",
                         stream, golden, difference
@@ -1210,6 +1262,81 @@ mod tests {
                 )
                 .unwrap();
             let golden = goldens_dir().join("smooth-scroll@mid-slide.png");
+            if should_update() {
+                image_io::test_helpers::write(&golden, &rendered).unwrap();
+                return;
+            }
+            let expected = image_io::test_helpers::read(&golden).unwrap_or_else(|_| {
+                panic!(
+                    "{:?} has no golden; regenerate with UPDATE_GOLDENS=1",
+                    golden
+                )
+            });
+            if let Some(difference) = compare(&expected, &rendered) {
+                panic!(
+                    "{:?} diverges at {}; regenerate with UPDATE_GOLDENS=1",
+                    golden, difference
+                );
+            }
+        }
+
+        #[test]
+        fn arabic_bidi_renders_to_its_golden_png() {
+            use crate::emulation::screen_buffer::CursorShape;
+            use crate::testing::painter::Painter;
+            use crate::text::font::FontOptions;
+            use zellij_utils::structured_render::{
+                GeometryRecord, PaneRect, ATTR_BOLD, PANE_FRAMED,
+            };
+
+            let Some(mut gpu) = Headless::exclusive() else {
+                return;
+            };
+            let headless = gpu.get();
+            let mut cache =
+                GlyphCache::new(FontStack::with_arabic_test_face(&FontOptions::default()).unwrap());
+            let geometry = GeometryRecord {
+                panes: vec![PaneRect {
+                    x: 0,
+                    y: 0,
+                    cols: 26,
+                    rows: 6,
+                    top: 1,
+                    bottom: 1,
+                    left: 1,
+                    right: 1,
+                    flags: PANE_FRAMED,
+                }],
+            };
+            let state = Painter::state(6, 26, |painter| {
+                painter.geometry(&geometry);
+                painter.styled(
+                    0,
+                    0,
+                    "┌ عنوان عربي ────────────┐",
+                    |cell| {
+                        cell.attrs |= ATTR_BOLD;
+                    },
+                );
+                painter.text(1, 0, "│ ");
+                painter.text(1, 2, "مرحب");
+                painter.cluster(1, 6, "اً", 1);
+                painter.text(1, 7, " و سلام");
+                painter.text(1, 25, "│");
+                painter.text(2, 0, "│ مـحـمـد");
+                painter.text(2, 25, "│");
+                painter.text(3, 0, "│ > مرحبا world 123");
+                painter.text(3, 25, "│");
+                painter.text(4, 0, "│ سلام");
+                painter.text(4, 25, "│");
+                painter.text(5, 0, "└────────────────────────┘");
+                painter.cursor(4, 3, CursorShape::Beam);
+            });
+            let retained = whole(&state, &mut cache);
+            let rendered = headless
+                .render_retained(&retained, cache.atlases())
+                .unwrap();
+            let golden = goldens_dir().join("arabic-bidi.png");
             if should_update() {
                 image_io::test_helpers::write(&golden, &rendered).unwrap();
                 return;

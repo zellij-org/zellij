@@ -1,19 +1,15 @@
+use crate::painting::{PaintStyle, Painted, PaintedLine};
 use crate::status_bar::unstyled_len;
-use ansi_term::{
-    ANSIString, ANSIStrings,
-    Color::{Fixed, RGB},
-    Style,
-};
 
+use crate::painting::Ink;
 use crate::status_bar::LinePart;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::palette_match;
 
 macro_rules! strings {
-    ($ANSIStrings:expr) => {{
-        let strings: &[ANSIString] = $ANSIStrings;
+    ($PaintedLine:expr) => {{
+        let strings: &[Painted] = $PaintedLine;
 
-        let ansi_strings = ANSIStrings(strings);
+        let ansi_strings = PaintedLine(strings);
 
         LinePart {
             part: format!("{}", ansi_strings),
@@ -23,31 +19,37 @@ macro_rules! strings {
     }};
 }
 
-pub fn use_mouse_full(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_2);
+pub fn use_mouse_full(_help: &ModeInfo) -> LinePart {
+    let green_color = Ink::Emphasis(2);
 
     strings!(&[
-        Style::new().paint(" Tip: "),
-        Style::new().fg(green_color).bold().paint("Use the mouse"),
-        Style::new().paint(" to switch pane focus, scroll through the pane scrollbuffer, switch or scroll through the tabs."),
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new().fg(green_color).bold().paint("Use the mouse"),
+        PaintStyle::new().paint(" to switch pane focus, scroll through the pane scrollbuffer, switch or scroll through the tabs."),
     ])
 }
 
-pub fn use_mouse_medium(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_2);
+pub fn use_mouse_medium(_help: &ModeInfo) -> LinePart {
+    let green_color = Ink::Emphasis(2);
 
     strings!(&[
-        Style::new().paint(" Tip: "),
-        Style::new().fg(green_color).bold().paint("Use the mouse"),
-        Style::new().paint(" to switch pane/tabs or scroll through the pane scrollbuffer."),
+        PaintStyle::new().paint(" Tip: "),
+        PaintStyle::new()
+            .fg(green_color)
+            .bold()
+            .paint("Use the mouse"),
+        PaintStyle::new().paint(" to switch pane/tabs or scroll through the pane scrollbuffer."),
     ])
 }
 
-pub fn use_mouse_short(help: &ModeInfo) -> LinePart {
-    let green_color = palette_match!(help.style.colors.text_unselected.emphasis_2);
+pub fn use_mouse_short(_help: &ModeInfo) -> LinePart {
+    let green_color = Ink::Emphasis(2);
 
     strings!(&[
-        Style::new().fg(green_color).bold().paint(" Use the mouse"),
-        Style::new().paint(" to switch pane/tabs or scroll."),
+        PaintStyle::new()
+            .fg(green_color)
+            .bold()
+            .paint(" Use the mouse"),
+        PaintStyle::new().paint(" to switch pane/tabs or scroll."),
     ])
 }

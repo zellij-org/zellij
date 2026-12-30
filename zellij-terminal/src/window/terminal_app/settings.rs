@@ -82,11 +82,16 @@ impl App {
             if let Some(size) = size {
                 self.relayout(size.width, size.height);
             }
-        } else if change.needs_redraw() {
+        } else if change.needs_redraw() && !change.bidi {
             self.retained.mark_everything();
             self.schedule_draw();
         }
-        if change.open_links {
+        if change.bidi {
+            self.retained.mark_everything();
+            self.schedule_draw();
+            self.refresh_hover();
+        }
+        if change.open_links || change.bidi {
             self.refresh_pointer();
         }
         if change.selection && !self.options.shift_drag_selects {

@@ -15,6 +15,7 @@ use std::rc::Rc;
 use zellij_utils::data::{
     HighlightLayer, HighlightStyle, HostTerminalThemeMode, RegexHighlight, Style,
 };
+use zellij_utils::diagnostics::GridDiagnostics;
 use zellij_utils::errors::prelude::*;
 
 use std::{
@@ -455,6 +456,7 @@ fn transfer_rows_from_lines_above_to_viewport(
     viewport: &mut VecDeque<Row>,
     sixel_grid: &mut SixelGrid,
     kitty_grid: &mut KittyGrid,
+    lines_discarded: &mut u64,
     count: usize,
     max_viewport_width: usize,
 ) -> isize {
@@ -507,9 +509,13 @@ fn transfer_rows_from_lines_above_to_viewport(
         lines_added_to_viewport += 1;
     }
     for excess_row in next_lines {
-        if let Some(evicted_row_width) =
-            bounded_push(lines_above, sixel_grid, kitty_grid, excess_row)
-        {
+        if let Some(evicted_row_width) = bounded_push(
+            lines_above,
+            sixel_grid,
+            kitty_grid,
+            lines_discarded,
+            excess_row,
+        ) {
             display_row_delta +=
                 evicted_row_display_row_delta(lines_above, evicted_row_width, max_viewport_width);
         }
@@ -523,15 +529,20 @@ fn transfer_rows_from_viewport_to_lines_above(
     lines_above: &mut VecDeque<Row>,
     sixel_grid: &mut SixelGrid,
     kitty_grid: &mut KittyGrid,
+    lines_discarded: &mut u64,
     count: usize,
     width: usize,
 ) -> isize {
     let mut display_row_delta: isize = 0;
     let drained_lines = std::cmp::min(count, viewport.len());
     for next_line in viewport.drain(..drained_lines) {
-        if let Some(evicted_row_width) =
-            bounded_push(lines_above, sixel_grid, kitty_grid, next_line)
-        {
+        if let Some(evicted_row_width) = bounded_push(
+            lines_above,
+            sixel_grid,
+            kitty_grid,
+            lines_discarded,
+            next_line,
+        ) {
             display_row_delta +=
                 evicted_row_display_row_delta(lines_above, evicted_row_width, width);
         }
@@ -600,6 +611,7 @@ fn bounded_push(
     vec: &mut VecDeque<Row>,
     sixel_grid: &mut SixelGrid,
     kitty_grid: &mut KittyGrid,
+    lines_discarded: &mut u64,
     mut value: Row,
 ) -> Option<usize> {
     value.compress_trailing_blanks();
@@ -627,6 +639,7 @@ fn bounded_push(
                 kitty_grid.drop_first_canonical_anchor_line(first_canonical_row);
             }
             evicted_row_width = Some(line.width_cached());
+            *lines_discarded += 1;
         }
     }
     if vec.len() == vec.capacity() && vec.len() < scroll_buffer_size {
@@ -955,6 +968,16 @@ struct KittyRowSnapshot {
     split_rows: u64,
 }
 
+/// A cursor that a reflow had to pull back onto the last cell of its line, because the cell
+/// it was on would have been on a row the line no longer has (see `resize_and_reflow`).
+#[derive(Clone, Copy, Debug)]
+struct CursorPulledBackByReflow {
+    /// where the reflow put the cursor in its canonical line
+    index_in_line: usize,
+    /// where the cursor was in its canonical line before the reflow
+    original_index_in_line: usize,
+}
+
 #[derive(Clone)]
 pub struct Grid {
     pub(crate) lines_above: VecDeque<Row>,
@@ -983,6 +1006,9 @@ pub struct Grid {
     pub changed_colors: Option<[Option<AnsiCode>; 256]>,
     pub should_render: bool,
     pub change_counter: u64,
+    // kept until the program writes to the pane, so that the next reflow can put the cursor
+    // back where it was instead of where the previous reflow had to pull it
+    cursor_pulled_back_by_reflow: Option<CursorPulledBackByReflow>,
     pub lock_renders: bool,
     render_lock_opened_at: Option<std::time::Instant>,
     pub cursor_key_mode: bool, // DECCKM - when set, cursor keys should send ANSI direction codes (eg. "OD") instead of the arrow keys (eg. "[D")
@@ -1005,6 +1031,9 @@ pub struct Grid {
     pub ring_bell: bool,
     scrollback_display_rows: usize,
     scrollback_epoch: u64,
+    /// Rows dropped from the front of `lines_above` at the scrollback limit,
+    /// since the pane was created.
+    lines_discarded: u64,
     pub mouse_mode: MouseMode,
     pub mouse_tracking: MouseTracking,
     pub focus_event_tracking: bool,
@@ -1089,7 +1118,7 @@ impl Grid {
 /// Extract the RGB triple from an `AnsiCode`, or `None` for any
 /// other variant. Used at the ingress points that populate
 /// `Grid::pane_default_{fg,bg}` to keep those fields narrow to
-/// literal RGB.
+/// literal RGB, and to answer OSC 4 queries from the pane palette.
 fn rgb_of_ansi_code(code: AnsiCode) -> Option<(u8, u8, u8)> {
     match code {
         AnsiCode::RgbCode(rgb) => Some(rgb),
@@ -1101,11 +1130,11 @@ fn rgb_to_hex_string((r, g, b): (u8, u8, u8)) -> String {
     format!("#{:02x}{:02x}{:02x}", r, g, b)
 }
 
-/// Format an RGB triple as the body of an OSC 10/11 reply —
+/// Format an RGB triple as the body of an OSC 4/10/11 reply —
 /// `rgb:RRRR/GGGG/BBBB` per xterm's ctlseqs, where each 8-bit
 /// component is widened to the 16-bit hex form by repetition
 /// (`0xAB` → `0xABAB`).
-fn osc_color_reply_body((r, g, b): (u8, u8, u8)) -> String {
+pub(crate) fn osc_color_reply_body((r, g, b): (u8, u8, u8)) -> String {
     let expand = |c: u8| (c as u16) * 0x0101;
     format!("rgb:{:04x}/{:04x}/{:04x}", expand(r), expand(g), expand(b))
 }
@@ -1377,6 +1406,7 @@ impl Grid {
             height: rows,
             should_render: true,
             change_counter: 0,
+            cursor_pulled_back_by_reflow: None,
             cursor_key_mode: false,
             bracketed_paste_mode: false,
             erasure_mode: false,
@@ -1401,6 +1431,7 @@ impl Grid {
             link_handler,
             ring_bell: false,
             scrollback_display_rows: 0,
+            lines_discarded: 0,
             mouse_mode: MouseMode::default(),
             mouse_tracking: MouseTracking::default(),
             focus_event_tracking: false,
@@ -1475,7 +1506,7 @@ impl Grid {
     pub fn update_line_for_rendering(&mut self, line_index: usize) {
         self.output_buffer.update_line(line_index);
     }
-    pub fn advance_to_next_tabstop(&mut self, styles: RcCharacterStyles) {
+    pub fn advance_to_next_tabstop(&mut self) {
         let next_tabstop = self
             .horizontal_tabstops
             .iter()
@@ -1489,9 +1520,7 @@ impl Grid {
                 self.cursor.x = self.width.saturating_sub(1);
             },
         }
-        let mut empty_character = EMPTY_TERMINAL_CHARACTER;
-        empty_character.styles = styles;
-        self.pad_current_line_until(self.cursor.x, empty_character);
+        self.pad_current_line_until(self.cursor.x, EMPTY_TERMINAL_CHARACTER);
         self.output_buffer.update_line(self.cursor.y);
     }
     pub fn move_to_previous_tabstop(&mut self) {
@@ -1781,6 +1810,7 @@ impl Grid {
                 &mut self.viewport,
                 &mut self.sixel_grid,
                 &mut self.kitty_grid,
+                &mut self.lines_discarded,
                 1,
                 self.width,
             );
@@ -1801,7 +1831,9 @@ impl Grid {
     }
     pub fn scroll_down_one_line(&mut self) -> bool {
         let mut found_something = false;
-        if !self.lines_below.is_empty()
+        if !self.lines_below.is_empty() && self.viewport.len() != self.height {
+            self.fit_scrolled_viewport_to_height();
+        } else if !self.lines_below.is_empty()
             && self.viewport.len() == self.height
             && !self.viewport.is_empty()
         {
@@ -1818,6 +1850,7 @@ impl Grid {
                 &mut self.lines_above,
                 &mut self.sixel_grid,
                 &mut self.kitty_grid,
+                &mut self.lines_discarded,
                 line_to_push_up,
             );
             let mut display_row_delta = 1;
@@ -1852,6 +1885,40 @@ impl Grid {
         }
         found_something
     }
+    /// Move the viewport toward `height` rows so scrolling down can reach the bottom.
+    /// Growing beyond available scrollback can leave it too short; a line feed below
+    /// the scroll region can leave it too tall. Cursor positions are relative to the
+    /// unscrolled viewport and must shift with rows added below or removed above.
+    fn fit_scrolled_viewport_to_height(&mut self) {
+        let rows_before = self.viewport.len();
+        if rows_before < self.height {
+            transfer_rows_from_lines_below_to_viewport(
+                &mut self.lines_below,
+                &mut self.viewport,
+                1,
+                self.width,
+            );
+        } else {
+            let display_row_delta = transfer_rows_from_viewport_to_lines_above(
+                &mut self.viewport,
+                &mut self.lines_above,
+                &mut self.sixel_grid,
+                &mut self.kitty_grid,
+                &mut self.lines_discarded,
+                rows_before - self.height,
+                self.width,
+            );
+            self.apply_scrollback_display_row_delta(display_row_delta);
+        }
+        // not necessarily +/-1: moving rows from below can rewrap the line at the bottom
+        let row_delta = self.viewport.len() as isize - rows_before as isize;
+        self.cursor.y = self.cursor.y.saturating_add_signed(row_delta);
+        if let Some(saved_cursor_position) = self.saved_cursor_position.as_mut() {
+            saved_cursor_position.y = saved_cursor_position.y.saturating_add_signed(row_delta);
+        }
+        self.kitty_reanchor_all_from_pixels();
+        self.output_buffer.update_all_lines();
+    }
     pub fn force_change_size(&mut self, new_rows: usize, new_columns: usize) {
         self.resize_and_reflow(new_rows, new_columns, true);
     }
@@ -1868,6 +1935,11 @@ impl Grid {
     }
     pub fn note_change(&mut self) {
         self.change_counter = self.change_counter.wrapping_add(1);
+    }
+    /// The program is writing to the pane and may move the cursor itself, so where a reflow
+    /// pulled it back from no longer tells us where the program thinks it is.
+    pub fn forget_cursor_pulled_back_by_reflow(&mut self) {
+        self.cursor_pulled_back_by_reflow = None;
     }
     pub fn will_render_all_lines(&self) -> bool {
         self.output_buffer.renders_all_lines()
@@ -1894,7 +1966,17 @@ impl Grid {
         let cursors = if force_rewrap || new_columns != self.width {
             self.horizontal_tabstops = create_horizontal_tabstops(new_columns);
             let mut cursor_canonical_line_index = self.cursor_canonical_line_index();
-            let cursor_index_in_canonical_line = self.cursor_index_in_canonical_line();
+            let cursor_index_in_canonical_line = {
+                let index_in_line = self.cursor_index_in_canonical_line();
+                // if the previous reflow pulled the cursor back and it hasn't moved since, we
+                // start from where it was before that, or it would stay pulled back for good
+                match self.cursor_pulled_back_by_reflow.take() {
+                    Some(pulled_back) if pulled_back.index_in_line == index_in_line => {
+                        pulled_back.original_index_in_line
+                    },
+                    _ => index_in_line,
+                }
+            };
             let saved_cursor_index_in_canonical_line = self.saved_cursor_index_in_canonical_line();
             let mut saved_cursor_canonical_line_index = self
                 .saved_cursor_position
@@ -1998,6 +2080,11 @@ impl Grid {
                     .saturating_sub((cursor_line_last_y - cursor_line_first_y) * new_columns);
                 new_cursor_y = cursor_line_last_y;
                 new_cursor_x = offset_in_last_row.min(new_columns.saturating_sub(1));
+                self.cursor_pulled_back_by_reflow = Some(CursorPulledBackByReflow {
+                    index_in_line: (cursor_line_last_y - cursor_line_first_y) * new_columns
+                        + new_cursor_x,
+                    original_index_in_line: cursor_index_in_canonical_line,
+                });
             }
             let saved_cursor_x_coordinates = match (
                 saved_cursor_index_in_canonical_line.as_ref(),
@@ -2065,6 +2152,7 @@ impl Grid {
                         &mut self.viewport,
                         &mut self.sixel_grid,
                         &mut self.kitty_grid,
+                        &mut self.lines_discarded,
                         row_count_to_transfer,
                         new_columns,
                     );
@@ -2093,6 +2181,7 @@ impl Grid {
                         &mut self.lines_above,
                         &mut self.sixel_grid,
                         &mut self.kitty_grid,
+                        &mut self.lines_discarded,
                         row_count_to_transfer,
                         new_columns,
                     );
@@ -3215,6 +3304,9 @@ impl Grid {
         let mut empty_character = EMPTY_TERMINAL_CHARACTER;
         empty_character.styles = empty_char_style;
         let pad_until = std::cmp::min(self.width, self.cursor.x + count);
+        // Cells between the end of the row and the cursor are not erased, so they must not get the
+        // erase style.
+        self.pad_current_line_until(self.cursor.x, EMPTY_TERMINAL_CHARACTER);
         self.pad_current_line_until(pad_until, empty_character.clone());
         if let Some(current_row) = self.viewport.get_mut(self.cursor.y) {
             for i in 0..count {
@@ -4333,6 +4425,7 @@ impl Grid {
             &mut self.lines_above,
             &mut self.sixel_grid,
             &mut self.kitty_grid,
+            &mut self.lines_discarded,
             count,
             width,
         );
@@ -4942,6 +5035,44 @@ impl Grid {
     pub fn is_alternate_mode_active(&self) -> bool {
         self.alternate_screen_state.is_some()
     }
+    /// Walks every line of history to count its cells: linear in the
+    /// scrollback, paid only when a diagnostics report asks for panes or
+    /// memory. See `DiagnosticsSection::Panes` for what that costs.
+    pub fn diagnostics(&self) -> GridDiagnostics {
+        // The alternate screen keeps the primary screen's history aside and
+        // has none of its own.
+        let history_held_aside = self
+            .alternate_screen_state
+            .as_ref()
+            .map(|state| &state.lines_above);
+        let history = self
+            .lines_above
+            .iter()
+            .chain(self.lines_below.iter())
+            .chain(history_held_aside.into_iter().flatten());
+        let (scrollback_lines, scrollback_cells) = history
+            .fold((0usize, 0usize), |(lines, cells), row| {
+                (lines + 1, cells + row.columns.len())
+            });
+        // Rows store only their non-blank cells; styles and grapheme clusters
+        // are shared and not counted.
+        let scrollback_bytes_estimate = scrollback_lines * std::mem::size_of::<Row>()
+            + scrollback_cells * std::mem::size_of::<TerminalCharacter>();
+        let scrollback_limit = SCROLL_BUFFER_SIZE
+            .get()
+            .copied()
+            .unwrap_or(DEFAULT_SCROLL_BUFFER_SIZE);
+        GridDiagnostics {
+            viewport_rows: self.height as u32,
+            viewport_cols: self.width as u32,
+            scrollback_lines: scrollback_lines as u64,
+            scrollback_limit: scrollback_limit as u64,
+            scrollback_cells: scrollback_cells as u64,
+            scrollback_bytes_estimate: scrollback_bytes_estimate as u64,
+            lines_discarded: self.lines_discarded,
+            in_alternate_screen: self.is_alternate_mode_active(),
+        }
+    }
     pub fn focus_event(&self) -> Option<String> {
         if self.focus_event_tracking {
             Some("\u{1b}[I".into())
@@ -5392,7 +5523,7 @@ impl Handler for Grid {
             },
             9 => {
                 // tab
-                self.advance_to_next_tabstop(self.cursor.pending_styles.clone());
+                self.advance_to_next_tabstop();
             },
             10 | 11 | 12 => {
                 // 0a, newline
@@ -5575,33 +5706,63 @@ impl Handler for Grid {
 
             // Set color index.
             b"4" => {
+                let palette_before = self.changed_colors;
+                let mut queried = vec![];
                 for chunk in params[1..].chunks(2) {
                     let index = chunk.get(0).and_then(|index| parse_number(index));
                     let color = chunk.get(1).and_then(|color| xparse_color(color));
                     if let (Some(i), Some(c)) = (index, color) {
-                        if self.changed_colors.is_none() {
-                            self.changed_colors = Some([None; 256]);
-                        }
-                        self.changed_colors.as_mut().unwrap()[i as usize] = Some(c);
-                        return;
-                    } else if chunk.get(1).as_ref().and_then(|c| c.get(0)) == Some(&b'?') {
-                        if let Some(index) = index {
-                            // Forward palette-register queries to the
-                            // host — apps want the actual host palette,
-                            // not Zellij's cached copy. (Zellij's cache
-                            // still auto-refreshes via double-dispatch
-                            // when the host's reply comes back.)
-                            self.pending_forwarded_queries.push(
-                                crate::host_query::HostQuery::PaletteRegister {
-                                    index,
-                                    terminator:
-                                        crate::host_query::OscTerminator::from_bell_terminated(
-                                            bell_terminated,
-                                        ),
-                                },
-                            );
-                        }
+                        self.changed_colors.get_or_insert([None; 256])[i as usize] = Some(c);
+                    } else if let (Some(index), Some(b'?')) =
+                        (index, chunk.get(1).and_then(|c| c.first()).copied())
+                    {
+                        // the color as of this point in the sequence, which
+                        // may set it again further on
+                        let pane_color = self
+                            .changed_colors
+                            .as_ref()
+                            .and_then(|changed_colors| changed_colors[index as usize])
+                            .and_then(rgb_of_ansi_code);
+                        queried.push((index, pane_color));
                     }
+                }
+                // Answer from the pane only if it set every color asked for
+                // (as OSC 10/11 do). Otherwise every query goes to the host,
+                // so the replies keep the order they were asked in, and
+                // Screen answers the ones the pane set with the pane's color.
+                let pane_replies: Option<Vec<_>> = queried
+                    .iter()
+                    .map(|&(index, pane_color)| pane_color.map(|rgb| (index, rgb)))
+                    .collect();
+                if let Some(pane_replies) = pane_replies {
+                    for (index, rgb) in pane_replies {
+                        let reply = format!(
+                            "\u{1b}]4;{};{}{}",
+                            index,
+                            osc_color_reply_body(rgb),
+                            terminator
+                        );
+                        self.pending_messages_to_pty.push(reply.into_bytes());
+                    }
+                } else {
+                    // Forward palette-register queries to the host — apps
+                    // want the actual host palette, not Zellij's cached copy.
+                    // (Zellij's cache still auto-refreshes via double-dispatch
+                    // when the host's reply comes back.)
+                    for (index, pane_color) in queried {
+                        self.pending_forwarded_queries.push(
+                            crate::host_query::HostQuery::PaletteRegister {
+                                index,
+                                terminator: crate::host_query::OscTerminator::from_bell_terminated(
+                                    bell_terminated,
+                                ),
+                                pane_color,
+                            },
+                        );
+                    }
+                }
+                if self.changed_colors != palette_before {
+                    self.output_buffer.update_all_lines();
                 }
             },
 
@@ -5755,32 +5916,17 @@ impl Handler for Grid {
 
             // Reset color index.
             b"104" => {
-                // Reset all color indexes when no parameters are given.
-                if params.len() == 1 {
+                let palette_before = self.changed_colors;
+                // `104` and `104;` reset every color, like xterm.
+                if params[1..].iter().all(|param| param.is_empty()) {
                     self.changed_colors = None;
-                    return;
-                }
-
-                // Reset color indexes given as parameters.
-                for param in &params[1..] {
-                    if let Some(index) = parse_number(param) {
-                        if self.changed_colors.is_some() {
-                            self.changed_colors.as_mut().unwrap()[index as usize] = None
-                        }
+                } else if let Some(changed_colors) = self.changed_colors.as_mut() {
+                    for index in params[1..].iter().filter_map(|param| parse_number(param)) {
+                        changed_colors[index as usize] = None;
                     }
                 }
-
-                // Reset all color indexes when no parameters are given.
-                if params.len() == 1 {
-                    // TBD - reset all color changes - currently unsupported
-                    return;
-                }
-
-                // Reset color indexes given as parameters.
-                for param in &params[1..] {
-                    if let Some(_index) = parse_number(param) {
-                        // TBD - reset color index - currently unimplemented
-                    }
+                if self.changed_colors != palette_before {
+                    self.output_buffer.update_all_lines();
                 }
             },
 
@@ -6255,7 +6401,9 @@ impl Handler for Grid {
                     }
                 }
             }
-        } else if c == 'r' {
+        } else if c == 'r' && intermediates.is_empty() {
+            // DECSTBM. With intermediates this is something else, e.g. XTRESTORE (CSI ? Pm r)
+            // or DECCARA (CSI ... $ r), which we don't support and fall through to the end.
             if params.value_count() > 1 {
                 let top = (next_param_or(1) as usize).saturating_sub(1);
                 let bottom = params_iter
@@ -6369,7 +6517,8 @@ impl Handler for Grid {
                 let count = next_param_or(1);
                 self.rotate_scroll_region_down(count);
             }
-        } else if c == 's' {
+        } else if c == 's' && intermediates.is_empty() {
+            // SCOSC. XTSAVE (CSI ? Pm s) must not touch the saved cursor.
             self.save_cursor_position();
         } else if c == 'u' && intermediates == &[b'>'] {
             // Zellij only supports the first "progressive enhancement" layer of the kitty keyboard
@@ -6437,7 +6586,7 @@ impl Handler for Grid {
             self.move_cursor_to_beginning_of_line();
         } else if c == 'I' {
             for _ in 0..next_param_or(1) {
-                self.advance_to_next_tabstop(self.cursor.pending_styles.clone());
+                self.advance_to_next_tabstop();
             }
         } else if c == 'q' {
             let first_intermediate_is_space = matches!(intermediates.get(0), Some(b' '));
@@ -7550,6 +7699,10 @@ mod grapheme_ui_component_tests;
 #[cfg(test)]
 #[path = "./unit/grapheme_grid_tests.rs"]
 mod grapheme_grid_tests;
+
+#[cfg(test)]
+#[path = "./unit/ui_component_style_tests.rs"]
+mod ui_component_style_tests;
 
 #[cfg(test)]
 mod osc7_parser_tests {

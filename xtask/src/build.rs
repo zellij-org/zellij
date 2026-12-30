@@ -119,7 +119,7 @@ fn plugin_asset_path(plugin_name: &str) -> PathBuf {
 
 fn newest_plugin_source_time() -> Option<std::time::SystemTime> {
     let root = crate::project_root();
-    ["default-plugins", "zellij-tile", "zellij-tile-utils"]
+    ["default-plugins", "zellij-tile"]
         .iter()
         .filter_map(|dir| newest_file_time(&root.join(dir)))
         .max()
@@ -252,30 +252,29 @@ pub fn proto(sh: &Shell) -> anyhow::Result<()> {
     Ok(())
 }
 
+pub fn manpage(sh: &Shell) -> anyhow::Result<()> {
+    let msg = ">> Generating man pages";
+    crate::status(msg);
+    println!("{}", msg);
+
+    let out_dir = crate::target_dir().join("man");
+    let cargo = crate::cargo()?;
+    let _pd = sh.push_dir(crate::project_root());
+    cmd!(
+        sh,
+        "{cargo} run --quiet --no-default-features --features disable_automatic_asset_installation -- setup --generate-man-pages {out_dir}"
+    )
+    .run()
+    .context("failed to generate man pages")?;
+    println!("Man pages written to {}", out_dir.display());
+    Ok(())
+}
+
 fn run_proto_codegen(sh: &Shell, force: bool) {
     let zellij_utils_basedir = crate::project_root().join("zellij-utils");
     let _pd = sh.push_dir(&zellij_utils_basedir);
 
-    let specs: &[(&str, &str, &str)] = &[
-        ("assets/prost", "src/plugin_api", "generated_plugin_api.rs"),
-        (
-            "assets/prost_ipc",
-            "src/client_server_contract",
-            "generated_client_server_api.rs",
-        ),
-        (
-            "assets/prost_web_server",
-            "src/web_server_contract",
-            "generated_web_server_api.rs",
-        ),
-        (
-            "assets/prost_nested_session",
-            "src/nested_session_contract",
-            "generated_nested_session_api.rs",
-        ),
-    ];
-
-    for (out_subdir, src_subdir, include_file) in specs {
+    for (out_subdir, src_subdir, include_file) in crate::protobuf_codegen::PROTOBUF_SETS {
         let out_dir = sh.current_dir().join(out_subdir);
         let src_dir = sh.current_dir().join(src_subdir);
         std::fs::create_dir_all(&out_dir).unwrap();
@@ -284,33 +283,18 @@ fn run_proto_codegen(sh: &Shell, force: bool) {
             .join(include_file)
             .metadata()
             .and_then(|m| m.modified());
-        let mut proto_files = vec![];
         let mut needs_regeneration = force;
 
-        for entry in std::fs::read_dir(&src_dir).unwrap() {
-            let entry_path = entry.unwrap().path();
-            if entry_path.is_file()
-                && entry_path
-                    .extension()
-                    .map(|e| e == "proto")
-                    .unwrap_or(false)
-            {
-                let modified = entry_path.metadata().and_then(|m| m.modified());
-                needs_regeneration |= match (&last_generated, modified) {
-                    (Ok(last_generated), Ok(modified)) => modified > *last_generated,
-                    // Couldn't read some metadata, assume needs update
-                    _ => true,
-                };
-                proto_files.push(entry_path.display().to_string());
-            }
+        for entry_path in crate::protobuf_codegen::proto_files(&src_dir).unwrap() {
+            let modified = entry_path.metadata().and_then(|m| m.modified());
+            needs_regeneration |= match (&last_generated, modified) {
+                (Ok(last_generated), Ok(modified)) => modified > *last_generated,
+                _ => true,
+            };
         }
-        proto_files.sort();
 
         if needs_regeneration {
-            let mut prost = prost_build::Config::new();
-            prost.out_dir(&out_dir);
-            prost.include_file(include_file);
-            prost.compile_protos(&proto_files, &[src_dir]).unwrap();
+            crate::protobuf_codegen::generate(&src_dir, &out_dir, include_file).unwrap();
         }
     }
 }

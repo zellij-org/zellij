@@ -1,0 +1,16 @@
+---
+source: zellij-server/src/panes/plugin_pane.rs
+expression: styled_screen_of(&pane)
+---
+ 0 │                                                            │
+   │............................................................│
+ 1 │ERROR:  first line                                          │
+   │aaaaaaa.....................................................│
+ 2 │second line                                                 │
+   │............................................................│
+ 3 │ERROR IN PLUGIN - check logs for more info                  │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..................│
+ 4 │                                                            │
+   │............................................................│
+
+a: fg=idx(210) bold

@@ -1,0 +1,160 @@
+---
+source: default-plugins/bars/src/render_tests/logic.rs
+expression: report.finish()
+---
+== Resize
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │............................................................│
+ 3 │                                                            │
+   │............................................................│
+ 4 │                                                            │
+   │............................................................│
+ 5 │                                                            │
+   │............................................................│
+ 6 │                                                            │
+   │.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..│
+ 7 │ <+->/<Alt +>/<Alt ->/<Alt => - Increase or decrease size   │
+   │.bbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccccccccccccccccc..│
+ 8 │ <hjkl>/<←↓↑→>                - Increase size in direction  │
+   │.bbbbbbbbbbbbbcccccccccccccccccccccccccccccccccccccccccccc..│
+ 9 │ <HJKL>                       - Decrease size in direction  │
+   │.bbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc..│
+10 │                                                            │
+   │............................................................│
+11 │                                                            │
+   │............................................................│
+12 │                                                            │
+   │............................................................│
+13 │                                                            │
+   │............................................................│
+14 │                                                            │
+   │............................................................│
+15 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+tooltip regions
+row 7 2..3 [Resize { resize: Increase, direction: None }]
+row 7 3..4 [Resize { resize: Decrease, direction: None }]
+row 7 6..13 [Resize { resize: Increase, direction: None }]
+row 7 14..21 [Resize { resize: Decrease, direction: None }]
+row 7 22..29 [Resize { resize: Increase, direction: None }]
+row 8 2..3 [Resize { resize: Increase, direction: Some(Left) }]
+row 8 3..4 [Resize { resize: Increase, direction: Some(Down) }]
+row 8 4..5 [Resize { resize: Increase, direction: Some(Up) }]
+row 8 5..6 [Resize { resize: Increase, direction: Some(Right) }]
+row 8 9..10 [Resize { resize: Increase, direction: Some(Left) }]
+row 8 10..11 [Resize { resize: Increase, direction: Some(Down) }]
+row 8 11..12 [Resize { resize: Increase, direction: Some(Up) }]
+row 8 12..13 [Resize { resize: Increase, direction: Some(Right) }]
+row 9 2..3 [Resize { resize: Decrease, direction: Some(Left) }]
+row 9 3..4 [Resize { resize: Decrease, direction: Some(Down) }]
+row 9 4..5 [Resize { resize: Decrease, direction: Some(Up) }]
+row 9 5..6 [Resize { resize: Decrease, direction: Some(Right) }]
+
+== Pane
+ 0 │                                                            │
+   │............................................................│
+ 1 │                                                            │
+   │............................................................│
+ 2 │                                                            │
+   │aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa│
+ 3 │<n>/<Alt n>                                   - New pane    │
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 4 │<hjkl>/<←↓↑→>/<Alt ↓>/<Alt ↑>/<Alt j>/<Alt k> - Move focus  │
+   │bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbccccccccccccccc│
+ 5 │<x>                                           - Close pane  │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 6 │<c>                                           - Rename pane │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 7 │<f>                                           - Toggle fulls│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 8 │<Alt f>/<w>                                   - Show/hide fl│
+   │bbbbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccc│
+ 9 │<e>                                           - Float or emb│
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+10 │<Shift z>                                     - Show/hide ba│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+11 │<s>                                           - New stacked │
+   │bbbccccccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+12 │<Shift s>                                     - Show stack t│
+   │bbbbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccc│
+13 │<d>/<r>                                       - Split right/│
+   │bbbbbbbccccccccccccccccccccccccccccccccccccccccccccccccccccc│
+14 │down                                                        │
+   │ccccccccccccccccccccc.......................................│
+15 │                                                            │
+   │............................................................│
+
+a: fg=table_title.base bold
+b: fg=table_cell_unselected.e3 bold
+c: fg=table_cell_unselected.base bold
+tooltip regions
+row 3 0..3 [NewPane { direction: None, pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+row 3 4..11 [NewPane { direction: None, pane_name: None, start_suppressed: false }]
+row 4 1..2 [MoveFocus { direction: Left }]
+row 4 2..3 [MoveFocus { direction: Down }]
+row 4 3..4 [MoveFocus { direction: Up }]
+row 4 4..5 [MoveFocus { direction: Right }]
+row 4 8..9 [MoveFocus { direction: Left }]
+row 4 9..10 [MoveFocus { direction: Down }]
+row 4 10..11 [MoveFocus { direction: Up }]
+row 4 11..12 [MoveFocus { direction: Right }]
+row 4 14..21 [MoveFocus { direction: Down }]
+row 4 22..29 [MoveFocus { direction: Up }]
+row 4 30..37 [MoveFocus { direction: Down }]
+row 4 38..45 [MoveFocus { direction: Up }]
+row 5 0..3 [CloseFocus, SwitchToMode { input_mode: Normal }]
+row 5 46..58 [CloseFocus, SwitchToMode { input_mode: Normal }]
+row 6 0..3 [SwitchToMode { input_mode: RenamePane }, PaneNameInput { input: [0] }]
+row 6 46..59 [SwitchToMode { input_mode: RenamePane }, PaneNameInput { input: [0] }]
+row 7 0..3 [ToggleFocusFullscreen, SwitchToMode { input_mode: Normal }]
+row 7 46..65 [ToggleFocusFullscreen, SwitchToMode { input_mode: Normal }]
+row 8 0..7 [ToggleFloatingPanes]
+row 8 8..11 [ToggleFloatingPanes, SwitchToMode { input_mode: Normal }]
+row 9 0..3 [TogglePaneEmbedOrFloating, SwitchToMode { input_mode: Normal }]
+row 9 46..62 [TogglePaneEmbedOrFloating, SwitchToMode { input_mode: Normal }]
+row 10 0..9 [ToggleBars { bars: [] }, SwitchToMode { input_mode: Normal }]
+row 10 46..62 [ToggleBars { bars: [] }, SwitchToMode { input_mode: Normal }]
+row 11 0..3 [NewStackedPane { command: None, pane_name: None, near_current_pane: false, no_focus: false, tab_id: None }, SwitchToMode { input_mode: Normal }]
+row 11 46..64 [NewStackedPane { command: None, pane_name: None, near_current_pane: false, no_focus: false, tab_id: None }, SwitchToMode { input_mode: Normal }]
+row 12 0..9 [ToggleStackListOrientation, SwitchToMode { input_mode: Normal }]
+row 12 46..81 [ToggleStackListOrientation, SwitchToMode { input_mode: Normal }]
+row 13 0..3 [NewPane { direction: Some(Down), pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+row 13 4..7 [NewPane { direction: Some(Right), pane_name: None, start_suppressed: false }, SwitchToMode { input_mode: Normal }]
+
+== Normal
+ 0 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+ 1 │                                                Ctrl g  Lock  p  Pane  t  Tab  r  Resize  m  Move  s  Scroll  o  Session  Ctrl q  Quit                                                  │
+   │................................................aaaaaaabccccccdaaabccccccdaaabcccccdaaabccccccccdaaabccccccdaaabccccccccdaaabcccccccccdaaaaaaaabccccccd.................................................│
+ 2 │                                                                                                                                                                                                        │
+   │........................................................................................................................................................................................................│
+
+a: fg=text_unselected.e3 bg=text_unselected.bg bold
+b: fg=text_unselected.bg bg=ribbon_unselected.bg bold
+c: fg=ribbon_unselected.base bg=ribbon_unselected.bg bold
+d: fg=ribbon_unselected.bg bg=text_unselected.bg bold
+tooltip regions
+row 1 48..54 [SwitchToMode { input_mode: Locked }]
+row 1 55..63 [SwitchToMode { input_mode: Locked }]
+row 1 64..65 [SwitchToMode { input_mode: Pane }]
+row 1 66..74 [SwitchToMode { input_mode: Pane }]
+row 1 75..76 [SwitchToMode { input_mode: Tab }]
+row 1 77..84 [SwitchToMode { input_mode: Tab }]
+row 1 85..86 [SwitchToMode { input_mode: Resize }]
+row 1 87..97 [SwitchToMode { input_mode: Resize }]
+row 1 98..99 [SwitchToMode { input_mode: Move }]
+row 1 100..108 [SwitchToMode { input_mode: Move }]
+row 1 109..110 [SwitchToMode { input_mode: Scroll }]
+row 1 111..121 [SwitchToMode { input_mode: Scroll }]
+row 1 122..123 [SwitchToMode { input_mode: Session }]
+row 1 124..135 [SwitchToMode { input_mode: Session }]
+row 1 136..142 [Quit]
+row 1 143..151 [Quit]

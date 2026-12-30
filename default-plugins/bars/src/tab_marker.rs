@@ -1,7 +1,6 @@
-use ansi_term::ANSIString;
+use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 use zellij_tile::prelude::*;
-use zellij_tile_utils::style;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TabMarker {
@@ -44,20 +43,14 @@ impl TabMarker {
         )
     }
 
-    fn style(&self, color: PaletteColor, background: PaletteColor) -> ansi_term::Style {
-        let base = style!(color, background);
+    pub fn decorate(&self, text: Text, range: Range<usize>) -> Text {
         if self.muted {
-            base.dimmed()
+            text.unbold_range(range.clone()).dim_keep_color_range(range)
         } else if self.is_urgent() {
-            base.bold()
+            text
         } else {
-            base
+            text.unbold_range(range)
         }
-    }
-
-    pub fn paint(&self, color: PaletteColor, background: PaletteColor) -> ANSIString<'static> {
-        self.style(color, background)
-            .paint(format!("{} ", self.symbol))
     }
 }
 
@@ -112,20 +105,27 @@ mod tests {
     }
 
     #[test]
-    fn marks_use_the_tab_text_colour_and_only_urgent_ones_are_bold() {
-        let text = PaletteColor::Rgb((11, 11, 11));
-        let background = PaletteColor::Rgb((150, 220, 90));
-        let expected = style!(text, background);
+    fn marks_keep_the_tab_text_colour_and_only_urgent_ones_are_bold() {
         let cases = [
-            (AttentionStatus::NeedsYou, false, expected.bold()),
-            (AttentionStatus::Failed, false, expected.bold()),
-            (AttentionStatus::Done, false, expected),
-            (AttentionStatus::Working, false, expected),
-            (AttentionStatus::NeedsYou, true, expected.dimmed()),
+            (AttentionStatus::NeedsYou, false, Text::from("● ")),
+            (AttentionStatus::Failed, false, Text::from("✗ ")),
+            (
+                AttentionStatus::Done,
+                false,
+                Text::from("✓ ").unbold_range(0..2),
+            ),
+            (
+                AttentionStatus::NeedsYou,
+                true,
+                Text::from("⊘ ")
+                    .unbold_range(0..2)
+                    .dim_keep_color_range(0..2),
+            ),
         ];
-        for (status, muted, style) in cases {
+        for (status, muted, expected) in cases {
             let marker = TabMarker::for_tab(&tab(status, muted, false), false).unwrap();
-            assert_eq!(marker.style(text, background), style, "{:?}", status);
+            let decorated = marker.decorate(Text::from(format!("{} ", marker.symbol)), 0..2);
+            assert_eq!(decorated.serialize(), expected.serialize(), "{:?}", status);
         }
     }
 

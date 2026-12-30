@@ -51,10 +51,23 @@ impl Window {
         sender
             .send_client_msg(handshake.message)
             .expect("failed to send the attach message");
+        let (drawn_sender, drawn) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("copy_key_window_reader".to_owned())
-            .spawn(move || while receiver.recv_server_msg().is_some() {})
+            .spawn(move || {
+                while let Some((message, _)) = receiver.recv_server_msg() {
+                    if matches!(
+                        message,
+                        ServerToClientMsg::Render { .. } | ServerToClientMsg::RenderFrame { .. }
+                    ) {
+                        let _ = drawn_sender.send(());
+                    }
+                }
+            })
             .unwrap();
+        drawn
+            .recv_timeout(zellij_integration_tests::default_timeout())
+            .expect("the window was never drawn, so it is not in a tab yet");
         Window { sender }
     }
 

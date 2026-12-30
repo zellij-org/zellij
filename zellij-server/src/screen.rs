@@ -37,8 +37,10 @@ use std::str;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::diagnostics::{self, DiagnosticsReplyTo};
 use crate::route::NotificationEnd;
 use crate::SharedKeybinds;
+use zellij_utils::diagnostics::{DiagnosticsReport, DiagnosticsRequest, DiagnosticsSection};
 
 mod attention;
 mod event_subscribers;
@@ -768,7 +770,12 @@ pub enum ScreenInstruction {
         bool,
     ), // Option<String> is an
     // optional pane title, first bool is skip cache, second bool is close_replaced_pane
-    StartOrReloadPluginPane(RunPluginOrAlias, Option<String>, Option<NotificationEnd>),
+    StartOrReloadPluginPane(
+        RunPluginOrAlias,
+        Option<String>,
+        ClientId,
+        Option<NotificationEnd>,
+    ),
     AddPlugin(
         Option<bool>, // should_float
         bool,         // should be opened in place
@@ -955,6 +962,7 @@ pub enum ScreenInstruction {
         completion_tx: Option<NotificationEnd>,
     },
     ListClientsToPlugin(PluginId, ClientId),
+    RequestDiagnostics(DiagnosticsRequest, DiagnosticsReplyTo),
     TogglePanePinned(ClientId, Option<NotificationEnd>),
     SetFloatingPanePinned(PaneId, bool),
     StackPanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
@@ -1575,6 +1583,7 @@ impl From<&ScreenInstruction> for ScreenContext {
                 ScreenContext::BreakPanesToTabWithIndex
             },
             ScreenInstruction::ListClientsToPlugin(..) => ScreenContext::ListClientsToPlugin,
+            ScreenInstruction::RequestDiagnostics(..) => ScreenContext::RequestDiagnostics,
             ScreenInstruction::TogglePanePinned(..) => ScreenContext::TogglePanePinned,
             ScreenInstruction::SetFloatingPanePinned(..) => ScreenContext::SetFloatingPanePinned,
             ScreenInstruction::StackPanes(..) => ScreenContext::StackPanes,
@@ -3812,6 +3821,7 @@ impl Screen {
         if state.in_flight != Some(seq) {
             return Ok(());
         }
+        state.last_ack_rtt = state.in_flight_since.map(|since| since.elapsed());
         state.disarm();
         if state.overlay.is_dirty() {
             let next_seq = state.allocate_seq();
@@ -4176,7 +4186,9 @@ impl Screen {
             let PendingForwardEntry { pane_id, query } = entry;
             match pane_id {
                 PaneId::Terminal(_) => {
-                    let payload = if reply_bytes.is_empty() {
+                    let payload = if let Some(pane_reply) = query.pane_reply_bytes() {
+                        pane_reply
+                    } else if reply_bytes.is_empty() {
                         self.synthesize_cached_reply(&query)
                     } else {
                         reply_bytes
@@ -5843,7 +5855,9 @@ impl Screen {
                     Vec::new()
                 }
             },
-            HostQuery::PaletteRegister { index, terminator } => {
+            HostQuery::PaletteRegister {
+                index, terminator, ..
+            } => {
                 let codes = self.terminal_emulator_color_codes.borrow();
                 if let Some(color) = codes.get(&(*index as usize)) {
                     let mut out = format!("\x1b]4;{};{}", index, color).into_bytes();
@@ -7161,6 +7175,48 @@ impl Screen {
             .non_fatal();
     }
 
+    /// What the screen knows about every client, including connections that
+    /// only have an output buffer (CLI ones), for the Clients diagnostics
+    /// section.
+    pub(crate) fn client_observations(&self) -> BTreeMap<ClientId, diagnostics::ClientObservation> {
+        let mut clients: BTreeMap<ClientId, diagnostics::ClientObservation> = BTreeMap::new();
+        let backlogs = self
+            .bus
+            .os_input
+            .as_ref()
+            .map(|os_input| os_input.client_output_backlogs())
+            .unwrap_or_default();
+        for (client_id, backlog) in backlogs {
+            clients.entry(client_id).or_default().output_backlog = Some(backlog);
+        }
+        for (client_id, is_web_client) in self.connected_clients.borrow().iter() {
+            clients.entry(*client_id).or_default().attached_as_web = Some(*is_web_client);
+        }
+        for client_id in self.watcher_clients.keys() {
+            let watcher = clients.entry(*client_id).or_default();
+            watcher.is_watcher = true;
+            // Every watcher mirrors the same client.
+            watcher.watching = self.followed_client_id;
+        }
+        for (client_id, host_terminal_env) in &self.client_host_terminal_env {
+            if let Some(client) = clients.get_mut(client_id) {
+                client.in_desktop_window = host_terminal_env
+                    .contains_key(zellij_utils::input::cli_assets::DESKTOP_TERMINAL_ENV_KEY);
+            }
+        }
+        for (client_id, state) in self.structured_render_clients.borrow().iter() {
+            if let Some(client) = clients.get_mut(client_id) {
+                client.structured_frames = state.enabled;
+                client.last_frame_ack = state.last_ack_rtt;
+                client.frame_awaiting_ack = state
+                    .in_flight
+                    .and(state.in_flight_since)
+                    .map(|since| since.elapsed());
+            }
+        }
+        clients
+    }
+
     pub fn add_watcher_client(&mut self, client_id: ClientId) -> Result<()> {
         // Initialize with a default size - will be updated when we receive the actual size
         let default_size = Size { rows: 24, cols: 80 }; // Reasonable default
@@ -7394,6 +7450,12 @@ impl Screen {
         tab_infos.sort_by_key(|t| t.position);
 
         Ok(tab_infos)
+    }
+
+    fn tab_names_in_position_order(&self) -> Vec<String> {
+        let mut tabs: Vec<&Tab> = self.tabs.values().collect();
+        tabs.sort_by_key(|tab| tab.position);
+        tabs.into_iter().map(|tab| tab.name.clone()).collect()
     }
 
     fn get_current_tab_info(&self, client_id: ClientId) -> Result<Option<TabInfo>> {
@@ -12241,6 +12303,47 @@ pub(crate) fn screen_thread_main(
                     .with_context(err_context)
                     .non_fatal();
             },
+            ScreenInstruction::RequestDiagnostics(request, reply_to) => {
+                let mut report = DiagnosticsReport {
+                    sections: request.resolved_sections(),
+                    unsupported_sections: request.unsupported_sections(),
+                    // The plugin thread fills in the errors, and keeps to it.
+                    error_records_per_plugin: request.error_records_per_plugin,
+                    ..Default::default()
+                };
+                // One walk over every pane's scrollback serves both sections.
+                let wants_panes = request.includes(DiagnosticsSection::Panes);
+                let wants_memory = request.includes(DiagnosticsSection::Memory);
+                let panes = if wants_panes || wants_memory {
+                    diagnostics::collect_panes(screen.get_tabs().values())
+                } else {
+                    vec![]
+                };
+                if wants_memory {
+                    report.memory = Some(diagnostics::collect_memory(
+                        &panes,
+                        &screen.kitty_image_store.borrow(),
+                    ));
+                }
+                if wants_panes {
+                    report.panes = panes;
+                }
+                if request.includes(DiagnosticsSection::Queues) {
+                    report.queues = diagnostics::collect_queues(&screen.bus);
+                }
+                if request.includes(DiagnosticsSection::Clients) {
+                    report.clients = diagnostics::collect_clients(
+                        screen.client_observations(),
+                        crate::os_input_output::CLIENT_BUFFER_LIMIT,
+                    );
+                }
+                screen
+                    .bus
+                    .senders
+                    .send_to_plugin(PluginInstruction::DeliverDiagnostics(report, reply_to))
+                    .with_context(|| "failed to forward a diagnostics report")
+                    .non_fatal();
+            },
             ScreenInstruction::EditScrollback(client_id, ansi, completion_tx) => {
                 active_tab_and_connected_client_id!(
                     screen,
@@ -13929,11 +14032,7 @@ pub(crate) fn screen_thread_main(
                 drop(completion_tx); // action ends here, notify the action initiator
             },
             ScreenInstruction::QueryTabNames(client_id, completion_tx) => {
-                let tab_names = screen
-                    .get_tabs_mut()
-                    .values()
-                    .map(|tab| tab.name.clone())
-                    .collect::<Vec<String>>();
+                let tab_names = screen.tab_names_in_position_order();
                 screen.bus.senders.send_to_server(ServerInstruction::Log(
                     tab_names,
                     client_id,
@@ -14068,8 +14167,17 @@ pub(crate) fn screen_thread_main(
                     },
                 }
             },
-            ScreenInstruction::StartOrReloadPluginPane(run_plugin, pane_title, completion_tx) => {
-                let tab_index = screen.active_tab_ids.values().next().unwrap_or(&1);
+            ScreenInstruction::StartOrReloadPluginPane(
+                run_plugin,
+                pane_title,
+                client_id,
+                completion_tx,
+            ) => {
+                let tab_index = screen
+                    .active_tab_ids
+                    .get(&client_id)
+                    .or_else(|| screen.active_tab_ids.values().next())
+                    .unwrap_or(&1);
                 let size = Size::default();
                 let should_float = Some(false);
 
@@ -15000,6 +15108,7 @@ pub(crate) fn screen_thread_main(
                                 should_update_ui = ui_update_needed(tab.paste_to_pane_id(
                                     bytes,
                                     pane_id,
+                                    None,
                                     _completion,
                                 ));
                                 break;
@@ -15007,18 +15116,56 @@ pub(crate) fn screen_thread_main(
                         }
                     },
                     None => {
-                        screen.release_live_view_if_unreachable(client_id);
-                        active_tab_and_connected_client_id!(
-                            screen,
-                            client_id,
-                            |tab: &mut Tab, _client_id: ClientId| {
-                                should_update_ui = ui_update_needed(tab.paste_to_active_terminal(
-                                    bytes,
+                        screen.record_client_input(client_id);
+                        if screen.paste_to_live_view(client_id, &bytes) {
+                            screen.render(None)?;
+                            continue;
+                        }
+                        match screen.get_client_input_mode(client_id) {
+                            Some(InputMode::RenameTab) => {
+                                screen.update_active_tab_name(bytes, client_id)?;
+                                should_update_ui = true;
+                            },
+                            Some(InputMode::RenameSession) => {
+                                screen.update_session_name_draft(bytes, client_id)?;
+                                should_update_ui = true;
+                            },
+                            Some(InputMode::RenamePane)
+                                if screen.rename_pane_targets.contains_key(&client_id) =>
+                            {
+                                screen.update_rename_target_pane_name(bytes, client_id);
+                                should_update_ui = true;
+                            },
+                            client_input_mode => {
+                                active_tab_and_connected_client_id!(
+                                    screen,
                                     client_id,
-                                    _completion,
-                                ));
-                            }
-                        );
+                                    |tab: &mut Tab, client_id: ClientId| {
+                                        match client_input_mode {
+                                            Some(InputMode::EnterSearch) => {
+                                                tab.update_search_term(bytes, client_id)
+                                                    .non_fatal();
+                                                should_update_ui = true;
+                                            },
+                                            Some(InputMode::RenamePane) => {
+                                                tab.update_active_pane_name(bytes, client_id)
+                                                    .non_fatal();
+                                                should_update_ui = true;
+                                            },
+                                            _ => {
+                                                should_update_ui =
+                                                    ui_update_needed(tab.paste_to_active_terminal(
+                                                        bytes,
+                                                        client_id,
+                                                        _completion,
+                                                    ));
+                                            },
+                                        }
+                                    }
+                                );
+                            },
+                        }
+                        screen.note_attention_input();
                     },
                 }
                 screen.render(None)?;

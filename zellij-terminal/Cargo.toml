@@ -15,7 +15,7 @@ anyhow = { workspace = true }
 interprocess = { workspace = true }
 arboard = { workspace = true }
 chrono = { workspace = true }
-base64 = { version = "0.22", default-features = false, features = ["std"] }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 clap = { workspace = true }
 glow = { workspace = true }
 glutin = { workspace = true }
@@ -29,6 +29,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sixel-tokenizer = { version = "0.1.0", default-features = false }
 swash = { workspace = true }
+unicode-bidi = { workspace = true }
 unicode-width = { workspace = true }
 winit = { workspace = true }
 futures-util = { version = "0.3", optional = true }
@@ -38,6 +39,7 @@ url = { workspace = true, optional = true }
 
 [features]
 test-support = []
+system_fonts = []
 web_server_capability = [
     "dep:futures-util",
     "dep:tokio",

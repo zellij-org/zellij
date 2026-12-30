@@ -5,6 +5,7 @@ import "key.proto";
 import "style.proto";
 import "action.proto";
 import "prompt.proto";
+import "diagnostics.proto";
 
 package api.event;
 
@@ -96,6 +97,8 @@ enum EventType {
     LiveViewStateChanged = 71;
     PluginSettingsEntries = 72;
     RemoteConnectionsUpdate = 73;
+    Diagnostics = 74;
+    PluginApiTrace = 75;
 }
 
 message EventNameList {
@@ -168,6 +171,8 @@ message Event {
     LiveViewStateChangedPayload live_view_state_changed_payload = 63;
     PluginSettingsEntriesPayload plugin_settings_entries_payload = 64;
     string remote_connections_update_payload = 65;
+    api.diagnostics.DiagnosticsReport diagnostics_payload = 66;
+    api.diagnostics.ApiTraceBatch plugin_api_trace_payload = 67;
   }
 }
 
