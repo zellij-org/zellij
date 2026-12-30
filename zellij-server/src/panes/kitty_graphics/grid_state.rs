@@ -39,6 +39,8 @@ pub struct KittyPlacement {
     pub emit_x: usize,
     pub emit_y: usize,
     pub scaled_px: Option<(usize, usize)>,
+    // The full preview backing a vertically clipped placement, if shared.
+    pub shared_preview: Option<ScaledImageKey>,
     pub dest_cells: (u16, u16),
     pub cell_offset: (u32, u32),
     pub z_index: i32,
@@ -47,11 +49,57 @@ pub struct KittyPlacement {
 
 impl KittyPlacement {
     pub fn scaled_image(&self) -> Option<ScaledImageKey> {
-        self.scaled_px.map(|size| ScaledImageKey {
-            source: self.source_rect,
-            size,
+        self.shared_preview.or_else(|| {
+            self.scaled_px.map(|size| ScaledImageKey {
+                source: self.source_rect,
+                size,
+            })
         })
     }
+}
+
+// Only share full-width strips of an aspect-fit preview. Viewers round the
+// source edges outwards to whole pixels; check both edges against the full
+// cell grid rather than inferring a slightly different scale for every strip.
+fn vertical_preview(
+    image: (usize, usize),
+    strip: ScaledImageKey,
+    cell_height: usize,
+) -> Option<(ScaledImageKey, usize)> {
+    // Bound speculative work and the first upload to 8 MB of raw RGBA.
+    const MAX_PREVIEW_PIXELS: usize = 2_000_000;
+    let (width, height) = image;
+    let src = strip.source;
+    let (w, h) = strip.size;
+    if src.width != width || src.height == height || w > width || h > src.height {
+        return None;
+    }
+    let rows = height.checked_mul(w)?.div_ceil(width).div_ceil(cell_height);
+    let scaled_height = rows.checked_mul(cell_height)?;
+    if scaled_height > height || w.checked_mul(scaled_height)? > MAX_PREVIEW_PIXELS {
+        return None;
+    }
+    let y = usize::try_from(src.y).ok()?;
+    let first = y.checked_mul(rows)?.div_ceil(height);
+    let end = first.checked_add(h / cell_height)?;
+    if end > rows
+        || first.checked_mul(height)? / rows != y
+        || end.checked_mul(height)?.div_ceil(rows) != y + src.height
+    {
+        return None;
+    }
+    Some((
+        ScaledImageKey {
+            source: PixelRect {
+                x: 0,
+                y: 0,
+                width,
+                height,
+            },
+            size: (w, scaled_height),
+        },
+        first * cell_height,
+    ))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -343,49 +391,52 @@ impl KittyGrid {
             width: source_w,
             height: source_h,
         };
+        let mut shared_preview = None;
+        let mut emit_y = 0;
         if is_scaled {
-            let variant_key = ScaledImageKey {
+            let strip = ScaledImageKey {
                 source: source_rect,
                 size: (dst_w, dst_h),
             };
-            let fits = dst_w
-                .checked_mul(dst_h)
-                .and_then(|pixels| pixels.checked_mul(4))
-                .map(|bytes| {
-                    self.kitty_image_store.borrow_mut().reserve_scaled_variant(
-                        internal,
-                        variant_key,
-                        bytes,
-                    )
-                })
-                .unwrap_or(false);
-            if !fits {
-                return Err(einval(command, "placement too large"));
+            let mut store = self.kitty_image_store.borrow_mut();
+            if command.columns != 0 && command.rows != 0 && off_x == 0 && off_y == 0 {
+                let preview = vertical_preview((image_width, image_height), strip, cell.height);
+                if let Some((key, y)) =
+                    preview.filter(|(key, _)| store.can_fit_variant(internal, *key))
+                {
+                    shared_preview = Some(key);
+                    emit_y = y;
+                }
             }
-            let scaled_bytes = {
-                let store = self.kitty_image_store.borrow();
+            let key = shared_preview.unwrap_or(strip);
+            if store.scaled_variant(internal, key).is_none() {
+                let (w, h) = key.size;
+                let bytes = w.checked_mul(h).and_then(|n| n.checked_mul(4));
+                if !bytes.is_some_and(|n| store.reserve_scaled_variant(internal, key, n)) {
+                    return Err(einval(command, "placement too large"));
+                }
                 let image = store
                     .get(internal)
                     .ok_or_else(|| enoent(command, "unknown image id"))?;
-                let cropped = crop_rgba(
-                    &image.rgba,
-                    image_width,
-                    image_height,
-                    source_x,
-                    source_y,
-                    source_w,
-                    source_h,
-                );
-                scale_rgba(&cropped, source_w, source_h, dst_w, dst_h)
-            };
-            self.kitty_image_store.borrow_mut().add_scaled_variant(
-                internal,
-                ScaledImageKey {
-                    source: source_rect,
-                    size: (dst_w, dst_h),
-                },
-                scaled_bytes,
-            );
+                let src = key.source;
+                let cropped;
+                let pixels = if src.width == image_width && src.height == image_height {
+                    &image.rgba
+                } else {
+                    cropped = crop_rgba(
+                        &image.rgba,
+                        image_width,
+                        image_height,
+                        src.x,
+                        src.y as usize,
+                        src.width,
+                        src.height,
+                    );
+                    &cropped
+                };
+                let scaled = scale_rgba(pixels, src.width, src.height, w, h);
+                store.add_scaled_variant(internal, key, scaled);
+            }
         }
         let display_rect = PixelRect {
             x: cursor_px.0 + off_x,
@@ -423,7 +474,8 @@ impl KittyGrid {
             display_rect,
             source_rect,
             emit_x: 0,
-            emit_y: 0,
+            emit_y,
+            shared_preview,
             scaled_px: if is_scaled {
                 Some((dst_w, dst_h))
             } else {
@@ -884,6 +936,7 @@ impl KittyGrid {
                             Some((placement.display_rect.width, placement.display_rect.height));
                         placement.emit_x = 0;
                         placement.emit_y = 0;
+                        placement.shared_preview = None;
                         regenerations
                             .push((placement.internal_id, placement.scaled_image().unwrap()));
                     }

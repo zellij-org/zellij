@@ -205,6 +205,15 @@ impl KittyImageStore {
             }
         }
     }
+    // A speculative full preview must not evict other images to fit.
+    pub(super) fn can_fit_variant(&self, id: InternalImageId, key: ScaledImageKey) -> bool {
+        let (width, height) = key.size;
+        self.scaled_variant(id, key).is_some()
+            || width
+                .checked_mul(height)
+                .and_then(|n| n.checked_mul(4))
+                .is_some_and(|bytes| bytes <= self.quota_bytes.saturating_sub(self.total_bytes))
+    }
     pub fn reserve_scaled_variant(
         &mut self,
         id: InternalImageId,

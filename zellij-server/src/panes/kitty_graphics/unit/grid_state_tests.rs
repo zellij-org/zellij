@@ -49,6 +49,7 @@ fn test_placement(y: isize, height: usize) -> KittyPlacement {
         emit_x: 0,
         emit_y: 0,
         scaled_px: None,
+        shared_preview: None,
         dest_cells: (2, 2),
         cell_offset: (0, 0),
         z_index: 0,
@@ -304,6 +305,132 @@ fn transmitted(
     let pane_image_id = grid.transmit(&command, image).expect("a transmission");
     let internal = grid.pane_image_id_map()[&pane_image_id];
     (pane_image_id, internal)
+}
+
+#[test]
+fn scrolling_downscaled_strips_share_pixels_and_keep_their_source_offset() {
+    let mut grid = test_grid();
+    let (id, internal) = transmitted(&mut grid, 60, 120);
+    let cell = SizeInPixels {
+        width: 10,
+        height: 20,
+    };
+    for (y, height) in [(60, 60), (30, 90), (0, 120), (0, 30)] {
+        let command = KittyCommand {
+            image_id: Some(id),
+            placement_id: Some(1),
+            source_y: y,
+            source_h: height,
+            columns: 4,
+            rows: height / 30,
+            ..Default::default()
+        };
+        grid.place(
+            id,
+            internal,
+            &command,
+            (0, 0),
+            cell,
+            KittyVerticalAnchor {
+                canonical_line: 0,
+                offset_px_from_line_start: 0,
+            },
+        )
+        .unwrap();
+        let chunks = grid.changed_kitty_chunks_in_viewport(HashMap::from([(0, 4)]), 0, 4, 0, 0);
+        assert_eq!(chunks.len(), 1);
+        let chunk = chunks[0];
+        assert_eq!(chunk.source_px_y, y as usize * 2 / 3);
+        assert_eq!(chunk.source_px_height, height as usize * 2 / 3);
+        assert_eq!(chunk.scaled_image.unwrap().size, (40, 80));
+        assert_eq!(
+            grid.kitty_image_store.borrow().total_bytes(),
+            4 * (60 * 120 + 40 * 80)
+        );
+    }
+}
+
+#[test]
+fn kitty_rounded_preview_crop_survives_viewport_clipping_and_cell_resize() {
+    let mut grid = test_grid();
+    let (id, internal) = transmitted(&mut grid, 60, 119);
+    // At 40px wide this image occupies four 20px rows. The last three
+    // begin at source pixel floor(119/4), not at a perfect quarter.
+    let command = KittyCommand {
+        image_id: Some(id),
+        source_y: 29,
+        source_h: 90,
+        columns: 4,
+        rows: 3,
+        ..Default::default()
+    };
+    grid.place(
+        id,
+        internal,
+        &command,
+        (0, 0),
+        grid.previous_cell_size.unwrap(),
+        KittyVerticalAnchor {
+            canonical_line: 0,
+            offset_px_from_line_start: 0,
+        },
+    )
+    .unwrap();
+    let chunks = grid.changed_kitty_chunks_in_viewport(HashMap::from([(1, 1)]), 0, 3, 0, 0);
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].source_px_y, 40);
+    assert_eq!(chunks[0].source_px_height, 20);
+    assert_eq!(chunks[0].source_px_width, 30);
+
+    *grid.character_cell_size.borrow_mut() = Some(SizeInPixels {
+        width: 9,
+        height: 18,
+    });
+    grid.character_cell_size_possibly_changed();
+    let resized = grid.viewport_kitty_chunks(3, 0, 4, 0, 0);
+    assert_eq!(resized.len(), 1);
+    let key = resized[0].scaled_image.unwrap();
+    assert_eq!(key.source.y, 29);
+    assert_eq!(key.size, (36, 54));
+    assert_eq!(resized[0].source_px_y, 0);
+    assert_eq!(
+        grid.kitty_image_store.borrow().total_bytes(),
+        4 * (60 * 119 + 36 * 54)
+    );
+}
+
+#[test]
+fn kitty_preview_under_quota_pressure_keeps_the_requested_strip() {
+    let mut grid = test_grid();
+    grid.kitty_image_store = Rc::new(RefCell::new(KittyImageStore::with_quota(
+        4 * (60 * 120 + 40 * 20),
+    )));
+    let (id, internal) = transmitted(&mut grid, 60, 120);
+    let command = KittyCommand {
+        image_id: Some(id),
+        source_y: 90,
+        source_h: 30,
+        columns: 4,
+        rows: 1,
+        ..Default::default()
+    };
+    grid.place(
+        id,
+        internal,
+        &command,
+        (0, 0),
+        grid.previous_cell_size.unwrap(),
+        KittyVerticalAnchor {
+            canonical_line: 0,
+            offset_px_from_line_start: 0,
+        },
+    )
+    .unwrap();
+    let chunks = grid.viewport_kitty_chunks(1, 0, 4, 0, 0);
+    assert_eq!(chunks.len(), 1);
+    assert_eq!(chunks[0].source_px_y, 0);
+    assert_eq!(chunks[0].scaled_image.unwrap().source.y, 90);
+    assert_eq!(chunks[0].scaled_image.unwrap().size, (40, 20));
 }
 
 #[test]
