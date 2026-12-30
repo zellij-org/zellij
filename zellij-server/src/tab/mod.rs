@@ -1016,6 +1016,8 @@ pub trait Pane {
     fn grid_count(&self) -> usize {
         0
     }
+    /// Drop any per-client state kept for a client that has disconnected.
+    fn remove_client(&mut self, _client_id: ClientId) {}
     fn hold(&mut self, _exit_status: Option<i32>, _is_first_run: bool, _run_command: RunCommand) {
         // No-op by default, only terminal panes support holding
     }
@@ -3063,6 +3065,21 @@ impl Tab {
         Ok(())
     }
     pub fn remove_client(&mut self, client_id: ClientId) {
+        for pane_id in self.get_all_pane_ids() {
+            if let Some(pane) = self
+                .tiled_panes
+                .get_pane_mut(pane_id)
+                .or_else(|| self.floating_panes.get_pane_mut(pane_id))
+                .or_else(|| {
+                    self.suppressed_panes
+                        .values_mut()
+                        .find(|s_p| s_p.1.pid() == pane_id)
+                        .map(|s_p| &mut s_p.1)
+                })
+            {
+                pane.remove_client(client_id);
+            }
+        }
         let is_connected_to_this_tab = self.connected_clients.borrow().contains(&client_id);
         if is_connected_to_this_tab {
             let is_last_connected_client = self.connected_clients.borrow().len() == 1;
