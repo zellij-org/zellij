@@ -553,6 +553,51 @@ fn the_panel_layout_clears_every_keybinding_and_runs_the_session_manager_in_its_
 }
 
 #[test]
+fn panel_session_manager_resolves_the_configured_alias() {
+    use zellij_utils::input::layout::RunPlugin;
+    let mut config = zellij_utils::input::config::Config::from_default_assets().unwrap();
+    let replacement = RunPlugin::from_url("zellij:strider").unwrap();
+    config
+        .plugins
+        .aliases
+        .insert("session-manager".into(), replacement.clone());
+    let (mut layout, config) = zellij_utils::input::layout::Layout::from_stringified_layout(
+        &panel_layout("sessions"),
+        config,
+    )
+    .unwrap();
+    layout.populate_plugin_aliases_in_layout(&config.plugins);
+
+    fn has_replacement(
+        pane: &zellij_utils::input::layout::TiledPaneLayout,
+        plugin: &RunPlugin,
+    ) -> bool {
+        pane.run
+            .as_ref()
+            .and_then(|run| run.get_run_plugin())
+            .map(|run| run.location == plugin.location)
+            .unwrap_or(false)
+            || pane
+                .children
+                .iter()
+                .any(|child| has_replacement(child, plugin))
+    }
+
+    assert!(
+        layout
+            .tabs
+            .iter()
+            .any(|(_, pane, _)| has_replacement(pane, &replacement))
+            || layout
+                .template
+                .as_ref()
+                .map(|(pane, _)| has_replacement(pane, &replacement))
+                .unwrap_or(false),
+        "{layout:?}"
+    );
+}
+
+#[test]
 fn the_panel_session_is_locked_quiet_frameless_and_never_saved() {
     let dialer = Dialer {
         opts: CliArgs::default(),

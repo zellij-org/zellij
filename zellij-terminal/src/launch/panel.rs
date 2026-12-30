@@ -3,7 +3,7 @@ use crate::{config, emulation};
 
 pub(crate) fn panel_layout(view: &str) -> String {
     format!(
-        "keybinds clear-defaults=true {{\n}}\nlayout {{\n    pane {{\n        plugin location=\"zellij:session-manager\" {{\n            role \"app_panel\"\n            view \"{}\"\n        }}\n    }}\n}}\n",
+        "keybinds clear-defaults=true {{\n}}\nlayout {{\n    pane {{\n        plugin location=\"session-manager\" {{\n            role \"app_panel\"\n            view \"{}\"\n        }}\n    }}\n}}\n",
         view
     )
 }
