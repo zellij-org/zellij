@@ -80,6 +80,7 @@ pub struct ImageQuad {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RowScene {
     pub rects: Vec<Rect>,
+    pub cursor_rects: Vec<Rect>,
     pub glyphs: Vec<GlyphQuad>,
     pub color_glyphs: Vec<GlyphQuad>,
 }
@@ -87,6 +88,7 @@ pub struct RowScene {
 impl RowScene {
     fn clear(&mut self) {
         self.rects.clear();
+        self.cursor_rects.clear();
         self.glyphs.clear();
         self.color_glyphs.clear();
     }

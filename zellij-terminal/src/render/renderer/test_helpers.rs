@@ -57,6 +57,16 @@ impl Renderer {
                 viewport,
                 origin,
             );
+            self.layer_vertices.clear();
+            push_solid_vertices(&mut self.layer_vertices, &scene.cursor_rects);
+            draw_pass(
+                &self.gl,
+                &self.layer_solid,
+                &self.layer_vertices,
+                SOLID_STRIDE,
+                viewport,
+                origin,
+            );
             self.draw_images(viewport, origin, false);
             self.gl.bind_vertex_array(None);
         }

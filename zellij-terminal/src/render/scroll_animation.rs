@@ -22,6 +22,7 @@ pub struct ScrollSettings {
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct ScrollLayer {
     pub rects: Vec<Rect>,
+    pub cursor_rects: Vec<Rect>,
     pub glyphs: Vec<GlyphQuad>,
     pub color_glyphs: Vec<GlyphQuad>,
     pub images: Vec<ImageQuad>,
@@ -30,6 +31,7 @@ pub struct ScrollLayer {
 impl ScrollLayer {
     pub fn clear(&mut self) {
         self.rects.clear();
+        self.cursor_rects.clear();
         self.glyphs.clear();
         self.color_glyphs.clear();
         self.images.clear();
@@ -37,6 +39,7 @@ impl ScrollLayer {
 
     pub fn is_empty(&self) -> bool {
         self.rects.is_empty()
+            && self.cursor_rects.is_empty()
             && self.glyphs.is_empty()
             && self.color_glyphs.is_empty()
             && self.images.is_empty()
@@ -409,6 +412,11 @@ fn push_clipped(layer: &mut ScrollLayer, row: &RowScene, dy: i32, regions: &[Pix
                 .iter()
                 .filter_map(|rect| clip_rect(rect, dy, region)),
         );
+        layer.cursor_rects.extend(
+            row.cursor_rects
+                .iter()
+                .filter_map(|rect| clip_rect(rect, dy, region)),
+        );
         layer.glyphs.extend(
             row.glyphs
                 .iter()
@@ -679,6 +687,41 @@ mod tests {
     use crate::render::retained::RetainedScene;
     use crate::render::scene::BlinkPhase;
     use crate::text::font::{FontStack, DEFAULT_FONT_SIZE};
+
+    #[test]
+    fn cursor_strokes_are_shifted_clipped_and_cleared_with_the_scroll_layer() {
+        let row = RowScene {
+            cursor_rects: vec![Rect {
+                x: 2,
+                y: 4,
+                width: 1,
+                height: 8,
+                color: [10, 200, 30],
+            }],
+            ..RowScene::default()
+        };
+        let region = PixelRect {
+            left: 0,
+            top: 3,
+            right: 4,
+            bottom: 8,
+        };
+        let mut layer = ScrollLayer::default();
+        push_clipped(&mut layer, &row, -2, &[region]);
+        assert_eq!(
+            layer.cursor_rects,
+            vec![Rect {
+                x: 2,
+                y: 3,
+                width: 1,
+                height: 5,
+                color: [10, 200, 30],
+            }]
+        );
+        assert!(!layer.is_empty());
+        layer.clear();
+        assert!(layer.is_empty());
+    }
 
     #[test]
     fn the_offset_starts_where_the_content_was_and_eases_to_nothing_over_the_duration() {
@@ -983,6 +1026,7 @@ mod tests {
             for piece in row
                 .rects
                 .iter()
+                .chain(&row.cursor_rects)
                 .map(|rect| area(rect.x, rect.y, rect.width, rect.height))
                 .chain(
                     row.glyphs

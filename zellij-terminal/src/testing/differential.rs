@@ -1538,6 +1538,13 @@ mod tests {
             if retained.rects != rebuilt.rects {
                 return count("rects", retained.rects.len(), rebuilt.rects.len());
             }
+            if retained.cursor_rects != rebuilt.cursor_rects {
+                return count(
+                    "cursor rects",
+                    retained.cursor_rects.len(),
+                    rebuilt.cursor_rects.len(),
+                );
+            }
             if retained.glyphs != rebuilt.glyphs {
                 return count("glyphs", retained.glyphs.len(), rebuilt.glyphs.len());
             }

@@ -14,6 +14,7 @@ fn row(rects: usize) -> RowScene {
                 color: [1, 2, 3],
             })
             .collect(),
+        cursor_rects: Vec::new(),
         glyphs: Vec::new(),
         color_glyphs: Vec::new(),
     }

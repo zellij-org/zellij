@@ -134,7 +134,7 @@ pub(super) fn push_hollow_cursor(
         (0, 0, stroke, height),
         ((width - stroke) as i32, 0, stroke, height),
     ] {
-        out.rects.push(Rect {
+        out.cursor_rects.push(Rect {
             x: origin_x + x,
             y: origin_y + y,
             width: w,
@@ -159,14 +159,14 @@ pub(super) fn push_cursor(
     let span_width = metrics.width * columns.max(1);
     match shape {
         CursorShape::Block | CursorShape::Default => {},
-        CursorShape::Underline => out.rects.push(Rect {
+        CursorShape::Underline => out.cursor_rects.push(Rect {
             x: origin_x,
             y: origin_y + (metrics.height - stroke) as i32,
             width: span_width,
             height: stroke,
             color,
         }),
-        CursorShape::Beam => out.rects.push(Rect {
+        CursorShape::Beam => out.cursor_rects.push(Rect {
             x: if rtl {
                 origin_x + span_width.saturating_sub(stroke) as i32
             } else {

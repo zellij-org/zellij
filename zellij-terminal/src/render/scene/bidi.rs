@@ -653,7 +653,7 @@ mod tests {
             None,
         );
         let beam = scene
-            .rects
+            .cursor_rects
             .iter()
             .find(|rect| rect.height == cell_h && rect.width < cell_w as u32)
             .expect("beam cursor rect should be emitted");
@@ -674,7 +674,7 @@ mod tests {
             None,
         );
         let ltr_beam = scene
-            .rects
+            .cursor_rects
             .iter()
             .find(|rect| rect.height == cell_h && rect.width < cell_w as u32)
             .expect("LTR beam cursor rect should be emitted");
@@ -1027,7 +1027,7 @@ mod tests {
             None,
         );
         let underline = scene
-            .rects
+            .cursor_rects
             .iter()
             .find(|r| r.width == cell_w as u32 && r.height < cell_h)
             .expect("underline cursor should render");
@@ -1051,7 +1051,7 @@ mod tests {
             None,
         );
         let hollow_rects: Vec<&crate::render::scene::Rect> = scene
-            .rects
+            .cursor_rects
             .iter()
             .filter(|r| r.x >= 6 * cell_w && r.x < 7 * cell_w)
             .collect();

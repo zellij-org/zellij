@@ -741,6 +741,61 @@ mod tests {
     }
 
     #[test]
+    fn a_beam_cursor_is_drawn_over_the_glyph_at_the_cell_edge() {
+        let Some(mut gpu) = Headless::exclusive() else {
+            return;
+        };
+        use crate::emulation::screen_buffer::CursorShape;
+        use crate::render::retained::RetainedScene;
+        use zellij_utils::input::terminal::BidiMode;
+
+        let mut cache = GlyphCache::new(FontStack::embedded(DEFAULT_FONT_SIZE).unwrap());
+        let metrics = cache.metrics();
+        let paints = color::Paints {
+            cursor: Some([10, 200, 30]),
+            ..color::Paints::default()
+        };
+        let cursor = [10, 200, 30, 255];
+        for glyph in ["▏", "█"] {
+            let state = painted(1, 5, |painter| {
+                painter.text(0, 0, "ab");
+                painter.styled(0, 2, glyph, |cell| {
+                    cell.fg = WireColor::Rgb(255, 0, 0).pack();
+                });
+                painter.text(0, 3, "cd");
+                painter.cursor(0, 2, CursorShape::Beam);
+            });
+            let mut retained = RetainedScene::new();
+            retained.refresh(
+                SceneInputs {
+                    state: &state,
+                    bidi: BidiMode::Ltr,
+                    phase: scene::BlinkPhase::On,
+                    paints: &paints,
+                    cursor: scene::CursorOptions::default(),
+                    hovered_link: None,
+                    preedit: None,
+                },
+                &mut cache,
+            );
+            let image = gpu
+                .get()
+                .render_retained(&retained, cache.atlases())
+                .unwrap();
+            for y in 0..metrics.height {
+                for stroke in 0..metrics.stroke.max(1) {
+                    let x = 2 * metrics.width + stroke;
+                    assert_eq!(
+                        image.pixel(x, y),
+                        cursor,
+                        "the glyph {glyph:?} covered the beam at {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_glyph_marks_pixels_inside_its_own_cell_only() {
         let Some(mut gpu) = Headless::exclusive() else {
             return;
