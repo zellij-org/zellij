@@ -18867,10 +18867,16 @@ fn keys_sent_to_plugin(
                     }
                 }
             },
-            PluginInstruction::PermissionRequestResult(pid, Some(1), permissions, status, None)
-                if pid == plugin_id
-                    && permissions
-                        == vec![zellij_utils::data::PermissionType::ReadApplicationState] =>
+            PluginInstruction::PermissionRequestResult(
+                pid,
+                Some(1),
+                permissions,
+                status,
+                None,
+                false,
+            ) if pid == plugin_id
+                && permissions
+                    == vec![zellij_utils::data::PermissionType::ReadApplicationState] =>
             {
                 permission_results.push(status);
             },

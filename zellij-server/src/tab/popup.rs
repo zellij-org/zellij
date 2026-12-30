@@ -661,6 +661,7 @@ impl Tab {
                         permissions,
                         status,
                         None,
+                        false,
                     ));
                 self.set_force_render();
             },

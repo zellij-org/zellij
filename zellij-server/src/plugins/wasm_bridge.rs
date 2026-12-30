@@ -212,7 +212,8 @@ impl LoadingContext {
     }
 }
 
-pub type PluginCache = Arc<Mutex<HashMap<PathBuf, Module>>>;
+pub type CachedModule = (Module, String);
+pub type PluginCache = Arc<Mutex<HashMap<PathBuf, CachedModule>>>;
 
 const SLOT_ADDED_WAIT_MS: u64 = 200;
 
@@ -355,8 +356,7 @@ impl WasmBridge {
     ) -> Self {
         let plugin_map = Arc::new(Mutex::new(PluginMap::default()));
         let connected_clients: Arc<Mutex<Vec<ClientId>>> = Arc::new(Mutex::new(vec![]));
-        let plugin_cache: Arc<Mutex<HashMap<PathBuf, Module>>> =
-            Arc::new(Mutex::new(HashMap::new()));
+        let plugin_cache: PluginCache = Arc::new(Mutex::new(HashMap::new()));
         let watcher = None;
         let downloader = Downloader::new(ZELLIJ_CACHE_DIR.to_path_buf());
         let max_threads = num_cpus::get().max(4).min(16);
@@ -2857,6 +2857,7 @@ impl WasmBridge {
         permissions: Vec<PermissionType>,
         status: PermissionStatus,
         cache_path: Option<PathBuf>,
+        from_cache: bool,
     ) -> Result<()> {
         // A denial leaves earlier grants in place, and isn't cached, so the plugin can ask again.
         if status != PermissionStatus::Granted {
@@ -2914,15 +2915,21 @@ impl WasmBridge {
         // A plugin whose permissions are already cached arrives here on every load, so only
         // write when the grant grew.
         let mut permission_cache = PermissionCache::from_path_or_default(cache_path);
-        let changed = permission_cache.cache(
-            running_plugin.store.data().plugin.location.to_string(),
-            permissions,
-        );
-        if !changed {
-            return Ok(());
+        let env = running_plugin.store.data();
+        let plugin_name = env.plugin.location.to_string();
+        let record_fingerprint = !from_cache && !permissions.is_empty();
+        let changed = permission_cache.cache(plugin_name.clone(), permissions);
+        if changed {
+            permission_cache.write_to_file().with_context(err_context)?;
         }
-
-        permission_cache.write_to_file().with_context(err_context)
+        if record_fingerprint {
+            if let Err(err) =
+                permission_cache.record_fingerprint(&plugin_name, &env.plugin_fingerprint)
+            {
+                log::warn!("Failed to record plugin content fingerprint: {}", err);
+            }
+        }
+        Ok(())
     }
     pub fn cache_plugin_events(&mut self, plugin_id: PluginId) {
         if self.shared_instance_of(plugin_id).is_some() {

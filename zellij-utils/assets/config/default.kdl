@@ -644,6 +644,14 @@ context_menu {
 //
 // show_startup_tips false
 
+// Warn when a plugin's content changes while its cached permissions are reused.
+// This is a warning only; the permission policy remains unchanged.
+// Existing permission caches establish a baseline on their first observed use.
+// To disable the warning, merge this entry into your env block:
+// env {
+//     ZELLIJ_WARN_ON_PLUGIN_CONTENT_CHANGE "false"
+// }
+
 // Whether diagnostics (DevTools, zellij action dump-diagnostics) leave out
 // text from outside Zellij: plugins' arguments, paths, URLs, file names and
 // error details, which stay in Zellij's log, and in DevTools pane titles and

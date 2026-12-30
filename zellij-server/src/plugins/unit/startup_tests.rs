@@ -231,6 +231,7 @@ fn granted_permissions_add_up_and_a_denial_keeps_them() {
                 permissions,
                 status,
                 Some(cache_path.clone()),
+                false,
             )
             .unwrap();
         let running = running_plugin

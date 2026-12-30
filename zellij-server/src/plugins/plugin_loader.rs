@@ -4,7 +4,7 @@ use crate::plugins::plugin_map::{
     WriteOutputStream,
 };
 use crate::plugins::plugin_worker::{plugin_worker, RunningWorker};
-use crate::plugins::wasm_bridge::{LoadingContext, PluginCache};
+use crate::plugins::wasm_bridge::{CachedModule, LoadingContext, PluginCache};
 use crate::plugins::zellij_exports::{wasi_write_object, zellij_exports};
 use crate::plugins::PluginId;
 use prost::Message;
@@ -25,6 +25,7 @@ use crate::{
     ui::loading_indication::LoadingIndication, ClientId, SharedKeybinds,
 };
 
+use zellij_utils::input::permission::plugin_content_fingerprint;
 use zellij_utils::plugin_api::action::ProtobufPluginConfiguration;
 use zellij_utils::{
     consts::ZELLIJ_TMP_DIR, data::InputMode, errors::prelude::*, input::command::TerminalAction,
@@ -172,7 +173,7 @@ impl<'a> PluginLoader<'a> {
             },
         );
     }
-    fn interpret_module(&mut self) -> Result<Module> {
+    fn interpret_module(&mut self) -> Result<CachedModule> {
         self.loading_indication.override_previous_error();
         let wasm_bytes = self.plugin_config.resolve_wasm_bytes(&self.plugin_dir)?;
         let timer = std::time::Instant::now();
@@ -182,9 +183,9 @@ impl<'a> PluginLoader<'a> {
             self.plugin_config.path.display(),
             timer.elapsed()
         );
-        Ok(module)
+        Ok((module, plugin_content_fingerprint(&wasm_bytes)))
     }
-    fn load_module_from_memory(&mut self) -> Result<Module> {
+    fn load_module_from_memory(&mut self) -> Result<CachedModule> {
         let module = self
             .plugin_cache
             .lock()
@@ -302,7 +303,7 @@ impl<'a> PluginLoader<'a> {
     }
     pub fn create_plugin_environment(
         &self,
-        module: Module,
+        (module, fingerprint): CachedModule,
     ) -> Result<(Store<PluginEnv>, Instance)> {
         let err_context = || {
             format!(
@@ -328,6 +329,7 @@ impl<'a> PluginLoader<'a> {
             plugin_id: self.plugin_id,
             client_id: self.client_id,
             plugin: self.plugin_config.clone(), // TODO: change field name in PluginEnv to plugin_config
+            plugin_fingerprint: fingerprint.clone(),
             permissions: Arc::new(Mutex::new(None)),
             senders: self.senders.clone(),
             wasi_ctx,
@@ -374,7 +376,7 @@ impl<'a> PluginLoader<'a> {
         self.plugin_cache
             .lock()
             .unwrap()
-            .insert(plugin_path.clone(), module);
+            .insert(plugin_path.clone(), (module, fingerprint));
         Ok((store, instance))
     }
     pub fn clone_instance_for_other_clients(&mut self) -> Result<()> {
@@ -416,7 +418,10 @@ impl<'a> PluginLoader<'a> {
         let (store, instance) = self.create_plugin_instance_env(&module)?;
         Ok((store, instance))
     }
-    fn create_plugin_instance_env(&self, module: &Module) -> Result<(Store<PluginEnv>, Instance)> {
+    fn create_plugin_instance_env(
+        &self,
+        (module, fingerprint): &CachedModule,
+    ) -> Result<(Store<PluginEnv>, Instance)> {
         let err_context = || {
             format!(
                 "Failed to create instance, plugin env and subscriptions for plugin {}",
@@ -441,6 +446,7 @@ impl<'a> PluginLoader<'a> {
             plugin_id: self.plugin_id,
             client_id: self.client_id,
             plugin: plugin_config,
+            plugin_fingerprint: fingerprint.clone(),
             permissions: Arc::new(Mutex::new(None)),
             senders: self.senders.clone(),
             wasi_ctx,

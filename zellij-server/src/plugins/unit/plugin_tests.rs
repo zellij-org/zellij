@@ -117,6 +117,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread {
                                         plugin_permission.permissions,
                                         PermissionStatus::Granted,
                                         Some(cache_path.clone()),
+                                        false,
                                     ),
                                 );
                             } else {
@@ -127,6 +128,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread {
                                         plugin_permission.permissions,
                                         PermissionStatus::Denied,
                                         Some(cache_path.clone()),
+                                        false,
                                     ),
                                 );
                             }
@@ -171,6 +173,7 @@ macro_rules! grant_permissions_and_log_actions_until {
                                     plugin_permission.permissions,
                                     status,
                                     Some(cache_path.clone()),
+                                    false,
                                 ),
                             );
                         },
@@ -217,6 +220,7 @@ macro_rules! deny_permissions_and_log_actions_in_thread {
                                     plugin_permission.permissions,
                                     PermissionStatus::Denied,
                                     Some(cache_path.clone()),
+                                    false,
                                 ),
                             );
                             break;
@@ -261,6 +265,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread_naked_variant {
                                         plugin_permission.permissions,
                                         PermissionStatus::Granted,
                                         Some(cache_path.clone()),
+                                        false,
                                     ),
                                 );
                             } else {
@@ -271,6 +276,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread_naked_variant {
                                         plugin_permission.permissions,
                                         PermissionStatus::Denied,
                                         Some(cache_path.clone()),
+                                        false,
                                     ),
                                 );
                             }
@@ -315,6 +321,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread_struct_variant {
                                         plugin_permission.permissions,
                                         PermissionStatus::Granted,
                                         Some(cache_path.clone()),
+                                        false,
                                     ),
                                 );
                             } else {
@@ -325,6 +332,7 @@ macro_rules! grant_permissions_and_log_actions_in_thread_struct_variant {
                                         plugin_permission.permissions,
                                         PermissionStatus::Denied,
                                         Some(cache_path.clone()),
+                                        false,
                                     ),
                                 );
                             }
@@ -6278,6 +6286,7 @@ pub fn granted_permission_request_result() {
                                 plugin_permission.permissions,
                                 PermissionStatus::Granted,
                                 Some(cache_path.clone()),
+                                false,
                             ));
                         break;
                     },
@@ -6380,6 +6389,7 @@ pub fn denied_permission_request_result() {
                                 plugin_permission.permissions,
                                 PermissionStatus::Denied,
                                 Some(cache_path.clone()),
+                                false,
                             ));
                         break;
                     },
@@ -9685,6 +9695,7 @@ fn trace_seen_by_a_subscriber(second_plugin: &[(&str, &str)]) -> String {
                                 request.permissions,
                                 status,
                                 Some(cache_path.clone()),
+                                false,
                             ));
                     },
                     event => {
@@ -14859,6 +14870,7 @@ pub fn mode_update_payload_is_lightweight_for_opted_in_plugins() {
                                 plugin_permission.permissions,
                                 PermissionStatus::Granted,
                                 Some(cache_path.clone()),
+                                false,
                             ));
                     },
                     ScreenInstruction::Exit => {
@@ -15029,6 +15041,7 @@ pub fn reconfiguration_resends_keybinds_to_opted_in_plugins() {
                                 plugin_permission.permissions,
                                 PermissionStatus::Granted,
                                 Some(cache_path.clone()),
+                                false,
                             ));
                     },
                     ScreenInstruction::Exit => {
@@ -15266,6 +15279,7 @@ fn run_nested_keybinds_scenario(
                                     plugin_permission.permissions,
                                     PermissionStatus::Granted,
                                     Some(cache_path.clone()),
+                                    false,
                                 ),
                             );
                         },
@@ -15618,6 +15632,7 @@ pub fn plugin_unloaded_while_loading_does_not_run_once_loaded() {
                     permissions.permissions,
                     PermissionStatus::Granted,
                     Some(cache_path.clone()),
+                    false,
                 ));
             },
             Ok((ScreenInstruction::PluginBytes(plugin_render_assets), _)) => {
@@ -15687,6 +15702,7 @@ pub fn a_reload_queued_while_a_plugin_loaded_goes_with_its_closed_pane() {
                         permissions.permissions,
                         PermissionStatus::Granted,
                         Some(cache_path.clone()),
+                        false,
                     ));
                 },
                 Ok((ScreenInstruction::ClearLiveViewsOfPlugin(1), _)) => {
@@ -15747,6 +15763,7 @@ fn plugin_env_without_read_pane_contents() -> super::plugin_map::PluginEnv {
             initial_userspace_configuration: PluginUserConfiguration::new(BTreeMap::new()),
             initial_cwd: None,
         },
+        plugin_fingerprint: Default::default(),
         permissions: Arc::new(Mutex::new(Some(permissions))),
         senders: Default::default(),
         wasi_ctx,
@@ -16223,6 +16240,7 @@ fn run_attention_fixture(
                                 allowed,
                                 status,
                                 Some(cache_path.clone()),
+                                false,
                             ));
                         answered.store(true, Ordering::SeqCst);
                     },
@@ -16711,6 +16729,7 @@ impl SettingsEntriesScenario {
                                 permissions.permissions,
                                 PermissionStatus::Granted,
                                 Some(self.cache_path.clone()),
+                                false,
                             ));
                     self.granted_plugins += 1;
                 },

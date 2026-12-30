@@ -151,6 +151,7 @@ pub enum PluginInstruction {
         Vec<PermissionType>,
         PermissionStatus,
         Option<PathBuf>,
+        bool, // from cached permissions, rather than an explicit user decision
     ),
     DumpLayout(SessionLayoutMetadata, ClientId, Option<NotificationEnd>),
     ListClientsMetadata(SessionLayoutMetadata, ClientId, Option<NotificationEnd>),
@@ -1022,6 +1023,7 @@ pub(crate) fn plugin_thread_main(
                 permissions,
                 status,
                 cache_path,
+                from_cache,
             ) => {
                 if let Err(e) = wasm_bridge.cache_plugin_permissions(
                     plugin_id,
@@ -1029,6 +1031,7 @@ pub(crate) fn plugin_thread_main(
                     permissions,
                     status,
                     cache_path,
+                    from_cache,
                 ) {
                     log::error!("{}", e);
                 }
