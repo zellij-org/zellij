@@ -821,9 +821,9 @@ pub enum ScreenInstruction {
         Option<usize>, // tab_id
         bool,
     ), // bools are: should_float, should_open_in_place, close_replaced_pane, Option<PaneId> is the pane id to replace, Option<PathBuf> is an optional cwd, bool after is skip_cache
-    SuppressPane(PaneId, ClientId),
+    SuppressPane(PaneId, ClientId, Option<NotificationEnd>),
     UnsuppressPane(PaneId, bool), // bool -> should float if hidden
-    UnsuppressOrExpandPane(PaneId, bool), // bool -> should float if hidden
+    UnsuppressOrExpandPane(PaneId, bool, Option<NotificationEnd>), // bool -> should float if hidden
     FocusPaneWithId(PaneId, bool, bool, ClientId, Option<NotificationEnd>), // bools:
     // should_float_if_hidden,
     // should_be_in_place_if_hidden
@@ -910,7 +910,7 @@ pub enum ScreenInstruction {
         dangerously_enable_paste_buffer_read: bool,
     },
     RerunCommandPane(u32, Option<NotificationEnd>), // u32 - terminal pane id
-    ResizePaneWithId(ResizeStrategy, PaneId),
+    ResizePaneWithId(ResizeStrategy, PaneId, Option<NotificationEnd>),
     EditScrollbackForPaneWithId(PaneId, Option<NotificationEnd>),
     WriteToPaneId(Vec<u8>, PaneId, Option<NotificationEnd>),
     Paste(Vec<u8>, Option<PaneId>, ClientId, Option<NotificationEnd>),
@@ -928,24 +928,24 @@ pub enum ScreenInstruction {
         Option<NotificationEnd>,
     ),
     CopyTextToClipboard(String, u32), // String - text to copy, u32 - plugin_id
-    MovePaneWithPaneId(PaneId),
-    MovePaneWithPaneIdInDirection(PaneId, Direction),
-    ClearScreenForPaneId(PaneId),
-    ScrollUpInPaneId(PaneId),
-    ScrollDownInPaneId(PaneId),
-    ScrollToTopInPaneId(PaneId),
-    ScrollToBottomInPaneId(PaneId),
-    PageScrollUpInPaneId(PaneId),
-    PageScrollDownInPaneId(PaneId),
-    TogglePaneIdFullscreen(PaneId),
+    MovePaneWithPaneId(PaneId, Option<NotificationEnd>),
+    MovePaneWithPaneIdInDirection(PaneId, Direction, Option<NotificationEnd>),
+    ClearScreenForPaneId(PaneId, Option<NotificationEnd>),
+    ScrollUpInPaneId(PaneId, Option<NotificationEnd>),
+    ScrollDownInPaneId(PaneId, Option<NotificationEnd>),
+    ScrollToTopInPaneId(PaneId, Option<NotificationEnd>),
+    ScrollToBottomInPaneId(PaneId, Option<NotificationEnd>),
+    PageScrollUpInPaneId(PaneId, Option<NotificationEnd>),
+    PageScrollDownInPaneId(PaneId, Option<NotificationEnd>),
+    TogglePaneIdFullscreen(PaneId, Option<NotificationEnd>),
     SetMobileRenderPreferences {
         client_id: ClientId,
         single_pane: bool,
         fit: bool,
     },
-    TogglePaneEmbedOrEjectForPaneId(PaneId),
-    MovePaneBetweenLayersForPaneId(PaneId, Option<ClientId>),
-    CloseTabWithIndex(usize),
+    TogglePaneEmbedOrEjectForPaneId(PaneId, Option<NotificationEnd>),
+    MovePaneBetweenLayersForPaneId(PaneId, Option<ClientId>, Option<NotificationEnd>),
+    CloseTabWithIndex(usize, Option<NotificationEnd>),
     BreakPanesToNewTab {
         pane_ids: Vec<PaneId>,
         default_shell: Option<TerminalAction>,
@@ -976,10 +976,16 @@ pub enum ScreenInstruction {
     SetPaneBorderStyle(PaneId, BorderStyleOverride, Option<NotificationEnd>),
     AddHighlightPaneFrameColorOverride(Vec<PaneId>, Option<String>), // Option<String> => optional
     // message
-    GroupAndUngroupPanes(Vec<PaneId>, Vec<PaneId>, bool, ClientId), // panes_to_group, panes_to_ungroup, bool -> for all clients
-    HighlightAndUnhighlightPanes(Vec<PaneId>, Vec<PaneId>, ClientId), // panes_to_highlight, panes_to_unhighlight
-    FloatMultiplePanes(Vec<PaneId>, ClientId),
-    EmbedMultiplePanes(Vec<PaneId>, ClientId),
+    GroupAndUngroupPanes(
+        Vec<PaneId>,
+        Vec<PaneId>,
+        bool,
+        ClientId,
+        Option<NotificationEnd>,
+    ), // panes_to_group, panes_to_ungroup, bool -> for all clients
+    HighlightAndUnhighlightPanes(Vec<PaneId>, Vec<PaneId>, ClientId, Option<NotificationEnd>), // panes_to_highlight, panes_to_unhighlight
+    FloatMultiplePanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
+    EmbedMultiplePanes(Vec<PaneId>, ClientId, Option<NotificationEnd>),
     TogglePaneInGroup(ClientId, Option<NotificationEnd>),
     ToggleGroupMarking(ClientId, Option<NotificationEnd>),
     SessionSharingStatusChange(bool),
@@ -10983,6 +10989,13 @@ fn ui_update_needed(result: Result<bool>) -> bool {
     }
 }
 
+fn set_completion_error(completion_tx: &mut Option<NotificationEnd>, message: String) {
+    if let Some(c) = completion_tx.as_mut() {
+        c.set_exit_status(1);
+        c.set_error_message(message);
+    }
+}
+
 pub(crate) fn screen_thread_main(
     bus: Bus<ScreenInstruction>,
     max_panes: Option<usize>,
@@ -14599,14 +14612,22 @@ pub(crate) fn screen_thread_main(
                     }
                 },
             },
-            ScreenInstruction::SuppressPane(pane_id, client_id) => {
+            ScreenInstruction::SuppressPane(pane_id, client_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_non_suppressed_pane_with_pid(&pane_id) {
                         tab.suppress_pane(pane_id, Some(client_id));
                         drop(screen.render(None));
+                        found = true;
                         break;
                     }
+                }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
                 }
                 screen.log_and_report_session_state()?;
             },
@@ -14621,14 +14642,26 @@ pub(crate) fn screen_thread_main(
                 }
                 screen.log_and_report_session_state()?;
             },
-            ScreenInstruction::UnsuppressOrExpandPane(pane_id, should_float_if_hidden) => {
+            ScreenInstruction::UnsuppressOrExpandPane(
+                pane_id,
+                should_float_if_hidden,
+                mut completion_tx,
+            ) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
                         tab.unsuppress_or_expand_pane(pane_id, should_float_if_hidden);
                         drop(screen.render(None));
+                        found = true;
                         break;
                     }
+                }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
                 }
                 screen.log_and_report_session_state()?;
             },
@@ -14730,7 +14763,7 @@ pub(crate) fn screen_thread_main(
                 }
                 screen.log_and_report_session_state()?;
             },
-            ScreenInstruction::GoToTabWithId(tab_id, client_id, _completion_tx) => {
+            ScreenInstruction::GoToTabWithId(tab_id, client_id, mut completion_tx) => {
                 let client_id_to_switch = client_id
                     .and_then(|cid| {
                         if screen.active_tab_ids.contains_key(&cid) {
@@ -14754,11 +14787,18 @@ pub(crate) fn screen_thread_main(
                             .or_insert_with(Vec::new)
                             .push(tab_id);
                     } else {
-                        log::error!("Tab with ID {} not found", tab_id);
+                        let msg = format!("Tab with ID {} not found", tab_id);
+                        log::error!("{}", msg);
+                        set_completion_error(&mut completion_tx, msg);
                     }
+                } else {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("No active client found to switch to tab {}", tab_id),
+                    );
                 }
             },
-            ScreenInstruction::RenameTabWithId(tab_id, new_name, _completion_tx) => {
+            ScreenInstruction::RenameTabWithId(tab_id, new_name, mut completion_tx) => {
                 // Use get_tab_by_id_mut() helper method
                 if let Some(tab) = screen.get_tab_by_id_mut(tab_id) {
                     tab.name = clean_string_from_control_and_linebreak(&String::from_utf8_lossy(
@@ -14766,14 +14806,18 @@ pub(crate) fn screen_thread_main(
                     ));
                     screen.log_and_report_session_state()?;
                 } else {
-                    log::error!("Failed to find tab with ID: {}", tab_id);
+                    let msg = format!("Failed to find tab with ID: {}", tab_id);
+                    log::error!("{}", msg);
+                    set_completion_error(&mut completion_tx, msg);
                 }
             },
-            ScreenInstruction::CloseTabWithId(tab_id, _completion_tx) => {
+            ScreenInstruction::CloseTabWithId(tab_id, mut completion_tx) => {
                 if screen.get_tab_by_id(tab_id).is_some() {
                     screen.close_tab_by_id(tab_id).non_fatal();
                 } else {
-                    log::error!("Failed to find tab with ID: {}", tab_id);
+                    let msg = format!("Failed to find tab with ID: {}", tab_id);
+                    log::error!("{}", msg);
+                    set_completion_error(&mut completion_tx, msg);
                 }
             },
             ScreenInstruction::BreakPanesToTabWithId {
@@ -15065,7 +15109,7 @@ pub(crate) fn screen_thread_main(
                     screen.log_and_report_session_state().non_fatal();
                 }
             },
-            ScreenInstruction::ResizePaneWithId(resize, pane_id) => {
+            ScreenInstruction::ResizePaneWithId(resize, pane_id, _completion_tx) => {
                 screen.resize_pane_with_id(resize, pane_id)
             },
             ScreenInstruction::EditScrollbackForPaneWithId(pane_id, completion_tx) => {
@@ -15232,17 +15276,30 @@ pub(crate) fn screen_thread_main(
                 }
                 screen.render(None)?;
             },
-            ScreenInstruction::MovePaneWithPaneId(pane_id) => {
+            ScreenInstruction::MovePaneWithPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
                         tab.move_pane(pane_id);
+                        found = true;
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.render(None)?;
             },
-            ScreenInstruction::MovePaneWithPaneIdInDirection(pane_id, direction) => {
+            ScreenInstruction::MovePaneWithPaneIdInDirection(
+                pane_id,
+                direction,
+                mut completion_tx,
+            ) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
@@ -15252,134 +15309,191 @@ pub(crate) fn screen_thread_main(
                             Direction::Left => tab.move_pane_left(pane_id),
                             Direction::Right => tab.move_pane_right(pane_id),
                         }
+                        found = true;
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.render(None)?;
             },
-            ScreenInstruction::ClearScreenForPaneId(pane_id) => {
+            ScreenInstruction::ClearScreenForPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
                         tab.clear_screen_for_pane_id(pane_id);
+                        found = true;
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.render(None)?;
             },
-            ScreenInstruction::ScrollUpInPaneId(pane_id) => {
+            ScreenInstruction::ScrollUpInPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
+                        found = true;
                         if let PaneId::Terminal(terminal_pane_id) = pane_id {
                             tab.scroll_terminal_up(terminal_pane_id)?;
                         } else {
-                            // this is because to do this with plugins, we need the client_id -
-                            // which we do not have (yet?) in this context...
-                            log::error!(
-                                "Currently only terminal panes are supported for scrolling up"
-                            );
+                            let msg =
+                                "Currently only terminal panes are supported for scrolling up";
+                            log::error!("{}", msg);
+                            set_completion_error(&mut completion_tx, msg.to_string());
                         }
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.sync_scroll_mode_for_pane_id(pane_id)?;
                 screen.render(None)?;
             },
-            ScreenInstruction::ScrollDownInPaneId(pane_id) => {
+            ScreenInstruction::ScrollDownInPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
+                        found = true;
                         if let PaneId::Terminal(terminal_pane_id) = pane_id {
                             tab.scroll_terminal_down(terminal_pane_id)?;
                         } else {
-                            // this is because to do this with plugins, we need the client_id -
-                            // which we do not have (yet?) in this context...
-                            log::error!(
-                                "Currently only terminal panes are supported for scrolling down"
-                            );
+                            let msg =
+                                "Currently only terminal panes are supported for scrolling down";
+                            log::error!("{}", msg);
+                            set_completion_error(&mut completion_tx, msg.to_string());
                         }
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.sync_scroll_mode_for_pane_id(pane_id)?;
                 screen.render(None)?;
             },
-            ScreenInstruction::ScrollToTopInPaneId(pane_id) => {
+            ScreenInstruction::ScrollToTopInPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
+                        found = true;
                         if let PaneId::Terminal(terminal_pane_id) = pane_id {
                             tab.scroll_terminal_to_top(terminal_pane_id);
                         } else {
-                            // this is because to do this with plugins, we need the client_id -
-                            // which we do not have (yet?) in this context...
-                            log::error!(
-                                "Currently only terminal panes are supported for scrolling to top"
-                            );
+                            let msg =
+                                "Currently only terminal panes are supported for scrolling to top";
+                            log::error!("{}", msg);
+                            set_completion_error(&mut completion_tx, msg.to_string());
                         }
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.sync_scroll_mode_for_pane_id(pane_id)?;
                 screen.render(None)?;
             },
-            ScreenInstruction::ScrollToBottomInPaneId(pane_id) => {
+            ScreenInstruction::ScrollToBottomInPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
+                        found = true;
                         if let PaneId::Terminal(terminal_pane_id) = pane_id {
                             tab.scroll_terminal_to_bottom(terminal_pane_id);
                         } else {
-                            // this is because to do this with plugins, we need the client_id -
-                            // which we do not have (yet?) in this context...
-                            log::error!("Currently only terminal panes are supported for scrolling to bottom");
+                            let msg =
+                                "Currently only terminal panes are supported for scrolling to bottom";
+                            log::error!("{}", msg);
+                            set_completion_error(&mut completion_tx, msg.to_string());
                         }
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.sync_scroll_mode_for_pane_id(pane_id)?;
                 screen.render(None)?;
             },
-            ScreenInstruction::PageScrollUpInPaneId(pane_id) => {
+            ScreenInstruction::PageScrollUpInPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
+                        found = true;
                         if let PaneId::Terminal(terminal_pane_id) = pane_id {
                             tab.scroll_terminal_page_up(terminal_pane_id);
                         } else {
-                            // this is because to do this with plugins, we need the client_id -
-                            // which we do not have (yet?) in this context...
-                            log::error!(
-                                "Currently only terminal panes are supported for scrolling"
-                            );
+                            let msg = "Currently only terminal panes are supported for scrolling";
+                            log::error!("{}", msg);
+                            set_completion_error(&mut completion_tx, msg.to_string());
                         }
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.sync_scroll_mode_for_pane_id(pane_id)?;
                 screen.render(None)?;
             },
-            ScreenInstruction::PageScrollDownInPaneId(pane_id) => {
+            ScreenInstruction::PageScrollDownInPaneId(pane_id, mut completion_tx) => {
+                let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
                     if tab.has_pane_with_pid(&pane_id) {
+                        found = true;
                         if let PaneId::Terminal(terminal_pane_id) = pane_id {
                             tab.scroll_terminal_page_down(terminal_pane_id);
                         } else {
-                            // this is because to do this with plugins, we need the client_id -
-                            // which we do not have (yet?) in this context...
-                            log::error!(
-                                "Currently only terminal panes are supported for scrolling"
-                            );
+                            let msg = "Currently only terminal panes are supported for scrolling";
+                            log::error!("{}", msg);
+                            set_completion_error(&mut completion_tx, msg.to_string());
                         }
                         break;
                     }
                 }
+                if !found {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
+                }
                 screen.sync_scroll_mode_for_pane_id(pane_id)?;
                 screen.render(None)?;
             },
-            ScreenInstruction::TogglePaneIdFullscreen(pane_id) => {
+            ScreenInstruction::TogglePaneIdFullscreen(pane_id, mut completion_tx) => {
                 let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
@@ -15392,6 +15506,11 @@ pub(crate) fn screen_thread_main(
                 screen.render(None)?;
                 if found {
                     screen.log_and_report_session_state()?;
+                } else {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
                 }
             },
             ScreenInstruction::SetMobileRenderPreferences {
@@ -15402,7 +15521,7 @@ pub(crate) fn screen_thread_main(
                 screen.set_mobile_render_preferences(client_id, single_pane, fit)?;
                 screen.log_and_report_session_state()?;
             },
-            ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(pane_id) => {
+            ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(pane_id, mut completion_tx) => {
                 let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
@@ -15416,9 +15535,18 @@ pub(crate) fn screen_thread_main(
                 screen.render(None)?;
                 if found {
                     screen.log_and_report_session_state()?;
+                } else {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
                 }
             },
-            ScreenInstruction::MovePaneBetweenLayersForPaneId(pane_id, client_id) => {
+            ScreenInstruction::MovePaneBetweenLayersForPaneId(
+                pane_id,
+                client_id,
+                mut completion_tx,
+            ) => {
                 let mut found = false;
                 let all_tabs = screen.get_tabs_mut();
                 for tab in all_tabs.values_mut() {
@@ -15431,16 +15559,23 @@ pub(crate) fn screen_thread_main(
                 screen.render(None)?;
                 if found {
                     screen.log_and_report_session_state()?;
+                } else {
+                    set_completion_error(
+                        &mut completion_tx,
+                        format!("Pane with id {:?} not found", pane_id),
+                    );
                 }
             },
-            ScreenInstruction::CloseTabWithIndex(tab_index) => {
+            ScreenInstruction::CloseTabWithIndex(tab_index, mut completion_tx) => {
                 // tab_index here means display position (0-based) per API convention
                 // Must map to stable ID for close_tab_by_id()
 
                 if let Some(tab_id) = screen.get_tab_id_at_position(tab_index) {
                     screen.close_tab_by_id(tab_id).non_fatal();
                 } else {
-                    log::error!("Failed to find tab at position: {}", tab_index);
+                    let msg = format!("Failed to find tab at position: {}", tab_index);
+                    log::error!("{}", msg);
+                    set_completion_error(&mut completion_tx, msg);
                 }
             },
             ScreenInstruction::BreakPanesToNewTab {
@@ -15587,6 +15722,7 @@ pub(crate) fn screen_thread_main(
                 pane_ids_to_ungroup,
                 for_all_clients,
                 client_id,
+                _completion_tx,
             ) => {
                 screen.group_and_ungroup_panes(
                     pane_ids_to_group,
@@ -15627,6 +15763,7 @@ pub(crate) fn screen_thread_main(
                 pane_ids_to_highlight,
                 pane_ids_to_unhighlight,
                 client_id,
+                _completion_tx,
             ) => {
                 {
                     let all_tabs = screen.get_tabs_mut();
@@ -15652,7 +15789,7 @@ pub(crate) fn screen_thread_main(
                 }
                 let _ = screen.log_and_report_session_state();
             },
-            ScreenInstruction::FloatMultiplePanes(pane_ids_to_float, client_id) => {
+            ScreenInstruction::FloatMultiplePanes(pane_ids_to_float, client_id, _completion_tx) => {
                 {
                     let all_tabs = screen.get_tabs_mut();
                     let mut ejected_panes_in_group = vec![];
@@ -15683,7 +15820,7 @@ pub(crate) fn screen_thread_main(
                 }
                 let _ = screen.log_and_report_session_state();
             },
-            ScreenInstruction::EmbedMultiplePanes(pane_ids_to_float, client_id) => {
+            ScreenInstruction::EmbedMultiplePanes(pane_ids_to_float, client_id, _completion_tx) => {
                 {
                     let all_tabs = screen.get_tabs_mut();
                     let mut embedded_panes_in_group = vec![];
