@@ -113,11 +113,11 @@ fn an_unfocused_cursor_is_an_outline_that_leaves_the_cell_colours_alone() {
             shape
         );
         let outline: Vec<&Rect> = scene
-            .rects
+            .cursor_rects
             .iter()
             .filter(|rect| rect.x < 8 && rect.y < 20)
             .collect();
-        assert_eq!(outline.len(), 4, "{:?}: {:?}", shape, scene.rects);
+        assert_eq!(outline.len(), 4, "{:?}: {:?}", shape, scene.cursor_rects);
         assert!(outline.iter().all(|rect| rect.color == DEFAULT_FOREGROUND));
         assert!(outline
             .iter()
@@ -143,10 +143,10 @@ fn an_unfocused_cursor_is_an_outline_that_leaves_the_cell_colours_alone() {
 fn an_unfocused_cursor_does_not_blink() {
     let off = hollow(CursorShape::Block, BlinkPhase::Off);
     assert_eq!(
-        off.rects.iter().filter(|rect| rect.x < 8).count(),
+        off.cursor_rects.iter().filter(|rect| rect.x < 8).count(),
         4,
         "{:?}",
-        off.rects
+        off.cursor_rects
     );
 }
 
@@ -193,6 +193,7 @@ fn contrasted(minimum: f32, paint: impl FnOnce(&mut Painter)) -> Scene {
         height: 0,
         clear: paints.background,
         rects: row.rects,
+        cursor_rects: row.cursor_rects,
         glyphs: row.glyphs,
         color_glyphs: row.color_glyphs,
         images: Vec::new(),
@@ -310,14 +311,14 @@ fn a_configured_shape_replaces_the_one_the_session_did_not_ask_for() {
         },
         BlinkPhase::On,
     );
-    assert!(cursor_block(&scene).is_none(), "{:?}", scene.rects);
+    assert!(cursor_block(&scene).is_none(), "{:?}", scene.cursor_rects);
     assert!(
         scene
-            .rects
+            .cursor_rects
             .iter()
             .any(|rect| rect.width == 1 && rect.height == 20),
         "no beam was drawn: {:?}",
-        scene.rects
+        scene.cursor_rects
     );
 }
 
@@ -458,9 +459,12 @@ fn a_configured_cursor_paints_the_beam() {
         &paints,
     );
     assert!(
-        scene.rects.iter().any(|rect| rect.color == [31, 32, 33]),
+        scene
+            .cursor_rects
+            .iter()
+            .any(|rect| rect.color == [31, 32, 33]),
         "{:?}",
-        scene.rects
+        scene.cursor_rects
     );
 }
 
@@ -1327,7 +1331,7 @@ fn a_beam_cursor_is_a_narrow_full_height_stroke() {
     let scene = scene_of(1, 4, |painter| painter.cursor(0, 0, CursorShape::Beam));
     let metrics = cache().metrics();
     let beam = scene
-        .rects
+        .cursor_rects
         .iter()
         .find(|rect| rect.height == metrics.height)
         .unwrap();
@@ -1339,7 +1343,7 @@ fn a_beam_cursor_is_a_narrow_full_height_stroke() {
 fn an_underline_cursor_is_a_stroke_along_the_bottom_of_its_cell() {
     let scene = scene_of(1, 4, |painter| painter.cursor(0, 0, CursorShape::Underline));
     let metrics = cache().metrics();
-    let rect = scene.rects.first().expect("no cursor rectangle");
+    let rect = scene.cursor_rects.first().expect("no cursor rectangle");
     assert_eq!(rect.width, metrics.width);
     assert_eq!(rect.height, metrics.stroke);
     assert_eq!(rect.y, (metrics.height - metrics.stroke) as i32);
@@ -1349,6 +1353,7 @@ fn an_underline_cursor_is_a_stroke_along_the_bottom_of_its_cell() {
 fn a_hidden_cursor_emits_nothing() {
     let scene = scene_of(1, 4, |_| {});
     assert!(scene.rects.is_empty(), "{:?}", scene.rects);
+    assert!(scene.cursor_rects.is_empty(), "{:?}", scene.cursor_rects);
 }
 
 #[test]
@@ -1483,7 +1488,7 @@ fn a_hollow_cursor_on_a_wide_character_outlines_both_cells_above_their_backgroun
         BlinkPhase::On,
     );
     let edges: Vec<(i32, i32, u32, u32)> = scene
-        .rects
+        .cursor_rects
         .iter()
         .filter(|rect| rect.color == DEFAULT_FOREGROUND)
         .map(|rect| (rect.x, rect.y, rect.width, rect.height))
@@ -1494,20 +1499,21 @@ fn a_hollow_cursor_on_a_wide_character_outlines_both_cells_above_their_backgroun
         "{:?}",
         scene.rects
     );
-    let last_fill = scene
-        .rects
-        .iter()
-        .rposition(|rect| rect.color == color::ANSI_16[1])
-        .expect("the background is filled");
-    let first_edge = scene
-        .rects
-        .iter()
-        .position(|rect| rect.color == DEFAULT_FOREGROUND)
-        .unwrap();
+    assert_eq!(
+        scene
+            .rects
+            .iter()
+            .filter(|rect| rect.color == color::ANSI_16[1])
+            .count(),
+        2,
+        "both background cells are filled"
+    );
     assert!(
-        first_edge > last_fill,
-        "a background was drawn over the outline: {:?}",
-        scene.rects
+        scene
+            .rects
+            .iter()
+            .all(|rect| rect.color != DEFAULT_FOREGROUND),
+        "outline strokes must live in the cursor overlay"
     );
 }
 
@@ -1518,7 +1524,7 @@ fn an_underline_cursor_on_a_wide_character_spans_both_cells() {
         painter.cursor(0, 0, CursorShape::Underline);
     });
     let metrics = cache().metrics();
-    let rect = scene.rects.first().expect("no cursor rectangle");
+    let rect = scene.cursor_rects.first().expect("no cursor rectangle");
     assert_eq!(rect.x, 0);
     assert_eq!(rect.width, 2 * metrics.width);
     assert_eq!(rect.height, metrics.stroke);

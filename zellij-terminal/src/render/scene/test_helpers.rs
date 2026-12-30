@@ -6,6 +6,7 @@ pub struct Scene {
     pub height: u32,
     pub clear: Srgb,
     pub rects: Vec<Rect>,
+    pub cursor_rects: Vec<Rect>,
     pub glyphs: Vec<GlyphQuad>,
     pub color_glyphs: Vec<GlyphQuad>,
     pub images: Vec<ImageQuad>,
@@ -71,6 +72,7 @@ pub(super) fn build_once(inputs: SceneInputs<'_>, cache: &mut GlyphCache) -> Sce
         height: context.height(),
         clear: context.clear,
         rects: Vec::new(),
+        cursor_rects: Vec::new(),
         glyphs: Vec::new(),
         color_glyphs: Vec::new(),
         images: images_of(state, context.metrics),
@@ -82,6 +84,7 @@ pub(super) fn build_once(inputs: SceneInputs<'_>, cache: &mut GlyphCache) -> Sce
     for row in 0..context.size.rows {
         build_row(&context, cache, row, &mut scratch, &mut row_scene);
         scene.rects.append(&mut row_scene.rects);
+        scene.cursor_rects.append(&mut row_scene.cursor_rects);
         scene.glyphs.append(&mut row_scene.glyphs);
         scene.color_glyphs.append(&mut row_scene.color_glyphs);
     }

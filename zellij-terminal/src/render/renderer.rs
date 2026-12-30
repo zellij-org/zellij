@@ -304,6 +304,23 @@ impl Renderer {
                     origin,
                 );
             }
+            // Cursor strokes belong above both mask and color glyphs. Use the
+            // dynamic solid pass so sparse cursor geometry needs no row buffer.
+            self.layer_vertices.clear();
+            for row in rows {
+                push_solid_vertices(&mut self.layer_vertices, &row.cursor_rects);
+            }
+            if let Some(layer) = layer {
+                push_solid_vertices(&mut self.layer_vertices, &layer.cursor_rects);
+            }
+            draw_pass(
+                &self.gl,
+                &self.layer_solid,
+                &self.layer_vertices,
+                SOLID_STRIDE,
+                viewport,
+                origin,
+            );
             self.draw_images(viewport, origin, false);
             if let Some(layer) = layer {
                 self.draw_layer_images(&layer.images, viewport, origin, false);

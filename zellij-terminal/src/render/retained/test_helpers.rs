@@ -16,6 +16,7 @@ impl RetainedScene {
             height: self.height,
             clear: self.clear,
             rects: Vec::new(),
+            cursor_rects: Vec::new(),
             glyphs: Vec::new(),
             color_glyphs: Vec::new(),
             images: self.images().to_vec(),
@@ -23,6 +24,7 @@ impl RetainedScene {
         };
         for row in &self.rows {
             scene.rects.extend_from_slice(&row.rects);
+            scene.cursor_rects.extend_from_slice(&row.cursor_rects);
             scene.glyphs.extend_from_slice(&row.glyphs);
             scene.color_glyphs.extend_from_slice(&row.color_glyphs);
         }
