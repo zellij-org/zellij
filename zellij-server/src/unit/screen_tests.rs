@@ -5102,9 +5102,11 @@ pub fn screen_can_suppress_pane() {
         ServerInstruction::KillSession,
         server_receiver
     );
-    let _ = mock_screen
-        .to_screen
-        .send(ScreenInstruction::SuppressPane(PaneId::Terminal(1), 1));
+    let _ = mock_screen.to_screen.send(ScreenInstruction::SuppressPane(
+        PaneId::Terminal(1),
+        1,
+        None,
+    ));
     std::thread::sleep(std::time::Duration::from_millis(100));
     mock_screen.teardown(vec![server_thread, screen_thread]);
 
@@ -8795,6 +8797,7 @@ pub fn suppressed_plugin_keeps_receiving_events() {
     let _ = mock_screen.to_screen.send(ScreenInstruction::SuppressPane(
         PaneId::Plugin(2),
         client_id,
+        None,
     ));
     std::thread::sleep(std::time::Duration::from_millis(100));
     let instructions_before_mode_change = received_plugin_instructions.lock().unwrap().len();
@@ -21369,9 +21372,10 @@ fn focus_next_pane_with_a_single_pane_does_not_report() {
 fn toggling_fullscreen_by_pane_id_reports() {
     let run = run_with_event_listener(
         2,
-        vec![ScreenInstruction::TogglePaneIdFullscreen(PaneId::Terminal(
-            0,
-        ))],
+        vec![ScreenInstruction::TogglePaneIdFullscreen(
+            PaneId::Terminal(0),
+            None,
+        )],
     );
     assert_eq!(run.reports_during_instructions, 1);
     assert!(event_names(&run.events).contains(&"pane_fullscreen_changed".to_owned()));
@@ -21381,9 +21385,10 @@ fn toggling_fullscreen_by_pane_id_reports() {
 fn toggling_fullscreen_of_a_missing_pane_does_not_report() {
     let run = run_with_event_listener(
         2,
-        vec![ScreenInstruction::TogglePaneIdFullscreen(PaneId::Terminal(
-            42,
-        ))],
+        vec![ScreenInstruction::TogglePaneIdFullscreen(
+            PaneId::Terminal(42),
+            None,
+        )],
     );
     assert_eq!(run.reports_during_instructions, 0);
     assert!(run.events.is_empty(), "{:?}", run.events);
@@ -21395,6 +21400,7 @@ fn floating_a_pane_by_pane_id_reports() {
         2,
         vec![ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(
             PaneId::Terminal(0),
+            None,
         )],
     );
     assert_eq!(run.reports_during_instructions, 1);
@@ -21408,6 +21414,7 @@ fn moving_a_pane_between_layers_reports() {
         vec![ScreenInstruction::MovePaneBetweenLayersForPaneId(
             PaneId::Terminal(0),
             Some(1),
+            None,
         )],
     );
     assert_eq!(run.reports_during_instructions, 1);
@@ -21419,8 +21426,8 @@ fn moving_a_missing_pane_between_layers_does_not_report() {
     let run = run_with_event_listener(
         2,
         vec![
-            ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(PaneId::Terminal(42)),
-            ScreenInstruction::MovePaneBetweenLayersForPaneId(PaneId::Terminal(42), Some(1)),
+            ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(PaneId::Terminal(42), None),
+            ScreenInstruction::MovePaneBetweenLayersForPaneId(PaneId::Terminal(42), Some(1), None),
         ],
     );
     assert_eq!(run.reports_during_instructions, 0);

@@ -1,7 +1,7 @@
 use crate::background_jobs::write_session_state_to_disk;
 use crate::background_jobs::BackgroundJob;
 use crate::global_async_runtime::get_tokio_runtime as async_runtime;
-use crate::os_input_output::{env_value, AsyncReader, NullAsyncReader, PaneEnv};
+use crate::os_input_output::{env_value, AsyncReader, NullAsyncReader, PaneEnv, ServerOsApi};
 use crate::route::NotificationEnd;
 use crate::session_suggestions::{ContextTrigger, SessionSuggestionsJob};
 use crate::terminal_bytes::TerminalBytes;
@@ -168,8 +168,8 @@ pub enum PtyInstruction {
     },
     ListClientsToPlugin(SessionLayoutMetadata, PluginId, ClientId),
     ReportPluginCwd(PluginId, PathBuf),
-    SendSigintToPaneId(PaneId),
-    SendSigkillToPaneId(PaneId),
+    SendSigintToPaneId(PaneId, Option<NotificationEnd>),
+    SendSigkillToPaneId(PaneId, Option<NotificationEnd>),
     GetPanePid {
         pane_id: PaneId,
         response_channel: crossbeam::channel::Sender<GetPanePidResponse>,
@@ -928,11 +928,21 @@ pub(crate) fn pty_thread_main(mut pty: Pty, layout: Box<Layout>, session_id: Str
             } => {
                 pty.reconfigure(default_editor, post_command_discovery_hook, pane_env);
             },
-            PtyInstruction::SendSigintToPaneId(pane_id) => {
-                pty.send_sigint_to_pane(pane_id);
+            PtyInstruction::SendSigintToPaneId(pane_id, mut completion_tx) => {
+                if let Err(err) = pty.send_sigint_to_pane(pane_id) {
+                    if let Some(c) = completion_tx.as_mut() {
+                        c.set_exit_status(1);
+                        c.set_error_message(err);
+                    }
+                }
             },
-            PtyInstruction::SendSigkillToPaneId(pane_id) => {
-                pty.send_sigkill_to_pane(pane_id);
+            PtyInstruction::SendSigkillToPaneId(pane_id, mut completion_tx) => {
+                if let Err(err) = pty.send_sigkill_to_pane(pane_id) {
+                    if let Some(c) = completion_tx.as_mut() {
+                        c.set_exit_status(1);
+                        c.set_error_message(err);
+                    }
+                }
             },
             PtyInstruction::GetPanePid {
                 pane_id,
@@ -2607,50 +2617,52 @@ impl Pty {
         }
     }
 
-    pub fn send_sigint_to_pane(&self, pane_id: PaneId) {
-        let err_context = || format!("failed to send SIGINT to pane {:?}", pane_id);
+    fn send_signal_to_pane(
+        &self,
+        pane_id: PaneId,
+        signal_name: &str,
+        send_fn: impl FnOnce(&dyn ServerOsApi, u32) -> Result<()>,
+    ) -> std::result::Result<(), String> {
+        let err_context = || format!("failed to send {} to pane {:?}", signal_name, pane_id);
 
         match pane_id {
             PaneId::Terminal(terminal_id) => {
                 if let Some(&child_pid) = self.id_to_child_pid.get(&terminal_id) {
-                    self.bus
+                    match self
+                        .bus
                         .os_input
                         .as_ref()
                         .context("no OS I/O interface found")
-                        .and_then(|os_input| os_input.send_sigint(child_pid))
+                        .and_then(|os_input| send_fn(os_input.as_ref(), child_pid))
                         .with_context(err_context)
-                        .non_fatal();
+                    {
+                        Ok(()) => Ok(()),
+                        Err(e) => {
+                            let msg = format!("{:?}", e);
+                            log::error!("{}", msg);
+                            Err(msg)
+                        },
+                    }
                 } else {
-                    log::warn!("Terminal pane {} not found or not running", terminal_id);
+                    let msg = format!("Terminal pane {} not found or not running", terminal_id);
+                    log::warn!("{}", msg);
+                    Err(msg)
                 }
             },
             PaneId::Plugin(plugin_id) => {
-                log::warn!("Cannot send SIGINT to plugin pane {}", plugin_id);
+                let msg = format!("Cannot send {} to plugin pane {}", signal_name, plugin_id);
+                log::warn!("{}", msg);
+                Err(msg)
             },
         }
     }
 
-    pub fn send_sigkill_to_pane(&self, pane_id: PaneId) {
-        let err_context = || format!("failed to send SIGKILL to pane {:?}", pane_id);
+    pub fn send_sigint_to_pane(&self, pane_id: PaneId) -> std::result::Result<(), String> {
+        self.send_signal_to_pane(pane_id, "SIGINT", |os_input, pid| os_input.send_sigint(pid))
+    }
 
-        match pane_id {
-            PaneId::Terminal(terminal_id) => {
-                if let Some(&child_pid) = self.id_to_child_pid.get(&terminal_id) {
-                    self.bus
-                        .os_input
-                        .as_ref()
-                        .context("no OS I/O interface found")
-                        .and_then(|os_input| os_input.force_kill(child_pid))
-                        .with_context(err_context)
-                        .non_fatal();
-                } else {
-                    log::warn!("Terminal pane {} not found or not running", terminal_id);
-                }
-            },
-            PaneId::Plugin(plugin_id) => {
-                log::warn!("Cannot send SIGKILL to plugin pane {}", plugin_id);
-            },
-        }
+    pub fn send_sigkill_to_pane(&self, pane_id: PaneId) -> std::result::Result<(), String> {
+        self.send_signal_to_pane(pane_id, "SIGKILL", |os_input, pid| os_input.force_kill(pid))
     }
 
     pub fn get_pane_pid(&self, pane_id: PaneId) -> GetPanePidResponse {

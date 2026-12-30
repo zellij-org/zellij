@@ -6,7 +6,9 @@ use crate::plugins::plugin_map::PluginEnv;
 use crate::plugins::wasm_bridge::show_plugin_crash;
 use crate::plugins::{PluginId, PromptCaller};
 use crate::pty::{ClientTabIndexOrPaneId, PtyInstruction};
-use crate::route::{route_action, wait_for_action_completion, NotificationEnd};
+use crate::route::{
+    route_action, wait_for_action_completion, ActionCompletionResult, NotificationEnd,
+};
 use crate::session_suggestions::SessionSuggestionsJob;
 use crate::ClientId;
 use crate::ServerInstruction;
@@ -175,7 +177,22 @@ macro_rules! apply_action {
                 false,
             )
         } {
-            Ok((_, result)) => result,
+            Ok((_, result)) => {
+                if let Some(ref completion) = result {
+                    if let Some(ref error_message) = completion.error_message {
+                        let message = format!("{}: {}", $error_message(), error_message);
+                        log::error!("{}", message);
+                        zellij_utils::errors::note_swallowed_error(
+                            &format!(
+                                "the action failed; {}",
+                                zellij_utils::errors::DETAILS_IN_LOG
+                            ),
+                            &message,
+                        );
+                    }
+                }
+                result
+            },
             Err(e) => {
                 let message = format!("{}: {:?}", $error_message(), e);
                 log::error!("{}", message);
@@ -191,6 +208,43 @@ macro_rules! apply_action {
             },
         }
     };
+}
+
+/// Send an instruction with a completion signal and block until the server finishes it,
+/// logging and reporting any send or completion error.
+fn wait_for_plugin_action<E: std::fmt::Display>(
+    env: &PluginEnv,
+    action_name: &str,
+    send_fn: impl FnOnce(NotificationEnd) -> std::result::Result<(), E>,
+) -> Result<ActionCompletionResult> {
+    let _blocking_call_guard = BlockingCallGuard::new(env);
+    let (completion_tx, completion_rx) = oneshot::channel();
+    if let Err(e) = send_fn(NotificationEnd::new(completion_tx)) {
+        let message = format!("Failed to {}: {}", action_name, e);
+        log::error!("{}", message);
+        zellij_utils::errors::note_swallowed_error(
+            &format!(
+                "the action failed; {}",
+                zellij_utils::errors::DETAILS_IN_LOG
+            ),
+            &message,
+        );
+        return Err(anyhow!(message));
+    }
+    let result = wait_for_action_completion(completion_rx, action_name, false);
+    if let Some(ref error_message) = result.error_message {
+        let message = format!("Failed to {}: {}", action_name, error_message);
+        log::error!("{}", message);
+        zellij_utils::errors::note_swallowed_error(
+            &format!(
+                "the action failed; {}",
+                zellij_utils::errors::DETAILS_IN_LOG
+            ),
+            &message,
+        );
+        return Err(anyhow!(message));
+    }
+    Ok(result)
 }
 
 struct BlockingCallGuard {
@@ -412,12 +466,15 @@ fn set_selectable_slot(env: &PluginEnv, slot_id: PluginId, selectable: bool) {
 
 fn hide_slot(env: &PluginEnv, slot_id: PluginId) {
     let result = slot_command_target(env, slot_id).and_then(|_| {
-        env.senders
-            .send_to_screen(ScreenInstruction::SuppressPane(
+        wait_for_plugin_action(env, "hide_slot", |c| {
+            env.senders.send_to_screen(ScreenInstruction::SuppressPane(
                 PaneId::Plugin(slot_id),
                 acting_client(env),
+                Some(c),
             ))
-            .map_err(|e| e.to_string())
+        })
+        .map(|_| ())
+        .map_err(|e| e.to_string())
     });
     write_slot_command_response(env, result);
 }
@@ -3576,25 +3633,23 @@ fn open_command_pane_background(
 }
 
 fn rerun_command_pane(env: &PluginEnv, terminal_pane_id: u32) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::RerunCommandPane(terminal_pane_id, None));
+    let _ = wait_for_plugin_action(env, "rerun_command_pane", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::RerunCommandPane(
+                terminal_pane_id,
+                Some(c),
+            ))
+    });
 }
 
 fn switch_tab_to(env: &PluginEnv, tab_idx: u32) {
-    env.senders
-        .send_to_screen(ScreenInstruction::GoToTab(
+    let _ = wait_for_plugin_action(env, "switch_tab_to", |c| {
+        env.senders.send_to_screen(ScreenInstruction::GoToTab(
             tab_idx,
             Some(acting_client(env)),
-            None,
+            Some(c),
         ))
-        .with_context(|| {
-            format!(
-                "failed to switch to tab {tab_idx} from plugin {}",
-                env.name()
-            )
-        })
-        .non_fatal();
+    });
 }
 
 fn set_timeout(env: &PluginEnv, secs: f64) {
@@ -3738,18 +3793,25 @@ fn post_message_to_plugin(env: &PluginEnv, plugin_message: PluginMessage) -> Res
 }
 
 fn hide_self(env: &PluginEnv) -> Result<()> {
-    env.senders
-        .send_to_screen(ScreenInstruction::SuppressPane(
+    wait_for_plugin_action(env, "hide_self", |c| {
+        env.senders.send_to_screen(ScreenInstruction::SuppressPane(
             PaneId::Plugin(self_pane_id(env)),
             acting_client(env),
+            Some(c),
         ))
-        .with_context(|| format!("failed to hide self"))
+    })
+    .map(|_| ())
 }
 
 fn hide_pane_with_id(env: &PluginEnv, pane_id: PaneId) -> Result<()> {
-    env.senders
-        .send_to_screen(ScreenInstruction::SuppressPane(pane_id, acting_client(env)))
-        .with_context(|| format!("failed to hide self"))
+    wait_for_plugin_action(env, "hide_pane_with_id", |c| {
+        env.senders.send_to_screen(ScreenInstruction::SuppressPane(
+            pane_id,
+            acting_client(env),
+            Some(c),
+        ))
+    })
+    .map(|_| ())
 }
 
 fn show_self(env: &PluginEnv, should_float_if_hidden: bool) {
@@ -3769,22 +3831,25 @@ fn show_pane_with_id(
     should_focus_pane: bool,
 ) {
     if should_focus_pane {
-        let _ = env
-            .senders
-            .send_to_screen(ScreenInstruction::FocusPaneWithId(
-                pane_id,
-                should_float_if_hidden,
-                false,
-                acting_client(env),
-                None,
-            ));
+        let _ = wait_for_plugin_action(env, "show_pane_with_id", |c| {
+            env.senders
+                .send_to_screen(ScreenInstruction::FocusPaneWithId(
+                    pane_id,
+                    should_float_if_hidden,
+                    false,
+                    acting_client(env),
+                    Some(c),
+                ))
+        });
     } else {
-        let _ = env
-            .senders
-            .send_to_screen(ScreenInstruction::UnsuppressOrExpandPane(
-                pane_id,
-                should_float_if_hidden,
-            ));
+        let _ = wait_for_plugin_action(env, "show_pane_with_id", |c| {
+            env.senders
+                .send_to_screen(ScreenInstruction::UnsuppressOrExpandPane(
+                    pane_id,
+                    should_float_if_hidden,
+                    Some(c),
+                ))
+        });
     }
 }
 
@@ -4775,17 +4840,17 @@ fn start_or_reload_plugin(env: &PluginEnv, url: &str) -> Result<()> {
 }
 
 fn close_terminal_pane(env: &PluginEnv, terminal_pane_id: u32) {
-    let error_msg = || format!("failed to change tab focus in plugin {}", env.name());
+    let error_msg = || format!("failed to close terminal pane in plugin {}", env.name());
     let action = Action::CloseTerminalPane {
         pane_id: terminal_pane_id,
     };
     apply_action!(action, error_msg, env);
-    env.senders
-        .send_to_pty(PtyInstruction::ClosePane(
+    let _ = wait_for_plugin_action(env, "close_terminal_pane", |c| {
+        env.senders.send_to_pty(PtyInstruction::ClosePane(
             PaneId::Terminal(terminal_pane_id),
-            None,
+            Some(c),
         ))
-        .non_fatal();
+    });
 }
 
 fn close_plugin_pane(env: &PluginEnv, plugin_pane_id: u32) {
@@ -5402,54 +5467,63 @@ fn set_floating_pane_pinned(env: &PluginEnv, pane_id: PaneId, should_be_pinned: 
 }
 
 fn stack_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
-    let _ = env.senders.send_to_screen(ScreenInstruction::StackPanes(
-        pane_ids,
-        acting_client(env),
-        None,
-    ));
+    let _ = wait_for_plugin_action(env, "stack_panes", |c| {
+        env.senders.send_to_screen(ScreenInstruction::StackPanes(
+            pane_ids,
+            acting_client(env),
+            Some(c),
+        ))
+    });
 }
 
 fn change_floating_panes_coordinates(
     env: &PluginEnv,
     pane_ids_and_coordinates: Vec<(PaneId, FloatingPaneCoordinates)>,
 ) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ChangeFloatingPanesCoordinates(
-            pane_ids_and_coordinates,
-            false,
-            None,
-        ));
+    let _ = wait_for_plugin_action(env, "change_floating_panes_coordinates", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ChangeFloatingPanesCoordinates(
+                pane_ids_and_coordinates,
+                false,
+                Some(c),
+            ))
+    });
 }
 
 fn toggle_pane_borderless(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::TogglePaneBorderless(pane_id, None));
+    let _ = wait_for_plugin_action(env, "toggle_pane_borderless", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::TogglePaneBorderless(pane_id, Some(c)))
+    });
 }
 
 fn set_pane_borderless(env: &PluginEnv, pane_id: PaneId, borderless: bool) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::SetPaneBorderless(
-            pane_id, borderless, None,
-        ));
+    let _ = wait_for_plugin_action(env, "set_pane_borderless", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::SetPaneBorderless(
+                pane_id,
+                borderless,
+                Some(c),
+            ))
+    });
 }
 
 fn set_pane_border_style(env: &PluginEnv, pane_id: PaneId, border_style: BorderStyleOverride) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::SetPaneBorderStyle(
-            pane_id,
-            border_style,
-            None,
-        ));
+    let _ = wait_for_plugin_action(env, "set_pane_border_style", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::SetPaneBorderStyle(
+                pane_id,
+                border_style,
+                Some(c),
+            ))
+    });
 }
 
 fn set_pane_color(env: &PluginEnv, pane_id: PaneId, fg: Option<String>, bg: Option<String>) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::SetPaneColor(pane_id, fg, bg, None));
+    let _ = wait_for_plugin_action(env, "set_pane_color", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::SetPaneColor(pane_id, fg, bg, Some(c)))
+    });
 }
 
 fn scan_host_folder(env: &PluginEnv, folder_to_scan: PathBuf) {
@@ -5620,17 +5694,24 @@ fn enumerate_wsl_distributions() -> Vec<(PathBuf, Option<zellij_utils::data::Fil
 }
 
 fn resize_pane_with_id(env: &PluginEnv, resize: ResizeStrategy, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ResizePaneWithId(resize, pane_id));
+    let _ = wait_for_plugin_action(env, "resize_pane_with_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ResizePaneWithId(
+                resize,
+                pane_id,
+                Some(c),
+            ))
+    });
 }
 
 fn edit_scrollback_for_pane_with_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::EditScrollbackForPaneWithId(
-            pane_id, None,
-        ));
+    let _ = wait_for_plugin_action(env, "edit_scrollback_for_pane_with_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::EditScrollbackForPaneWithId(
+                pane_id,
+                Some(c),
+            ))
+    });
 }
 
 fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bool) {
@@ -5706,60 +5787,32 @@ fn get_pane_scrollback(env: &PluginEnv, pane_id: PaneId, get_full_scrollback: bo
 }
 
 fn write_to_pane_id(env: &PluginEnv, bytes: Vec<u8>, pane_id: PaneId) {
-    let (completion_tx, completion_rx) = oneshot::channel();
-    let send_result = env.senders.send_to_screen(ScreenInstruction::WriteToPaneId(
-        bytes,
-        pane_id,
-        Some(NotificationEnd::new(completion_tx)),
-    ));
-    if send_result.is_ok() {
-        let wait_forever = false;
-        let _ = wait_for_action_completion(completion_rx, "write_to_pane_id", wait_forever);
-    }
+    let _ = wait_for_plugin_action(env, "write_to_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::WriteToPaneId(bytes, pane_id, Some(c)))
+    });
 }
 
 fn write_chars_to_pane_id(env: &PluginEnv, chars: String, pane_id: PaneId) {
     let bytes = chars.into_bytes();
-    let (completion_tx, completion_rx) = oneshot::channel();
-    let send_result = env.senders.send_to_screen(ScreenInstruction::WriteToPaneId(
-        bytes,
-        pane_id,
-        Some(NotificationEnd::new(completion_tx)),
-    ));
-    if send_result.is_ok() {
-        let wait_forever = false;
-        let _ = wait_for_action_completion(completion_rx, "write_chars_to_pane_id", wait_forever);
-    }
+    let _ = wait_for_plugin_action(env, "write_chars_to_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::WriteToPaneId(bytes, pane_id, Some(c)))
+    });
 }
 
 fn send_sigint_to_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let err_context = || {
-        format!(
-            "failed to send SIGINT to pane {:?} from plugin {}",
-            pane_id,
-            env.name()
-        )
-    };
-
-    env.senders
-        .send_to_pty(PtyInstruction::SendSigintToPaneId(pane_id))
-        .with_context(err_context)
-        .non_fatal();
+    let _ = wait_for_plugin_action(env, "send_sigint_to_pane_id", |c| {
+        env.senders
+            .send_to_pty(PtyInstruction::SendSigintToPaneId(pane_id, Some(c)))
+    });
 }
 
 fn send_sigkill_to_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let err_context = || {
-        format!(
-            "failed to send SIGKILL to pane {:?} from plugin {}",
-            pane_id,
-            env.name()
-        )
-    };
-
-    env.senders
-        .send_to_pty(PtyInstruction::SendSigkillToPaneId(pane_id))
-        .with_context(err_context)
-        .non_fatal();
+    let _ = wait_for_plugin_action(env, "send_sigkill_to_pane_id", |c| {
+        env.senders
+            .send_to_pty(PtyInstruction::SendSigkillToPaneId(pane_id, Some(c)))
+    });
 }
 
 fn get_pane_pid(env: &PluginEnv, pane_id: PaneId) {
@@ -6297,80 +6350,99 @@ fn sanitize_layout_name(name: &str) -> Result<String, String> {
 }
 
 fn move_pane_with_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::MovePaneWithPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "move_pane_with_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::MovePaneWithPaneId(pane_id, Some(c)))
+    });
 }
 
 fn move_pane_with_pane_id_in_direction(env: &PluginEnv, pane_id: PaneId, direction: Direction) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::MovePaneWithPaneIdInDirection(
-            pane_id, direction,
-        ));
+    let _ = wait_for_plugin_action(env, "move_pane_with_pane_id_in_direction", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::MovePaneWithPaneIdInDirection(
+                pane_id,
+                direction,
+                Some(c),
+            ))
+    });
 }
 
 fn clear_screen_for_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ClearScreenForPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "clear_screen_for_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ClearScreenForPaneId(pane_id, Some(c)))
+    });
 }
 
 fn scroll_up_in_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ScrollUpInPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "scroll_up_in_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ScrollUpInPaneId(pane_id, Some(c)))
+    });
 }
 
 fn scroll_down_in_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ScrollDownInPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "scroll_down_in_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ScrollDownInPaneId(pane_id, Some(c)))
+    });
 }
 
 fn scroll_to_top_in_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ScrollToTopInPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "scroll_to_top_in_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ScrollToTopInPaneId(pane_id, Some(c)))
+    });
 }
 
 fn scroll_to_bottom_in_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ScrollToBottomInPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "scroll_to_bottom_in_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ScrollToBottomInPaneId(pane_id, Some(c)))
+    });
 }
 
 fn page_scroll_up_in_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::PageScrollUpInPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "page_scroll_up_in_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::PageScrollUpInPaneId(pane_id, Some(c)))
+    });
 }
 
 fn page_scroll_down_in_pane_id(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::PageScrollDownInPaneId(pane_id));
+    let _ = wait_for_plugin_action(env, "page_scroll_down_in_pane_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::PageScrollDownInPaneId(pane_id, Some(c)))
+    });
 }
 
 fn toggle_pane_id_fullscreen(env: &PluginEnv, pane_id: PaneId) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::TogglePaneIdFullscreen(pane_id));
+    let _ = wait_for_plugin_action(env, "toggle_pane_id_fullscreen", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::TogglePaneIdFullscreen(pane_id, Some(c)))
+    });
 }
 
 fn toggle_pane_embed_or_eject_for_pane_id(env: &PluginEnv, pane_id: PaneId, show_and_focus: bool) {
-    let instruction = if show_and_focus {
-        ScreenInstruction::MovePaneBetweenLayersForPaneId(pane_id, Some(acting_client(env)))
-    } else {
-        ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(pane_id)
-    };
-    let _ = env.senders.send_to_screen(instruction);
+    let _ = wait_for_plugin_action(env, "toggle_pane_embed_or_eject_for_pane_id", |c| {
+        let instruction = if show_and_focus {
+            ScreenInstruction::MovePaneBetweenLayersForPaneId(
+                pane_id,
+                Some(acting_client(env)),
+                Some(c),
+            )
+        } else {
+            ScreenInstruction::TogglePaneEmbedOrEjectForPaneId(pane_id, Some(c))
+        };
+        env.senders.send_to_screen(instruction)
+    });
 }
 
 fn close_tab_with_index(env: &PluginEnv, tab_index: usize) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::CloseTabWithIndex(tab_index));
+    let _ = wait_for_plugin_action(env, "close_tab_with_index", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::CloseTabWithIndex(tab_index, Some(c)))
+    });
 }
 
 fn break_panes_to_new_tab(
@@ -6444,49 +6516,41 @@ fn break_panes_to_tab_with_index(
 
 fn switch_tab_to_id(env: &PluginEnv, tab_id: u64) {
     let tab_id = tab_id as usize;
-    env.senders
-        .send_to_screen(ScreenInstruction::GoToTabWithId(
+    let _ = wait_for_plugin_action(env, "switch_tab_to_id", |c| {
+        env.senders.send_to_screen(ScreenInstruction::GoToTabWithId(
             tab_id,
             Some(acting_client(env)),
-            None,
+            Some(c),
         ))
-        .with_context(|| {
-            format!(
-                "failed to switch to tab {} from plugin {}",
-                tab_id,
-                env.name()
-            )
-        })
-        .non_fatal();
+    });
 }
 
 fn go_to_tab_with_id(env: &PluginEnv, tab_id: u64) {
     let tab_id = tab_id as usize;
-    env.senders
-        .send_to_screen(ScreenInstruction::GoToTabWithId(
+    let _ = wait_for_plugin_action(env, "go_to_tab_with_id", |c| {
+        env.senders.send_to_screen(ScreenInstruction::GoToTabWithId(
             tab_id,
             Some(acting_client(env)),
-            None,
+            Some(c),
         ))
-        .with_context(|| format!("failed to go to tab {} from plugin {}", tab_id, env.name()))
-        .non_fatal();
+    });
 }
 
 fn close_tab_with_id(env: &PluginEnv, tab_id: u64) {
     let tab_id = tab_id as usize;
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::CloseTabWithId(tab_id, None));
+    let _ = wait_for_plugin_action(env, "close_tab_with_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::CloseTabWithId(tab_id, Some(c)))
+    });
 }
 
 fn rename_tab_with_id(env: &PluginEnv, tab_id: u64, new_name: &str) {
     let tab_id = tab_id as usize;
-    let rename_tab_action =
-        ScreenInstruction::RenameTabWithId(tab_id, new_name.as_bytes().to_vec(), None);
-    env.senders
-        .send_to_screen(rename_tab_action)
-        .with_context(|| format!("Failed to rename tab {}", tab_id))
-        .non_fatal();
+    let bytes = new_name.as_bytes().to_vec();
+    let _ = wait_for_plugin_action(env, "rename_tab_with_id", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::RenameTabWithId(tab_id, bytes, Some(c)))
+    });
 }
 
 fn break_panes_to_tab_with_id(
@@ -6629,14 +6693,16 @@ fn group_and_ungroup_panes(
     panes_to_ungroup: Vec<PaneId>,
     for_all_clients: bool,
 ) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::GroupAndUngroupPanes(
-            panes_to_group,
-            panes_to_ungroup,
-            for_all_clients,
-            acting_client(env),
-        ));
+    let _ = wait_for_plugin_action(env, "group_and_ungroup_panes", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::GroupAndUngroupPanes(
+                panes_to_group,
+                panes_to_ungroup,
+                for_all_clients,
+                acting_client(env),
+                Some(c),
+            ))
+    });
 }
 
 fn highlight_and_unhighlight_panes(
@@ -6644,13 +6710,15 @@ fn highlight_and_unhighlight_panes(
     panes_to_highlight: Vec<PaneId>,
     panes_to_unhighlight: Vec<PaneId>,
 ) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::HighlightAndUnhighlightPanes(
-            panes_to_highlight,
-            panes_to_unhighlight,
-            acting_client(env),
-        ));
+    let _ = wait_for_plugin_action(env, "highlight_and_unhighlight_panes", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::HighlightAndUnhighlightPanes(
+                panes_to_highlight,
+                panes_to_unhighlight,
+                acting_client(env),
+                Some(c),
+            ))
+    });
 }
 
 fn close_multiple_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
@@ -6667,21 +6735,25 @@ fn close_multiple_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
 }
 
 fn float_multiple_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::FloatMultiplePanes(
-            pane_ids,
-            acting_client(env),
-        ));
+    let _ = wait_for_plugin_action(env, "float_multiple_panes", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::FloatMultiplePanes(
+                pane_ids,
+                acting_client(env),
+                Some(c),
+            ))
+    });
 }
 
 fn embed_multiple_panes(env: &PluginEnv, pane_ids: Vec<PaneId>) {
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::EmbedMultiplePanes(
-            pane_ids,
-            acting_client(env),
-        ));
+    let _ = wait_for_plugin_action(env, "embed_multiple_panes", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::EmbedMultiplePanes(
+                pane_ids,
+                acting_client(env),
+                Some(c),
+            ))
+    });
 }
 
 #[cfg(feature = "web_server_capability")]
@@ -6879,16 +6951,15 @@ fn replace_pane_with_existing_pane(
     existing_pane: PaneId,
     suppress_replaced_pane: bool,
 ) {
-    let (completion_tx, completion_rx) = oneshot::channel();
-    let _ = env
-        .senders
-        .send_to_screen(ScreenInstruction::ReplacePaneWithExistingPane(
-            pane_to_replace,
-            existing_pane,
-            suppress_replaced_pane,
-            Some(NotificationEnd::new(completion_tx)),
-        ));
-    let _ = wait_for_action_completion(completion_rx, "replace_pane_with_existing_pane", false);
+    let _ = wait_for_plugin_action(env, "replace_pane_with_existing_pane", |c| {
+        env.senders
+            .send_to_screen(ScreenInstruction::ReplacePaneWithExistingPane(
+                pane_to_replace,
+                existing_pane,
+                suppress_replaced_pane,
+                Some(c),
+            ))
+    });
 }
 
 fn override_layout(
@@ -7498,6 +7569,102 @@ mod answer_tests {
             ask(&env);
             let errors = swallowed.take();
             assert_eq!(errors.len(), 1, "{query}: {errors:?}");
+        }
+    }
+
+    #[test]
+    fn wait_for_plugin_action_blocks_until_notification_completes() {
+        use std::sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        };
+
+        let env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        let (tx, rx) = std::sync::mpsc::channel::<NotificationEnd>();
+        let completed = Arc::new(AtomicBool::new(false));
+        let completed_worker = completed.clone();
+
+        let worker = std::thread::spawn(move || {
+            let notification = rx.recv().unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+            completed_worker.store(true, Ordering::SeqCst);
+            drop(notification);
+        });
+
+        let result = wait_for_plugin_action(&env, "test_action", |notification| {
+            tx.send(notification).map_err(|e| e.to_string())
+        });
+        assert!(result.is_ok());
+        assert!(
+            completed.load(Ordering::SeqCst),
+            "wait_for_plugin_action returned before NotificationEnd completed"
+        );
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn wait_for_plugin_action_reports_completion_error() {
+        let env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        let swallowed = zellij_utils::errors::collect_swallowed_errors();
+
+        let result = wait_for_plugin_action(&env, "failing_action", |mut notification| {
+            notification.set_exit_status(1);
+            notification.set_error_message("Pane not found".to_string());
+            Ok::<(), String>(())
+        });
+
+        assert!(result.is_err());
+        let errors = swallowed.take();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].message.contains("Pane not found"));
+    }
+
+    #[test]
+    fn blocking_plugin_commands_report_send_failure() {
+        let env = crate::plugins::plugin_tests::plugin_env_with_permissions(&[]);
+        let pane = PaneId::Terminal(1);
+        let actions: [(&str, Box<dyn Fn(&PluginEnv)>); 8] = [
+            ("switch_tab_to", Box::new(|env| switch_tab_to(env, 1))),
+            (
+                "close_tab_with_index",
+                Box::new(|env| close_tab_with_index(env, 0)),
+            ),
+            (
+                "close_tab_with_id",
+                Box::new(|env| close_tab_with_id(env, 1)),
+            ),
+            (
+                "resize_pane_with_id",
+                Box::new(move |env| {
+                    resize_pane_with_id(
+                        env,
+                        ResizeStrategy::new(zellij_utils::data::Resize::Increase, None),
+                        pane,
+                    )
+                }),
+            ),
+            (
+                "send_sigint_to_pane_id",
+                Box::new(move |env| send_sigint_to_pane_id(env, pane)),
+            ),
+            (
+                "send_sigkill_to_pane_id",
+                Box::new(move |env| send_sigkill_to_pane_id(env, pane)),
+            ),
+            (
+                "move_pane_with_pane_id",
+                Box::new(move |env| move_pane_with_pane_id(env, pane)),
+            ),
+            (
+                "toggle_pane_id_fullscreen",
+                Box::new(move |env| toggle_pane_id_fullscreen(env, pane)),
+            ),
+        ];
+        for (name, run) in actions {
+            let swallowed = zellij_utils::errors::collect_swallowed_errors();
+            run(&env);
+            let errors = swallowed.take();
+            assert_eq!(errors.len(), 1, "{name}: {errors:?}");
         }
     }
 }

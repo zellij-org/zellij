@@ -11876,7 +11876,7 @@ pub fn send_sigint_to_pane_id_plugin_command() {
         .unwrap()
         .iter()
         .find_map(|i| {
-            if let PtyInstruction::SendSigintToPaneId(pane_id) = i {
+            if let PtyInstruction::SendSigintToPaneId(pane_id, _) = i {
                 Some(*pane_id)
             } else {
                 None
@@ -11966,7 +11966,7 @@ pub fn send_sigkill_to_pane_id_plugin_command() {
         .unwrap()
         .iter()
         .find_map(|i| {
-            if let PtyInstruction::SendSigkillToPaneId(pane_id) = i {
+            if let PtyInstruction::SendSigkillToPaneId(pane_id, _) = i {
                 Some(*pane_id)
             } else {
                 None
