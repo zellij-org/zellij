@@ -2,7 +2,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use zellij_client::os_input_output::{AsyncSignals, AsyncStdin, ClientOsApi, SignalEvent};
+use zellij_client::os_input_output::{
+    AsyncSignals, AsyncStdin, ClientOsApi, SignalEvent, SignalListenerHandle,
+};
 use zellij_utils::data::Palette;
 use zellij_utils::errors::ErrorContext;
 use zellij_utils::input::terminal::TerminalSettings;
@@ -339,6 +341,37 @@ impl ClientOsApi for FakeClientOsApi {
                 Err(_) => break,
             }
         }
+    }
+    fn spawn_signal_listener(
+        &self,
+        sigwinch_cb: Box<dyn Fn() + Send>,
+        quit_cb: Box<dyn Fn() + Send>,
+        _resize_receiver: Option<std::sync::mpsc::Receiver<()>>,
+    ) -> SignalListenerHandle {
+        let signal_rx = self.signal_rx.clone();
+        let (stop_tx, stop_rx) = crossbeam::channel::bounded::<()>(1);
+        let thread = std::thread::Builder::new()
+            .name("signal_listener".to_string())
+            .spawn(move || loop {
+                crossbeam::select! {
+                    recv(stop_rx) -> _ => break,
+                    recv(signal_rx) -> msg => match msg {
+                        Ok(SignalEvent::Resize) => sigwinch_cb(),
+                        Ok(SignalEvent::Quit) => {
+                            quit_cb();
+                            break;
+                        },
+                        Err(_) => break,
+                    },
+                }
+            })
+            .unwrap();
+        SignalListenerHandle::new(
+            Box::new(move || {
+                let _ = stop_tx.send(());
+            }),
+            thread,
+        )
     }
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()> {
         let socket;

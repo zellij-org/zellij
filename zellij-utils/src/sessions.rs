@@ -149,7 +149,7 @@ pub fn get_sessions() -> Result<Vec<(String, Duration)>, io::ErrorKind> {
         Ok(files) => {
             let names_by_id = session_index::session_names_by_id();
             let mut sessions = Vec::new();
-            files.for_each(|file| {
+            for file in files {
                 if let Ok(file) = file {
                     let file_name = file.file_name().into_string().unwrap();
                     // try to get creation time, fall back to modification time on platforms where it's not supported (e.g., musl)
@@ -163,12 +163,12 @@ pub fn get_sessions() -> Result<Vec<(String, Duration)>, io::ErrorKind> {
                     let duration = Duration::from_secs(ctime.as_secs());
                     if !crate::consts::is_app_socket_name(&file_name)
                         && is_ipc_socket(&file.file_type().unwrap())
-                        && assert_socket(&file_name)
+                        && assert_socket(&file_name).map_err(|e| e.kind())?
                     {
                         sessions.push((session_name(&names_by_id, file_name), duration));
                     }
                 }
-            });
+            }
             Ok(sessions)
         },
         Err(err) if io::ErrorKind::NotFound != err.kind() => Err(err.kind()),
@@ -270,7 +270,7 @@ pub fn get_sessions_sorted_by_mtime() -> anyhow::Result<Vec<String>> {
                 let file_modified_at = file.metadata()?.modified()?;
                 if !crate::consts::is_app_socket_name(&file_name)
                     && is_ipc_socket(&file.file_type()?)
-                    && assert_socket(&file_name)
+                    && assert_socket(&file_name)?
                 {
                     sessions_with_mtime
                         .push((session_name(&names_by_id, file_name), file_modified_at));
@@ -291,9 +291,20 @@ pub fn get_sessions_sorted_by_mtime() -> anyhow::Result<Vec<String>> {
 /// On Unix, connects and sends a `ConnStatus` message to verify the server responds.
 /// On Windows, reads the server PID from the marker file and checks process liveness.
 #[cfg(unix)]
-fn assert_socket(name: &str) -> bool {
+fn classify_socket_connect_error(path: &Path, err: io::Error) -> io::Result<bool> {
+    match err.kind() {
+        io::ErrorKind::ConnectionRefused => {
+            drop(fs::remove_file(path));
+            Ok(false)
+        },
+        io::ErrorKind::NotFound => Ok(false),
+        _ => Err(err),
+    }
+}
+
+#[cfg(unix)]
+fn assert_socket_at(path: &Path) -> io::Result<bool> {
     use crate::consts::ipc_connect;
-    let path = &*ZELLIJ_SOCK_DIR.join(name);
     match ipc_connect(path) {
         Ok(stream) => {
             // a wedged server accepts connections but never replies; without a
@@ -307,22 +318,23 @@ fn assert_socket(name: &str) -> bool {
             let _ = sender.send_client_msg(ClientToServerMsg::ConnStatus);
             let mut receiver: IpcReceiverWithContext<ServerToClientMsg> = sender.get_receiver();
             match receiver.recv_server_msg() {
-                Some((ServerToClientMsg::Connected, _)) => true,
-                None | Some((_, _)) => false,
+                Some((ServerToClientMsg::Connected, _)) => Ok(true),
+                None | Some((_, _)) => Ok(false),
             }
         },
-        Err(e) if e.kind() == io::ErrorKind::ConnectionRefused => {
-            drop(fs::remove_file(path));
-            false
-        },
-        Err(_) => false,
+        Err(e) => classify_socket_connect_error(path, e),
     }
+}
+
+#[cfg(unix)]
+fn assert_socket(name: &str) -> io::Result<bool> {
+    assert_socket_at(&ZELLIJ_SOCK_DIR.join(name))
 }
 
 /// On Windows, reads the server PID from the marker file and checks whether
 /// the process is still alive via `OpenProcess`. Cleans up stale marker files.
 #[cfg(windows)]
-fn assert_socket(name: &str) -> bool {
+fn assert_socket(name: &str) -> io::Result<bool> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
@@ -331,7 +343,7 @@ fn assert_socket(name: &str) -> bool {
         Ok(s) => s,
         Err(_) => {
             drop(fs::remove_file(path));
-            return false;
+            return Ok(false);
         },
     };
     let pid: u32 = match pid_str.trim().parse() {
@@ -340,7 +352,7 @@ fn assert_socket(name: &str) -> bool {
             // Marker file exists but has no valid PID (e.g. empty from old version).
             // Treat as stale.
             drop(fs::remove_file(path));
-            return false;
+            return Ok(false);
         },
     };
     let alive = unsafe {
@@ -355,12 +367,12 @@ fn assert_socket(name: &str) -> bool {
     if !alive {
         drop(fs::remove_file(path));
     }
-    alive
+    Ok(alive)
 }
 
 #[cfg(not(any(unix, windows)))]
-fn assert_socket(_name: &str) -> bool {
-    true
+fn assert_socket(_name: &str) -> io::Result<bool> {
+    Ok(true)
 }
 
 pub fn print_sessions(
@@ -1205,5 +1217,83 @@ mod session_folder_name_tests {
                 name
             );
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod assert_socket_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn stale_socket_is_treated_as_dead_and_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stale");
+        drop(UnixListener::bind(&path).unwrap());
+        assert!(path.exists());
+
+        assert!(!assert_socket_at(&path).unwrap());
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn missing_socket_is_treated_as_dead() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("missing");
+
+        assert!(!assert_socket_at(&path).unwrap());
+    }
+
+    #[test]
+    fn live_socket_is_reported_alive() {
+        use interprocess::local_socket::prelude::*;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live");
+        let listener = crate::consts::ipc_bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let stream = listener.accept().unwrap();
+            let mut receiver: IpcReceiverWithContext<ClientToServerMsg> =
+                IpcReceiverWithContext::new(stream);
+            let _ = receiver.recv_client_msg();
+            let mut sender: IpcSenderWithContext<ServerToClientMsg> = receiver.get_sender();
+            let _ = sender.send_server_msg(ServerToClientMsg::Connected);
+        });
+
+        assert!(assert_socket_at(&path).unwrap());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn emfile_connect_error_propagates_and_keeps_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live-emfile");
+        let _listener = UnixListener::bind(&path).unwrap();
+
+        let err = io::Error::from_raw_os_error(libc::EMFILE);
+        let result = classify_socket_connect_error(&path, err);
+
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err().raw_os_error(), Some(libc::EMFILE));
+        assert!(path.exists(), "socket file must not be removed on EMFILE");
+    }
+
+    #[test]
+    fn unexpected_connect_error_is_not_treated_as_dead() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("live-no-perm");
+        let _listener = UnixListener::bind(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+
+        let result = assert_socket_at(&path);
+        let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+
+        assert!(
+            result.is_err(),
+            "connect error other than ConnectionRefused/NotFound must propagate, got {:?}",
+            result
+        );
+        assert!(path.exists(), "socket file must not be removed on error");
     }
 }

@@ -70,6 +70,68 @@ pub enum SignalEvent {
     Quit,
 }
 
+/// Guard for a spawned signal listener thread.
+///
+/// Stopping (or dropping) the handle closes the underlying signal iterator and
+/// joins the listener thread so its file descriptors and signal registrations
+/// are released before the client switches sessions or exits.
+pub struct SignalListenerHandle {
+    stop: Option<Box<dyn FnOnce() + Send>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl SignalListenerHandle {
+    pub fn new(stop: Box<dyn FnOnce() + Send>, thread: thread::JoinHandle<()>) -> Self {
+        Self {
+            stop: Some(stop),
+            thread: Some(thread),
+        }
+    }
+
+    pub fn stop(mut self) {
+        self.stop_inner();
+    }
+
+    fn stop_inner(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            stop();
+        }
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+impl Drop for SignalListenerHandle {
+    fn drop(&mut self) {
+        self.stop_inner();
+    }
+}
+
+fn run_signal_loop(
+    signals: BlockingSignalIterator,
+    sigwinch_cb: Box<dyn Fn()>,
+    quit_cb: Box<dyn Fn()>,
+) {
+    let mut sigwinch_cb_timestamp = time::Instant::now();
+    for event in signals {
+        match event {
+            SignalEvent::Resize => {
+                // throttle sigwinch_cb calls, reduce excessive renders while resizing
+                if sigwinch_cb_timestamp.elapsed() < SIGWINCH_CB_THROTTLE_DURATION {
+                    thread::sleep(SIGWINCH_CB_THROTTLE_DURATION);
+                }
+                sigwinch_cb_timestamp = time::Instant::now();
+                sigwinch_cb();
+            },
+            SignalEvent::Quit => {
+                quit_cb();
+                break;
+            },
+        }
+    }
+}
+
 /// Trait for async signal listening, allowing for testable implementations
 #[async_trait]
 pub trait AsyncSignals: Send {
@@ -181,6 +243,21 @@ pub trait ClientOsApi: Send + Sync + std::fmt::Debug {
         quit_cb: Box<dyn Fn()>,
         resize_receiver: Option<std::sync::mpsc::Receiver<()>>,
     );
+    fn spawn_signal_listener(
+        &self,
+        sigwinch_cb: Box<dyn Fn() + Send>,
+        quit_cb: Box<dyn Fn() + Send>,
+        resize_receiver: Option<std::sync::mpsc::Receiver<()>>,
+    ) -> SignalListenerHandle {
+        let os_api = self.box_clone();
+        let thread = thread::Builder::new()
+            .name("signal_listener".to_string())
+            .spawn(move || {
+                os_api.handle_signals(sigwinch_cb, quit_cb, resize_receiver);
+            })
+            .unwrap();
+        SignalListenerHandle::new(Box::new(|| {}), thread)
+    }
     /// Establish a connection with the server socket, waiting for the server to start listening.
     /// Fails only when the server refuses this client.
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()>;
@@ -336,24 +413,24 @@ impl ClientOsApi for ClientOsInputOutput {
         quit_cb: Box<dyn Fn()>,
         resize_receiver: Option<std::sync::mpsc::Receiver<()>>,
     ) {
-        let mut sigwinch_cb_timestamp = time::Instant::now();
         let signals = BlockingSignalIterator::new(resize_receiver).unwrap();
-        for event in signals {
-            match event {
-                SignalEvent::Resize => {
-                    // throttle sigwinch_cb calls, reduce excessive renders while resizing
-                    if sigwinch_cb_timestamp.elapsed() < SIGWINCH_CB_THROTTLE_DURATION {
-                        thread::sleep(SIGWINCH_CB_THROTTLE_DURATION);
-                    }
-                    sigwinch_cb_timestamp = time::Instant::now();
-                    sigwinch_cb();
-                },
-                SignalEvent::Quit => {
-                    quit_cb();
-                    break;
-                },
-            }
-        }
+        run_signal_loop(signals, sigwinch_cb, quit_cb);
+    }
+    fn spawn_signal_listener(
+        &self,
+        sigwinch_cb: Box<dyn Fn() + Send>,
+        quit_cb: Box<dyn Fn() + Send>,
+        resize_receiver: Option<std::sync::mpsc::Receiver<()>>,
+    ) -> SignalListenerHandle {
+        let signals = BlockingSignalIterator::new(resize_receiver).unwrap();
+        let handle = signals.handle();
+        let thread = thread::Builder::new()
+            .name("signal_listener".to_string())
+            .spawn(move || {
+                run_signal_loop(signals, sigwinch_cb, quit_cb);
+            })
+            .unwrap();
+        SignalListenerHandle::new(Box::new(move || handle.close()), thread)
     }
     fn connect_to_server(&self, path: &Path) -> std::io::Result<()> {
         let (sender, receiver) = connect_ipc(path, None)?;
@@ -505,5 +582,34 @@ mod tests {
         let size = os_input.get_terminal_size();
         assert!(size.rows > 0, "rows should be positive");
         assert!(size.cols > 0, "cols should be positive");
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn repeated_signal_listener_cycles_stop_cleanly_without_leaking_fds() {
+        let os_input = get_client_os_input().unwrap();
+        #[cfg(target_os = "macos")]
+        let before_fds = std::fs::read_dir("/dev/fd").unwrap().count();
+        #[cfg(target_os = "linux")]
+        let before_fds = std::fs::read_dir("/proc/self/fd").unwrap().count();
+
+        for _ in 0..100 {
+            let listener = os_input.spawn_signal_listener(Box::new(|| {}), Box::new(|| {}), None);
+            listener.stop();
+        }
+
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            #[cfg(target_os = "macos")]
+            let after_fds = std::fs::read_dir("/dev/fd").unwrap().count();
+            #[cfg(target_os = "linux")]
+            let after_fds = std::fs::read_dir("/proc/self/fd").unwrap().count();
+            assert!(
+                after_fds <= before_fds + 4,
+                "spawn_signal_listener leaked file descriptors across cycles: before={}, after={}",
+                before_fds,
+                after_fds
+            );
+        }
     }
 }

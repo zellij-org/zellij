@@ -7,6 +7,8 @@ use async_trait::async_trait;
 use std::io;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use zellij_utils::ipc::{IpcReceiverWithContext, IpcSenderWithContext};
 
 /// Whether zellij should use the VT byte path on Windows (raw stdin via
@@ -85,6 +87,15 @@ impl crate::os_input_output::AsyncSignals for AsyncSignalListener {
     }
 }
 
+/// Handle for shutting down a [`BlockingSignalIterator`] cleanly.
+pub(crate) struct SignalHandle(Arc<AtomicBool>);
+
+impl SignalHandle {
+    pub fn close(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
 /// Windows blocking signal iterator.
 ///
 /// Uses `SetConsoleCtrlHandler` with an `AtomicBool` for quit signals.
@@ -98,6 +109,7 @@ impl crate::os_input_output::AsyncSignals for AsyncSignalListener {
 pub(crate) struct BlockingSignalIterator {
     last_size: (u16, u16),
     resize_receiver: Option<std::sync::mpsc::Receiver<()>>,
+    stopped: Arc<AtomicBool>,
 }
 
 mod win_ctrl_handler {
@@ -134,7 +146,21 @@ impl BlockingSignalIterator {
         Ok(Self {
             last_size: size,
             resize_receiver,
+            stopped: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    pub fn handle(&self) -> SignalHandle {
+        SignalHandle(self.stopped.clone())
+    }
+}
+
+impl Drop for BlockingSignalIterator {
+    fn drop(&mut self) {
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+        unsafe {
+            SetConsoleCtrlHandler(Some(win_ctrl_handler::ctrl_handler), 0);
+        }
     }
 }
 
@@ -146,7 +172,10 @@ impl Iterator for BlockingSignalIterator {
         use std::time::Duration;
 
         loop {
-            if win_ctrl_handler::CTRL_QUIT_RECEIVED.load(std::sync::atomic::Ordering::SeqCst) {
+            if self.stopped.load(Ordering::SeqCst) {
+                return None;
+            }
+            if win_ctrl_handler::CTRL_QUIT_RECEIVED.load(Ordering::SeqCst) {
                 return Some(SignalEvent::Quit);
             }
 
