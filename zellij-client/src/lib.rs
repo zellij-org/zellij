@@ -1414,53 +1414,42 @@ pub fn start_client(
             }
         });
 
-    let _signal_thread = thread::Builder::new()
-        .name("signal_listener".to_string())
-        .spawn({
-            let os_input = os_input.clone();
+    let signal_listener = os_input.spawn_signal_listener(
+        Box::new({
+            let os_api = os_input.clone();
             let stdin_ansi_parser = stdin_ansi_parser.clone();
             move || {
-                os_input.handle_signals(
-                    Box::new({
-                        let os_api = os_input.clone();
-                        let stdin_ansi_parser = stdin_ansi_parser.clone();
-                        move || {
-                            os_api.send_to_server(ClientToServerMsg::TerminalResize {
-                                new_size: os_api.get_terminal_size(),
-                            });
-                            #[cfg(not(windows))]
-                            {
-                                let mut stdin_ansi_parser = stdin_ansi_parser.lock().unwrap();
-                                if !stdin_ansi_parser.is_exit_draining() {
-                                    stdin_ansi_parser.open_own_query_batch();
-                                    let mut stdout = os_api.get_stdout_writer();
-                                    let _ = stdout.write_all(
-                                        crate::stdin_handler::PIXEL_SIZE_QUERY.as_bytes(),
-                                    );
-                                    let _ = stdout.write_all(stdin_ansi_parser::PRIMARY_DA_QUERY);
-                                    let _ = stdout.flush();
-                                }
-                            }
-                            #[cfg(windows)]
-                            let _ = &stdin_ansi_parser;
-                        }
-                    }),
-                    Box::new({
-                        let os_api = os_input.clone();
-                        move || {
-                            os_api.send_to_server(ClientToServerMsg::Action {
-                                action: on_force_close.into(),
-                                terminal_id: None,
-                                client_id: None,
-                                is_cli_client: false,
-                            });
-                        }
-                    }),
-                    Some(resize_receiver),
-                );
+                os_api.send_to_server(ClientToServerMsg::TerminalResize {
+                    new_size: os_api.get_terminal_size(),
+                });
+                #[cfg(not(windows))]
+                {
+                    let mut stdin_ansi_parser = stdin_ansi_parser.lock().unwrap();
+                    if !stdin_ansi_parser.is_exit_draining() {
+                        stdin_ansi_parser.open_own_query_batch();
+                        let mut stdout = os_api.get_stdout_writer();
+                        let _ = stdout.write_all(crate::stdin_handler::PIXEL_SIZE_QUERY.as_bytes());
+                        let _ = stdout.write_all(stdin_ansi_parser::PRIMARY_DA_QUERY);
+                        let _ = stdout.flush();
+                    }
+                }
+                #[cfg(windows)]
+                let _ = &stdin_ansi_parser;
             }
-        })
-        .unwrap();
+        }),
+        Box::new({
+            let os_api = os_input.clone();
+            move || {
+                os_api.send_to_server(ClientToServerMsg::Action {
+                    action: on_force_close.into(),
+                    terminal_id: None,
+                    client_id: None,
+                    is_cli_client: false,
+                });
+            }
+        }),
+        Some(resize_receiver),
+    );
 
     let router_thread = thread::Builder::new()
         .name("router".to_string())
@@ -1738,6 +1727,8 @@ pub fn start_client(
     }
 
     nested_reannounce.stop();
+
+    signal_listener.stop();
 
     router_thread.join().unwrap();
 

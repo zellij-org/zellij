@@ -256,6 +256,15 @@ pub fn resolve_attach(
     config_options: Options,
     new_session_cwd: Option<PathBuf>,
 ) -> Result<Resolved, ResolutionFailure> {
+    resolve_attach_with_session_check(target, config_options, new_session_cwd, session_exists)
+}
+
+fn resolve_attach_with_session_check(
+    target: AttachTarget,
+    config_options: Options,
+    new_session_cwd: Option<PathBuf>,
+    check_session_exists: impl Fn(&str) -> Result<bool, std::io::ErrorKind>,
+) -> Result<Resolved, ResolutionFailure> {
     let AttachTarget {
         session_name,
         index,
@@ -266,10 +275,12 @@ pub fn resolve_attach(
     let client = if let Some(index) = index {
         attach_with_session_index(config_options.clone(), index, create)?
     } else {
-        let session_exists = session_name
-            .as_ref()
-            .and_then(|s| session_exists(&s).ok())
-            .unwrap_or(false);
+        let session_exists = match session_name.as_ref() {
+            Some(s) => check_session_exists(s).map_err(|kind| {
+                ResolutionFailure::to_stderr(session_listing_error_message(kind), 1)
+            })?,
+            None => false,
+        };
         let resurrection_layout = match session_name
             .as_ref()
             .filter(|_| !session_exists)
@@ -412,5 +423,21 @@ mod tests {
             Options::default()
         )
         .is_err());
+    }
+
+    #[test]
+    fn session_listing_error_fails_resolve_attach_instead_of_resurrecting() {
+        let target = AttachTarget {
+            session_name: Some("running-session".to_owned()),
+            create: true,
+            ..AttachTarget::default()
+        };
+        let result = resolve_attach_with_session_check(target, Options::default(), None, |_| {
+            Err(std::io::ErrorKind::Other)
+        });
+        assert!(
+            result.is_err(),
+            "session_exists error must fail attach resolution rather than treating the session as dead"
+        );
     }
 }

@@ -45,6 +45,15 @@ impl crate::os_input_output::AsyncSignals for AsyncSignalListener {
     }
 }
 
+/// Handle for shutting down a [`BlockingSignalIterator`] cleanly.
+pub(crate) struct SignalHandle(signal_hook::iterator::Handle);
+
+impl SignalHandle {
+    pub fn close(&self) {
+        self.0.close();
+    }
+}
+
 /// Blocking signal iterator that maps Unix signals to `SignalEvent` variants.
 /// Used by `handle_signals()` on a dedicated thread.
 pub(crate) struct BlockingSignalIterator {
@@ -55,6 +64,10 @@ impl BlockingSignalIterator {
     pub fn new(_resize_receiver: Option<std::sync::mpsc::Receiver<()>>) -> io::Result<Self> {
         let signals = Signals::new([SIGWINCH, SIGTERM, SIGINT, SIGQUIT, SIGHUP])?;
         Ok(Self { signals })
+    }
+
+    pub fn handle(&self) -> SignalHandle {
+        SignalHandle(self.signals.handle())
     }
 }
 
@@ -164,5 +177,40 @@ mod tests {
         let path = dir.path().join("live");
         let _listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
         assert!(connect_ipc(&path, Some(Duration::from_secs(5))).is_ok());
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn open_fd_count() -> usize {
+        #[cfg(target_os = "macos")]
+        let dir = "/dev/fd";
+        #[cfg(target_os = "linux")]
+        let dir = "/proc/self/fd";
+        std::fs::read_dir(dir).unwrap().count()
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn closing_blocking_signal_iterator_exits_thread_and_releases_fds() {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let before_fds = open_fd_count();
+
+        for _ in 0..150 {
+            let signals = BlockingSignalIterator::new(None).unwrap();
+            let handle = signals.handle();
+            let worker = std::thread::spawn(move || for _ in signals {});
+            handle.close();
+            worker.join().unwrap();
+        }
+
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            let after_fds = open_fd_count();
+            assert!(
+                after_fds <= before_fds + 4,
+                "signal iterator leaked file descriptors: before={}, after={}",
+                before_fds,
+                after_fds
+            );
+        }
     }
 }
