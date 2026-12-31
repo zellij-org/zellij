@@ -7092,7 +7092,11 @@ impl Screen {
         if self.tab_history.contains_key(&client_id) {
             self.tab_history.remove(&client_id);
         }
-        self.connected_clients.borrow_mut().remove(&client_id);
+        let was_attached = self
+            .connected_clients
+            .borrow_mut()
+            .remove(&client_id)
+            .is_some();
         self.report_client_count_to_remote_service();
         self.release_kitty_host_state(client_id);
         self.kitty_local_media.borrow_mut().remove(&client_id);
@@ -7145,7 +7149,11 @@ impl Screen {
             self.update_all_clients_nesting_mode_info();
             self.broadcast_ancestry_update_to_guests();
         }
-        self.log_and_report_session_state().non_fatal();
+        // CLI commands (eg. `zellij pipe`) are clients that never attach, so their exit leaves the
+        // session state as it was
+        if was_attached || previously_active_tab_id.is_some() {
+            self.log_and_report_session_state().non_fatal();
+        }
         Ok(())
     }
 

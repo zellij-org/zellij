@@ -1054,6 +1054,27 @@ fn first_client_gets_its_tab_when_later_cli_clients_leave_before_the_tab_is_laid
 }
 
 #[test]
+fn only_clients_that_were_attached_update_plugins_when_they_leave() {
+    let (mut screen, plugin_receiver) = screen_capturing_plugin_instructions();
+    let session_updates = |screen: &mut Screen, client_id| {
+        while plugin_receiver.try_recv().is_ok() {}
+        screen.remove_client(client_id).expect("TEST");
+        plugin_receiver
+            .try_iter()
+            .filter_map(|(instruction, _)| match instruction {
+                PluginInstruction::Update(updates) => Some(updates),
+                _ => None,
+            })
+            .flatten()
+            .filter(|(_, _, event)| matches!(event, Event::SessionUpdate(..)))
+            .count()
+    };
+    let cli_client_id = 100;
+    assert_eq!(session_updates(&mut screen, cli_client_id), 0);
+    assert_eq!(session_updates(&mut screen, 1), 1);
+}
+
+#[test]
 fn first_client_is_not_attached_when_it_left_before_the_tab_is_laid_out() {
     let size = Size {
         cols: 121,
