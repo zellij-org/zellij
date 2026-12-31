@@ -122,9 +122,6 @@ impl ServerOsApi for MockOsApi {
             .collect();
         (cwds, cmds)
     }
-    fn get_all_cmds_by_ppid(&self, _: &Option<String>) -> HashMap<String, Vec<String>> {
-        self.cmds_by_ppid.lock().unwrap().clone()
-    }
     fn get_foreground_cmds(
         &self,
         panes: &[(u32, u32)],

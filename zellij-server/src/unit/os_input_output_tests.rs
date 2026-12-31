@@ -486,3 +486,13 @@ fn the_resurrect_hook_runs_only_for_the_commands_in_panes() {
     let runs = std::fs::read_to_string(&log).unwrap_or_default();
     assert_eq!(runs.lines().count(), 1, "{}", runs);
 }
+
+#[cfg(windows)]
+#[test]
+fn a_process_command_line_is_split_into_its_arguments() {
+    let mut child = stdin_reader_cmd().arg("with space").spawn().unwrap();
+    let cmd = crate::os_input_output_windows::process_command_line(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+    assert_eq!(cmd.unwrap(), ["findstr", "/R", ".*", "with space"]);
+}

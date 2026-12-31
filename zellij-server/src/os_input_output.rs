@@ -5,7 +5,9 @@ use interprocess::local_socket::Stream as LocalSocketStream;
 #[cfg(not(windows))]
 use crate::os_input_output_unix::UnixPtyBackend as PtyBackendImpl;
 #[cfg(windows)]
-use crate::os_input_output_windows::WindowsPtyBackend as PtyBackendImpl;
+use crate::os_input_output_windows::{
+    child_pids, process_command_line, WindowsPtyBackend as PtyBackendImpl,
+};
 
 use interprocess;
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
@@ -427,10 +429,6 @@ pub trait ServerOsApi: Send + Sync {
     fn get_cwds(&self, _pids: Vec<u32>) -> (HashMap<u32, PathBuf>, HashMap<u32, Vec<String>>) {
         (HashMap::new(), HashMap::new())
     }
-    /// Get a list of all running commands by their parent process id
-    fn get_all_cmds_by_ppid(&self, _post_hook: &Option<String>) -> HashMap<String, Vec<String>> {
-        HashMap::new()
-    }
     /// For each `(terminal_id, shell_pid)` pane, return the foreground command running in its
     /// controlling terminal, keyed by `terminal_id`.
     fn get_foreground_cmds(
@@ -646,29 +644,6 @@ impl ServerOsApi for ServerOsInputOutput {
 
         (cwds, cmds)
     }
-    #[cfg(not(unix))]
-    fn get_all_cmds_by_ppid(&self, post_hook: &Option<String>) -> HashMap<String, Vec<String>> {
-        let mut system_info = System::new();
-        let refresh_kind = ProcessRefreshKind::nothing().with_cmd(UpdateKind::Always);
-        system_info.refresh_processes_specifics(ProcessesToUpdate::All, true, refresh_kind);
-        let mut cmds = HashMap::new();
-        for (_pid, process) in system_info.processes() {
-            if let Some(parent_pid) = process.parent() {
-                let ppid_str = format!("{}", parent_pid);
-                let command: Vec<String> = process
-                    .cmd()
-                    .iter()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .collect();
-                if command.is_empty() {
-                    continue;
-                }
-                cmds.insert(ppid_str, apply_post_command_hook(command, post_hook));
-            }
-        }
-        cmds
-    }
-
     #[cfg(unix)]
     fn get_foreground_cmds(
         &self,
@@ -724,14 +699,18 @@ impl ServerOsApi for ServerOsInputOutput {
         panes: &[(u32, u32)],
         post_hook: &Option<String>,
     ) -> HashMap<u32, Vec<String>> {
-        // Use ppid-based discovery on Windows, because it has no controlling-terminal
-        // foreground group. The hook runs afterwards, so only for the panes' commands
-        // rather than for every process on the system.
-        let ppids_to_cmds = self.get_all_cmds_by_ppid(&None);
+        // Windows has no controlling-terminal foreground group, so use the command of a child of
+        // the pane's shell. This runs every second while panes have output: only read the command
+        // lines of those children, because reading one means opening its process.
+        let shell_pids = panes.iter().map(|&(_, shell_pid)| shell_pid).collect();
+        let children = child_pids(&shell_pids);
         let mut cmds = HashMap::new();
         for &(terminal_id, shell_pid) in panes {
-            if let Some(cmd) = ppids_to_cmds.get(&shell_pid.to_string()) {
-                cmds.insert(terminal_id, apply_post_command_hook(cmd.clone(), post_hook));
+            let cmd = children
+                .get(&shell_pid)
+                .and_then(|pids| pids.iter().rev().find_map(|&pid| process_command_line(pid)));
+            if let Some(cmd) = cmd {
+                cmds.insert(terminal_id, apply_post_command_hook(cmd, post_hook));
             }
         }
         cmds
