@@ -338,7 +338,7 @@ impl<'a> KdlLayoutParser<'a> {
                 ));
             }
             Ok(Some(PercentOrFixed::Fixed(size as usize)))
-        } else if let Some(node) = kdl_property_or_child_value_node!(kdl_node, "size") {
+        } else if let Some(node) = kdl_property_or_child_value_node!(kdl_node, value_name) {
             Err(kdl_parsing_error!(
                 format!(
                     "{} should be a fixed number (eg. 1) or a quoted percent (eg. \"50%\")",
@@ -346,11 +346,10 @@ impl<'a> KdlLayoutParser<'a> {
                 ),
                 node
             ))
-        } else if let Some(node) = kdl_child_with_name!(kdl_node, "size") {
+        } else if let Some(node) = kdl_child_with_name!(kdl_node, value_name) {
             Err(kdl_parsing_error!(
                 format!(
-                    "{} cannot be bare, it should have a value (eg. 'size 1', or 'size \"50%\"')",
-                    value_name
+                    "{value_name} cannot be bare, it should have a value (eg. '{value_name} 1', or '{value_name} \"50%\"')"
                 ),
                 node
             ))
