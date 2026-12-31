@@ -979,6 +979,25 @@ fn layout_with_pane_templates() {
 }
 
 #[test]
+fn pane_templates_preserve_percent_and_fixed_sizes() {
+    let kdl_layout = r#"
+        layout {
+            pane_template name="sidebar" {
+                size "30%"
+            }
+            pane_template name="footer" size=2
+            sidebar
+            pane
+            footer
+        }
+    "#;
+    let layout = Layout::from_kdl(kdl_layout, None, None, None).unwrap();
+    let (tiled, _) = layout.template.unwrap();
+    assert_eq!(tiled.children[0].split_size, Some(SplitSize::Percent(30)));
+    assert_eq!(tiled.children[2].split_size, Some(SplitSize::Fixed(2)));
+}
+
+#[test]
 fn layout_with_tab_and_pane_templates() {
     let kdl_layout = r#"
         layout {
