@@ -2,7 +2,7 @@ use crate::os_input_output::{resolve_command, AsyncReader, PaneEnv};
 use crate::panes::PaneId;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
     ffi::{OsStr, OsString},
     io, mem,
     os::windows::ffi::OsStrExt,
@@ -17,8 +17,11 @@ use std::{
 use tokio::net::windows::named_pipe::NamedPipeServer;
 
 use windows_sys::core::HRESULT;
+use windows_sys::Wdk::System::Threading::{
+    NtQueryInformationProcess, ProcessCommandLineInformation,
+};
 use windows_sys::Win32::Foundation::{
-    CloseHandle, FreeLibrary, HANDLE, INVALID_HANDLE_VALUE, S_OK,
+    CloseHandle, FreeLibrary, LocalFree, HANDLE, INVALID_HANDLE_VALUE, S_OK, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FlushFileBuffers, WriteFile, FILE_FLAG_OVERLAPPED, OPEN_EXISTING,
@@ -26,6 +29,9 @@ use windows_sys::Win32::Storage::FileSystem::{
 use windows_sys::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, GenerateConsoleCtrlEvent, ResizePseudoConsole, COORD,
     CTRL_C_EVENT, HPCON,
+};
+use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::LibraryLoader::{
     GetModuleFileNameW, GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS,
@@ -36,8 +42,10 @@ use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
     InitializeProcThreadAttributeList, OpenProcess, TerminateProcess, UpdateProcThreadAttribute,
     WaitForSingleObject, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
-    PROCESS_INFORMATION, PROCESS_TERMINATE, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
+use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
 
 use zellij_utils::{errors::prelude::*, input::command::RunCommand};
 
@@ -641,6 +649,77 @@ fn terminate_process(pid: u32) -> std::result::Result<(), std::io::Error> {
         }
     }
     Ok(())
+}
+
+/// The pids of the direct children of each of `parents`, without opening any process.
+pub(crate) fn child_pids(parents: &HashSet<u32>) -> HashMap<u32, Vec<u32>> {
+    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return children;
+        }
+        let mut entry: PROCESSENTRY32W = mem::zeroed();
+        entry.dwSize = mem::size_of::<PROCESSENTRY32W>() as u32;
+        let mut has_entry = Process32FirstW(snapshot, &mut entry) != 0;
+        while has_entry {
+            if parents.contains(&entry.th32ParentProcessID) {
+                children
+                    .entry(entry.th32ParentProcessID)
+                    .or_default()
+                    .push(entry.th32ProcessID);
+            }
+            has_entry = Process32NextW(snapshot, &mut entry) != 0;
+        }
+        CloseHandle(snapshot);
+    }
+    children
+}
+
+/// The arguments a process was started with, or `None` if it exited or can't be read.
+pub(crate) fn process_command_line(pid: u32) -> Option<Vec<String>> {
+    // A UNICODE_STRING followed by its characters, at most `u16::MAX` bytes of them. As `u64`s
+    // for the alignment of UNICODE_STRING.
+    let mut buffer = vec![0u64; (mem::size_of::<UNICODE_STRING>() + 65536) / 8 + 1];
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+        let status = NtQueryInformationProcess(
+            process,
+            ProcessCommandLineInformation,
+            buffer.as_mut_ptr().cast(),
+            (buffer.len() * 8) as u32,
+            std::ptr::null_mut(),
+        );
+        CloseHandle(process);
+        if status < 0 {
+            return None;
+        }
+        let text = &*buffer.as_ptr().cast::<UNICODE_STRING>();
+        if text.Length == 0 {
+            return None;
+        }
+        let mut command_line =
+            std::slice::from_raw_parts(text.Buffer, text.Length as usize / 2).to_vec();
+        command_line.push(0);
+
+        let mut argc = 0;
+        let argv = CommandLineToArgvW(command_line.as_ptr(), &mut argc);
+        if argv.is_null() {
+            return None;
+        }
+        let args = std::slice::from_raw_parts(argv, argc as usize)
+            .iter()
+            .map(|&arg| {
+                let len = (0..).take_while(|&i| *arg.add(i) != 0).count();
+                String::from_utf16_lossy(std::slice::from_raw_parts(arg, len))
+            })
+            .collect();
+        LocalFree(argv.cast());
+        Some(args)
+    }
 }
 
 // ---------------------------------------------------------------------------
