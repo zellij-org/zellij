@@ -6281,6 +6281,21 @@ impl EnvironmentVariables {
     }
 }
 
+fn is_text_entry_mode(input_mode: InputMode) -> bool {
+    matches!(
+        input_mode,
+        InputMode::RenameTab
+            | InputMode::RenamePane
+            | InputMode::RenameSession
+            | InputMode::EnterSearch
+    )
+}
+
+fn is_typed_character(key: &KeyWithModifier) -> bool {
+    matches!(key.bare_key, BareKey::Char(_))
+        && (key.has_no_modifiers() || key.has_only_modifiers(&[crate::data::KeyModifier::Shift]))
+}
+
 fn parse_bind_blocks<K: Ord + Clone + std::hash::Hash + Eq, V: Clone>(
     kdl_bindings: &KdlNode,
     bind_in_block: &dyn Fn(&KdlNode, InputMode, &mut BindChanges<K, V>) -> Result<(), ConfigError>,
@@ -6390,10 +6405,16 @@ impl KeybindChanges {
         key_text: &dyn Fn(&str) -> Result<String, String>,
     ) -> Result<(), ConfigError> {
         let all_nodes = kdl_children_nodes_or_error!(block, "no keybinding block for mode");
+        let is_shared_block = kdl_name!(block).starts_with("shared");
         for key_block in all_nodes.iter().filter(|n| kdl_name!(n) == "bind") {
             let keys = KeybindChanges::keys_with_text(key_block, key_text)?;
             let actions: Vec<Action> = actions_from_kdl!(key_block, config_options);
             for key in keys {
+                // shared blocks also reach modes added after the config was written, so they
+                // never take typed text from a prompt
+                if is_shared_block && is_text_entry_mode(input_mode) && is_typed_character(&key) {
+                    continue;
+                }
                 changes.bind(input_mode, key, actions.clone());
             }
         }
@@ -7035,6 +7056,21 @@ impl Keybinds {
                     if keybinds.get(&key) == Some(&actions) {
                         appears_in_modes.insert(*input_mode);
                     }
+                }
+                // shared nodes don't bind typed characters in prompts, so those stay in their own
+                if is_typed_character(&key) && appears_in_modes.len() > 1 {
+                    for input_mode in appears_in_modes.clone() {
+                        if is_text_entry_mode(input_mode) {
+                            appears_in_modes.remove(&input_mode);
+                            minimized
+                                .entry(BTreeSet::from([input_mode]))
+                                .or_insert_with(Default::default)
+                                .insert(key.clone(), actions.clone());
+                        }
+                    }
+                }
+                if appears_in_modes.is_empty() {
+                    continue;
                 }
                 minimized
                     .entry(appears_in_modes)
@@ -9869,6 +9905,102 @@ fn keybinds_to_string_with_all_actions() {
         "Deserialized serialized config equals original config"
     );
     insta::assert_snapshot!(serialized.to_string());
+}
+
+#[test]
+fn shared_blocks_do_not_bind_typed_characters_in_text_entry_modes() {
+    // a config written before RenameSession existed
+    let fake_config = r#"
+        keybinds clear-defaults=true {
+            shared_except "locked" "renametab" "renamepane" {
+                bind "r" { SwitchToMode "resize"; }
+                bind "Shift R" { SwitchToMode "resize"; }
+                bind "Ctrl g" { SwitchToMode "locked"; }
+            }
+            shared_except "locked" {
+                bind "enter" { SwitchToMode "locked"; }
+            }
+            renamesession {
+                bind "esc" { UndoRenameSession; SwitchToMode "session"; }
+            }
+        }"#;
+    let document: KdlDocument = fake_config.parse().unwrap();
+    let keybinds = Keybinds::from_kdl(
+        document.get("keybinds").unwrap(),
+        Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let actions = |mode: InputMode, key: &str| {
+        keybinds
+            .get_actions_for_key_in_mode(&mode, &KeyWithModifier::from_str(key).unwrap())
+            .cloned()
+    };
+    let switch_to = |input_mode| Some(vec![Action::SwitchToMode { input_mode }]);
+    assert_eq!(actions(InputMode::RenameSession, "r"), None);
+    assert_eq!(actions(InputMode::RenameSession, "Shift R"), None);
+    assert_eq!(actions(InputMode::EnterSearch, "r"), None);
+    assert_eq!(
+        actions(InputMode::RenameSession, "Ctrl g"),
+        switch_to(InputMode::Locked)
+    );
+    assert_eq!(
+        actions(InputMode::RenameSession, "Enter"),
+        switch_to(InputMode::Locked)
+    );
+    assert_eq!(
+        actions(InputMode::Normal, "r"),
+        switch_to(InputMode::Resize)
+    );
+    assert_eq!(
+        actions(InputMode::RenameSession, "Esc"),
+        Some(vec![
+            Action::UndoRenameSession,
+            Action::SwitchToMode {
+                input_mode: InputMode::Session
+            }
+        ])
+    );
+}
+
+#[test]
+fn a_typed_character_bound_in_a_text_entry_mode_block_is_kept() {
+    let fake_config = r#"
+        keybinds clear-defaults=true {
+            shared_except "locked" {
+                bind "x" { SwitchToMode "normal"; }
+            }
+            renametab {
+                bind "x" { SwitchToMode "normal"; }
+            }
+        }"#;
+    let document: KdlDocument = fake_config.parse().unwrap();
+    let keybinds = Keybinds::from_kdl(
+        document.get("keybinds").unwrap(),
+        Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    let key = KeyWithModifier::from_str("x").unwrap();
+    assert!(keybinds
+        .get_actions_for_key_in_mode(&InputMode::RenameTab, &key)
+        .is_some());
+    assert!(keybinds
+        .get_actions_for_key_in_mode(&InputMode::RenamePane, &key)
+        .is_none());
+    let serialized = Keybinds::to_kdl(&keybinds, true);
+    let deserialized_from_serialized = Keybinds::from_kdl(
+        serialized
+            .to_string()
+            .parse::<KdlDocument>()
+            .unwrap()
+            .get("keybinds")
+            .unwrap(),
+        Default::default(),
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(keybinds, deserialized_from_serialized);
 }
 
 #[test]
